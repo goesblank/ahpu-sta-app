@@ -13,13 +13,13 @@ import 'web_proxy_bridge.dart';
 /// 无需系统 WebView 代理权限，天然支持全版本 Android 与 iOS。
 class CampusWebVpn {
   CampusWebVpn({
-    required VpnSessionSource tunnel,
+    required this.tunnel,
     WebProxyBridge bridge = const WebProxyBridge(),
-  }) : _tunnel = tunnel;
+  });
 
   static final instance = CampusWebVpn(tunnel: VpnGateway.instance);
 
-  final VpnSessionSource _tunnel;
+  final VpnSessionSource tunnel;
   final _stack = <CampusWebVpnLease>[];
 
   @visibleForTesting
@@ -42,7 +42,7 @@ class CampusWebVpn {
   Future<void> _prepare(CampusWebVpnLease lease) async {
     if (lease._released) return;
     if (lease.useCampusVpn) {
-      await _tunnel.ensureReady();
+      await tunnel.ensureReady();
     }
     lease._prepared = true;
   }
@@ -51,9 +51,9 @@ class CampusWebVpn {
     if (!lease.useCampusVpn) return url;
     final parsed = Uri.tryParse(url);
     if (parsed == null) return url;
-    final tunnel = _tunnel;
-    if (tunnel is VpnGateway) {
-      return (await tunnel.resolveUri(parsed)).toString();
+    final source = tunnel;
+    if (source is VpnGateway) {
+      return (await source.resolveUri(parsed)).toString();
     }
     return url;
   }

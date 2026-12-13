@@ -387,7 +387,7 @@ void main() {
       addTearDown(loader.close);
       addTearDown(PaintingBinding.instance.imageCache.clear);
 
-      final items = const [
+      final items = [
         Contributor(name: '张三', avatar: okUrl),
         Contributor(name: '李四', avatar: badUrl),
       ];

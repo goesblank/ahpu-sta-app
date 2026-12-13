@@ -8,7 +8,6 @@ import '../../core/config/campus_config.dart';
 import 'timetable_api.dart';
 import 'timetable_models.dart';
 import 'timetable_multi_models.dart';
-import 'timetable_schedule_event.dart';
 
 /// 安工程教务系统底层厂商协议类型（可根据实测抓包切换，默认优先支持新正方并兼容金智 EMAP）。
 enum AhpuJwxtVendor { zhengfang, wiseduEmap }
@@ -148,7 +147,6 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
         if (name.isEmpty) continue;
 
         final code = '${map['kch_id'] ?? map['kch'] ?? ''}'.trim();
-        final classId = '${map['jxb_id'] ?? map['jxbmc'] ?? ''}'.trim();
         final courseKey = code.isNotEmpty ? '$code::$name' : name;
         meta.putIfAbsent(courseKey, () => map);
 
