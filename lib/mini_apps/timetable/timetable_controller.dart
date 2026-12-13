@@ -23,6 +23,7 @@ import 'timetable_models.dart';
 import 'timetable_next_day_reminder.dart';
 import 'timetable_next_day_reminder_channel.dart';
 import 'timetable_overrides.dart';
+import 'timetable_remote_source.dart';
 import 'timetable_schedule_event.dart';
 import 'timetable_schedule_store.dart';
 import 'timetable_store.dart';
@@ -1157,7 +1158,10 @@ class TimetableController extends ChangeNotifier {
   static Future<TimetableSnapshot> _defaultFetch(
     String term, {
     TimetableSettings? baseSettings,
-  }) => TimetableApi.fetchTermSnapshot(term, baseSettings: baseSettings);
+  }) => AhpuJwxtTimetableSource.instance.fetchTermSnapshot(
+    term,
+    baseSettings: baseSettings,
+  );
 
   /// 测试用：替换教务考试拉取（第 11 条）。课表拉取成功后才调用；抛错 = 拉取失败
   /// （已有考试保留）；返回 null = 本次不拉（已有考试保留）。
@@ -1169,7 +1173,8 @@ class TimetableController extends ChangeNotifier {
   /// [fetchExams] 时不发真实网络请求。
   static Future<List<ScheduleEvent>?> _defaultFetchExams(String term) async {
     if (!identical(fetchSnapshot, _defaultFetch)) return null;
-    return TimetableApi.fetchExams(term);
+    final res = await AhpuJwxtTimetableSource.instance.fetchExamsWithMeta(term);
+    return res.exams;
   }
 
   /// 测试用：替换含展示元信息的教务考试拉取；设置后优先于 [fetchExams]。
@@ -1185,7 +1190,7 @@ class TimetableController extends ChangeNotifier {
     String term,
   ) async {
     if (!identical(fetchSnapshot, _defaultFetch)) return null;
-    return TimetableApi.fetchUnscheduledExams(term);
+    return AhpuJwxtTimetableSource.instance.fetchUnscheduledExams(term);
   }
 
   static Future<ExamFetchResult?> _fetchExamResult(String term) async {
@@ -1197,7 +1202,7 @@ class TimetableController extends ChangeNotifier {
       return ExamFetchResult(exams: list);
     }
     if (!identical(fetchSnapshot, _defaultFetch)) return null;
-    return TimetableApi.fetchExamsWithMeta(term);
+    return AhpuJwxtTimetableSource.instance.fetchExamsWithMeta(term);
   }
 
   /// 测试用：替换教务可选学期列表查询。
@@ -1207,7 +1212,7 @@ class TimetableController extends ChangeNotifier {
 
   static Future<List<JwxtTermOption>> _defaultFetchAvailableTerms() async {
     if (!identical(fetchSnapshot, _defaultFetch)) return const [];
-    return TimetableApi.fetchAvailableTerms();
+    return AhpuJwxtTimetableSource.instance.fetchAvailableTerms();
   }
 
   /// 测试用：替换往年教务课表拉取。
@@ -1221,7 +1226,7 @@ class TimetableController extends ChangeNotifier {
   static Future<TimetableSnapshot> _defaultFetchHistoricalSnapshot(
     String term, {
     TimetableSettings? baseSettings,
-  }) => TimetableApi.fetchHistoricalTermSnapshot(
+  }) => AhpuJwxtTimetableSource.instance.fetchTermSnapshot(
     term,
     baseSettings: baseSettings,
   );

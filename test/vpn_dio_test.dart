@@ -28,8 +28,9 @@ void main() {
   group('WebVpnRoutingInterceptor & vpnDio', () {
     final codec = WebVpnUrlCodec(
       webVpnHost: 'webvpn.example.test',
-      key: 'wrdvpnisthebest!',
-      iv: 'wrdvpnisthebest!',
+      webVpnProxyPort: 10443,
+      key: 'CASB2021EnLink!!',
+      iv: 'CASB2021EnLink!!',
       campusRootDomain: 'example.test',
     );
 
@@ -63,19 +64,24 @@ void main() {
       await dio.get<String>(
         'https://jwxt.example.test/kbcx/list?xnm=2025',
         options: Options(
-          headers: {'Referer': 'https://jwxt.example.test/kbcx/index'},
+          headers: {
+            'Referer': 'https://jwxt.example.test/kbcx/index',
+            'Origin': 'https://jwxt.example.test',
+          },
         ),
       );
 
       final captured = adapter.lastOptions!;
       expect(captured.uri.host, 'webvpn.example.test');
-      expect(captured.uri.path, startsWith('/https/'));
+      expect(captured.uri.port, 10443);
+      expect(captured.uri.path, startsWith('/https/webvpn'));
       expect(captured.extra['vpnDio.usedVpn'], isTrue);
       expect(
         codec.restoreUri(captured.uri).toString(),
         'https://jwxt.example.test/kbcx/list?xnm=2025',
       );
-      expect(captured.headers['Referer'], contains('webvpn.example.test'));
+      expect(captured.headers['Referer'], contains('webvpn.example.test:10443'));
+      expect(captured.headers['Origin'], 'https://webvpn.example.test:10443');
     });
 
     test('CampusNetDetector respects directOnly and webVpnOnly overrides', () async {

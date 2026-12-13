@@ -50,15 +50,12 @@ class _MemoryStorage implements Storage {
   }
 }
 
-const _fitnessQueryPath = '/jwapp/sys/cjcx/modules/tccj/cxxstcpccj.do';
-
 class _Harness {
   _Harness(
     this.failurePath,
     this.firstStatus, {
     this.firstBody,
     this.firstContentType,
-    this.fitnessPages = const [],
   }) {
     dio.httpClientAdapter = _Adapter(this);
     final transport = CampusTransport.authenticated(
@@ -87,7 +84,6 @@ class _Harness {
   final int firstStatus;
   final Object? firstBody;
   final String? firstContentType;
-  final List<Map<String, Object?>> fitnessPages;
   final cookies = PortalCookieStore(storage: _MemoryStorage());
   final dio = Dio();
   late final SessionExecutor executor;
@@ -156,7 +152,9 @@ class _Harness {
         'Data': {'RedirectUrl': '/System/User/LoginRole'},
       });
     }
-    if (path.endsWith('/LoginRole') || path.endsWith('/index.do')) {
+    if (path.endsWith('/LoginRole') ||
+        path.endsWith('/index.do') ||
+        path == '/ahpu/teach/grade/course/person.action') {
       return ResponseBody.fromString(
         '<html>${_logoutNav()}业务首页</html>',
         200,
@@ -196,25 +194,20 @@ class _Harness {
 
   ResponseBody _successful(RequestOptions options) {
     final path = options.uri.path;
-    if (path == _fitnessQueryPath) {
-      final form = Uri.splitQueryString(options.data as String);
-      final page = int.parse(form['pageNumber']!);
-      return _json({
-        'code': '0',
-        'datas': {'cxxstcpccj': fitnessPages[page - 1]},
-      });
-    }
-    if (path.endsWith('/xscjcx.do')) {
-      return _json({
-        'code': '0',
-        'datas': {
-          'xscjcx': {
-            'rows': [
-              {'KCM': '合成课程', 'KCH': 'mock-course', 'ZCJ': '90'},
-            ],
-          },
+    if (path == '/ahpu/teach/grade/course/person!historyCourseGrade.action') {
+      return ResponseBody.fromString(
+        '<html>${_logoutNav()}<table class="gridtable">'
+        '<thead><tr><th>学年学期</th><th>课程代码</th><th>课程序号</th><th>课程名称</th>'
+        '<th>课程类别</th><th>学分</th><th>期中成绩</th><th>实验成绩</th>'
+        '<th>平时成绩</th><th>期末成绩</th><th>总评成绩</th><th>最终</th><th>绩点</th></tr></thead>'
+        '<tbody><tr><td>2025-2026 1</td><td>mock-course</td><td>mock-course.01</td>'
+        '<td>合成课程</td><td>专业必修课</td><td>3</td><td></td><td></td>'
+        '<td>90</td><td>90</td><td>90</td><td>90</td><td>4.0</td></tr></tbody></table></html>',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html'],
         },
-      });
+      );
     }
     if (path.endsWith('/jxlcx.do')) {
       return _json({
@@ -228,30 +221,32 @@ class _Harness {
         },
       });
     }
-    if (path.endsWith('/czjl')) {
-      return _json({'XH': '202512340001', 'GPA': '3.5'});
-    }
-    if (path.endsWith('/getLoginUserAndGuest')) {
-      return _json({
-        'errcode': 0,
-        'data': {
-          'userAccount': '202512340001',
-          'userName': '测试用户',
-          'categoryName': '学生/本科生',
+    if (path == '/ahpu/myPlanCompl.action') {
+      return ResponseBody.fromString(
+        '<html>${_logoutNav()}<table class="infoTable">'
+        '<tr><td class="title">学号:</td><td>202512340001</td>'
+        '<td class="title">要求学分/实修学分:</td><td>170 / 85</td>'
+        '<td class="title">平均学分绩点（GPA）:</td><td>3.5</td></tr>'
+        '</table></html>',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html'],
         },
-      });
+      );
     }
-    if (path.endsWith('/execTemplateMethod')) {
-      return _json({
-        'errcode': 0,
-        'data': {
-          'xn': '2026',
-          'xq': '1',
-          'ksrq': '2026-09-01',
-          'jsrq': '2027-01-31',
-          'maxWeeks': '20',
+    if (path == '/ahpu/stdDetail.action') {
+      return ResponseBody.fromString(
+        '<html>${_logoutNav()}<table id="studentInfoTb" class="infoTable">'
+        '<tr><td class="title">学号：</td><td>202512340001</td>'
+        '<td class="title">姓名：</td><td>测试用户</td></tr>'
+        '<tr><td class="title">学生类别：</td><td>学生</td>'
+        '<td class="title">学历层次：</td><td>本科生</td></tr>'
+        '</table></html>',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html'],
         },
-      });
+      );
     }
     if (path.endsWith('/getThirdData')) {
       expect(options.headers['synjones-auth'], 'bearer token-$logins');
@@ -345,8 +340,8 @@ void main() {
       <(String, String, List<String>, Future<Object?> Function(_Harness))>[
         (
           'score',
-          '/jwapp/sys/cjcx/modules/cjcx/xscjcx.do',
-          [CampusHosts.jwxt],
+          '/ahpu/teach/grade/course/person!historyCourseGrade.action',
+          [CampusHosts.jwxt, CampusHosts.webvpn],
           (h) {
             ScoreApi.debugExecutor = h.executor;
             return ScoreApi.fetch();
@@ -363,8 +358,8 @@ void main() {
         ),
         (
           'academic',
-          '/cus/jxmh/czjl',
-          [CampusHosts.iportal],
+          '/ahpu/myPlanCompl.action',
+          [CampusHosts.jwxt, CampusHosts.webvpn],
           (h) {
             AcademicApi.debugExecutor = h.executor;
             return AcademicApi.fetchSummary();
@@ -372,17 +367,8 @@ void main() {
         ),
         (
           'student_info用户',
-          '/getLoginUserAndGuest',
-          [CampusHosts.iportal],
-          (h) {
-            StudentInfoApi.debugExecutor = h.executor;
-            return StudentInfoApi.fetch();
-          },
-        ),
-        (
-          'student_info校历',
-          '/execTemplateMethod',
-          [CampusHosts.iportal],
+          '/ahpu/stdDetail.action',
+          [CampusHosts.jwxt, CampusHosts.webvpn],
           (h) {
             StudentInfoApi.debugExecutor = h.executor;
             return StudentInfoApi.fetch();
@@ -458,7 +444,7 @@ void main() {
           },
         ),
       ];
-  for (final scenario in cases.skip(2).take(3)) {
+  for (final scenario in [cases[0], cases[2], cases[3]]) {
     test('${scenario.$1}空响应统一重登恢复', () async {
       final h = _Harness(scenario.$2, 200);
       addTearDown(() => h.dio.close(force: true));
@@ -587,49 +573,32 @@ void main() {
   final authResponses =
       <(String, String, Object, String, Future<Object?> Function(_Harness))>[
         (
-          '门户游客',
-          '/getLoginUserAndGuest',
-          {
-            'errcode': 0,
-            'data': {'userAccount': null, 'studentId': null},
-          },
-          'application/json',
-          cases[3].$4,
-        ),
-        (
-          '门户校历999',
-          '/execTemplateMethod',
-          {'errcode': 999},
-          'application/json',
-          cases[4].$4,
-        ),
-        (
           '一卡通401业务码',
           '/charge/feeitem/getThirdData',
           {'code': 401, 'msg': 'token失效'},
           'application/json',
-          cases[5].$4,
+          cases[4].$4,
         ),
         (
           '一卡通403业务码',
           '/charge/feeitem/getThirdData',
           {'code': '403', 'msg': '认证失效'},
           'application/json',
-          cases[5].$4,
+          cases[4].$4,
         ),
         (
           '图书馆401业务码',
           '/meta-local/opac/users/loans',
           {'code': 401, 'msg': '未登录'},
           'application/json',
-          cases[6].$4,
+          cases[5].$4,
         ),
         (
           '图书馆403业务码',
           '/meta-local/opac/users/loans',
           {'code': '403', 'msg': '未登录'},
           'application/json',
-          cases[6].$4,
+          cases[5].$4,
         ),
         for (final scenario in cases)
           (
@@ -663,73 +632,9 @@ void main() {
   });
 
   group('教务体测成绩查询', () {
-    test('会话失效后重试并汇总全部批次', () async {
-      final h = _Harness(
-        _fitnessQueryPath,
-        401,
-        fitnessPages: const [
-          {
-            'totalSize': '2',
-            'rows': [
-              {'PC': '2025级第一次体测', 'ZCJ': 60},
-            ],
-          },
-          {
-            'totalSize': 2,
-            'rows': [
-              {'PC': '2025级第二次体测', 'ZCJ': 82.5},
-            ],
-          },
-        ],
-      );
-      addTearDown(() => h.dio.close(force: true));
-      ScoreApi.debugExecutor = h.executor;
-
+    test('安工程树维教务无独立体测接口时安全返回空列表', () async {
       final batches = await ScoreApi.fetchFitnessScores();
-      expect(batches.map((batch) => batch.title), ['2025级第一次体测', '2025级第二次体测']);
-      expect(batches.map((batch) => batch.totals.single), ['60', '82.5']);
-      expect(h.logins, 2);
-      expect(h.business.map((request) => request.uri.path), [
-        _fitnessQueryPath,
-        _fitnessQueryPath,
-        _fitnessQueryPath,
-      ]);
-      expect(h.business.map((request) => request.method), everyElement('POST'));
-      final forms = h.business
-          .map((request) => Uri.splitQueryString(request.data as String))
-          .toList();
-      expect(forms.map((form) => form['pageNumber']), ['1', '1', '2']);
-      expect(forms.map((form) => form['querySetting']), everyElement('[]'));
-    });
-
-    test('分页提前结束时不返回不完整的结果', () async {
-      final h = _Harness(
-        '/no-failure',
-        200,
-        fitnessPages: const [
-          {
-            'totalSize': 2,
-            'rows': [
-              {'PC': '2025级第一次体测', 'ZCJ': 60},
-            ],
-          },
-          {'rows': []},
-        ],
-      );
-      addTearDown(() => h.dio.close(force: true));
-      ScoreApi.debugExecutor = h.executor;
-
-      await expectLater(
-        ScoreApi.fetchFitnessScores(),
-        throwsA(
-          isA<DiagnosticException>().having(
-            (error) => error.code,
-            'code',
-            'response_rows_incomplete',
-          ),
-        ),
-      );
-      expect(h.business, hasLength(2));
+      expect(batches, isEmpty);
     });
   });
 
@@ -808,7 +713,7 @@ void _expectResult(Object? result) {
     case StudentInfo info:
       expect(info.user.studentId, '202512340001');
       expect(info.user.categoryName, '学生/本科生');
-      expect(info.semester?.year, 2026);
+      expect(info.semester, isNull);
     case List<ElecOption> options:
       expect(options.single.value, 'mock-campus');
     case LibraryResultPage<LibraryLoan> loans:

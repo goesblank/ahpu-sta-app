@@ -94,7 +94,7 @@ class CampusNetDetector {
     try {
       socket = await Socket.connect(
         CampusHosts.jwxt,
-        443,
+        80,
         timeout: const Duration(seconds: 2),
       );
       return true;

@@ -8,8 +8,9 @@ void main() {
   group('CampusWebVpn (纯 Dart WebVPN URL 改写)', () {
     final codec = WebVpnUrlCodec(
       webVpnHost: 'webvpn.example.test',
-      key: 'wrdvpnisthebest!',
-      iv: 'wrdvpnisthebest!',
+      webVpnProxyPort: 10443,
+      key: 'CASB2021EnLink!!',
+      iv: 'CASB2021EnLink!!',
       campusRootDomain: 'example.test',
     );
 
@@ -25,12 +26,12 @@ void main() {
       expect(lease.prepared, isTrue);
 
       final resolved = await lease.resolveUrl(
-        'https://jwxt.example.test/jwglxt/index.html',
+        'http://xjwxt.example.test/ahpu/login.action',
       );
-      expect(resolved, startsWith('https://webvpn.example.test/https/'));
+      expect(resolved, startsWith('https://webvpn.example.test:10443/http/webvpn'));
       expect(
         codec.restoreUri(Uri.parse(resolved)).toString(),
-        'https://jwxt.example.test/jwglxt/index.html',
+        'http://xjwxt.example.test/ahpu/login.action',
       );
       await lease.release();
     });

@@ -1,4 +1,5 @@
 import 'package:ahpu_campus_app/core/auth/ahpu_cas_login.dart';
+import 'package:ahpu_campus_app/core/auth/service_auth_spec.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -43,6 +44,19 @@ void main() {
         'https://authserver.example.test/authserver/login'
         '?service=https://ehall.example.test/login%3Ffoo%3D1%26bar%3D2',
       );
+    });
+
+    test('extracts Enlink WebVPN accessToken from hash fragment or query', () {
+      final hashUri = Uri.parse(
+        'https://webvpn.example.test/enclient/start.html'
+        '#/login/wxLoginLoading?accessToken=MOCK_TOKEN_123&ssoLogoutUri=https://x',
+      );
+      expect(AhpuWebVpnSpec.extractAccessToken(hashUri), 'MOCK_TOKEN_123');
+
+      final queryUri = Uri.parse(
+        'https://webvpn.example.test/enclient/callback?accessToken=DIRECT_456',
+      );
+      expect(AhpuWebVpnSpec.extractAccessToken(queryUri), 'DIRECT_456');
     });
   });
 }

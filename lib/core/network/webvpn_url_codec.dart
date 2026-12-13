@@ -5,20 +5,22 @@ import 'package:pointycastle/export.dart';
 
 import '../config/campus_config.dart';
 
-/// 安徽工程大学 WebVPN URL 编解码器（兼容标准 Wengine AES-128-CFB 网关规则）。
+/// 安徽工程大学 Enlink WebVPN URL 编解码器（AES-128-CBC + PKCS7）。
 ///
 /// 典型映射：
-/// `https://jwxt.<root>/path?a=1` →
-/// `https://webvpn.<root>/https/<hex(iv)><hex(aes_cfb128(host))>/path?a=1`
+/// `http://xjwxt.<root>/ahpu/login.action` →
+/// `https://webvpn.<root>:10443/http/webvpn<hex(aes_cbc_pkcs7(host))>/ahpu/login.action`
 ///
-/// 若校方 WebVPN 采用非默认端口，协议段形式为 `http-8080` / `https-8443`。
+/// 非默认端口直接拼在明文主机段中（如 `host:8080`）再执行 AES-128-CBC 加密。
 class WebVpnUrlCodec {
   WebVpnUrlCodec({
     String? webVpnHost,
+    int? webVpnProxyPort,
     String? key,
     String? iv,
     String? campusRootDomain,
   }) : webVpnHost = (webVpnHost ?? CampusHosts.webvpn).toLowerCase(),
+       webVpnProxyPort = webVpnProxyPort ?? kWebVpnProxyPort,
        _key = Uint8List.fromList(utf8.encode(key ?? kWebVpnKey)),
        _iv = Uint8List.fromList(utf8.encode(iv ?? kWebVpnIv)),
        _campusRoot = (campusRootDomain ?? kCampusRootDomain).toLowerCase() {
@@ -26,21 +28,29 @@ class WebVpnUrlCodec {
       throw ArgumentError.value(_key.length, 'key', 'AES-128 密钥长度必须为 16 字节');
     }
     if (_iv.length != 16) {
-      throw ArgumentError.value(_iv.length, 'iv', 'AES-128-CFB IV 长度必须为 16 字节');
+      throw ArgumentError.value(_iv.length, 'iv', 'AES-128-CBC IV 长度必须为 16 字节');
     }
   }
 
   /// 全局默认实例（读取 campus_config.dart 中的 hex 配置）。
   static final instance = WebVpnUrlCodec();
 
+  static const _hostPrefix = 'webvpn';
+
   final String webVpnHost;
+  final int webVpnProxyPort;
   final Uint8List _key;
   final Uint8List _iv;
   final String _campusRoot;
 
   static final _proxiedPathPattern = RegExp(
-    r'^/(https?)(?:-(\d+))?/([0-9a-fA-F]{32,})(/.*)?$',
+    r'^/(https?)/(webvpn[0-9a-fA-F]{32,})(/.*)?$',
   );
+
+  /// 代理服务源地址（例如 `https://webvpn.<root>:10443`）。
+  String get proxyOrigin => webVpnProxyPort == 443
+      ? 'https://$webVpnHost'
+      : 'https://$webVpnHost:$webVpnProxyPort';
 
   /// 判断 [uri] 是否已经是 WebVPN 网关地址。
   bool isWebVpnUri(Uri uri) => uri.host.toLowerCase() == webVpnHost;
@@ -58,13 +68,13 @@ class WebVpnUrlCodec {
         (lower == _campusRoot || lower.endsWith('.$_campusRoot'))) {
       return true;
     }
-    // RFC1918 校内私有网段（10.x / 172.16-31.x / 192.168.x）与教育网内网 IP
+    // RFC1918 校内私有网段（10.x / 172.16-31.x / 192.168.x）
     return RegExp(
       r'^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)',
     ).hasMatch(lower);
   }
 
-  /// 将原始校内 [origin] 改写为 WebVPN 代理地址；非 HTTP(S) 或已是 WebVPN 地址原样返回。
+  /// 将原始校内 [origin] 改写为 Enlink WebVPN 代理地址；非 HTTP(S) 或已是 WebVPN 地址原样返回。
   Uri rewriteUri(Uri origin) {
     final scheme = origin.scheme.toLowerCase();
     if ((scheme != 'http' && scheme != 'https') ||
@@ -76,32 +86,44 @@ class WebVpnUrlCodec {
         !origin.hasPort ||
         (scheme == 'http' && origin.port == 80) ||
         (scheme == 'https' && origin.port == 443);
-    final protoSegment = isDefaultPort ? scheme : '$scheme-${origin.port}';
-    final encodedHost = encryptHost(origin.host);
+    final hostTarget = isDefaultPort
+        ? origin.host
+        : '${origin.host}:${origin.port}';
+    final encodedHost = encryptHost(hostTarget);
     final rawPath = origin.path.isEmpty
         ? '/'
         : (origin.path.startsWith('/') ? origin.path : '/${origin.path}');
     return Uri(
       scheme: 'https',
       host: webVpnHost,
-      path: '/$protoSegment/$encodedHost$rawPath',
+      port: webVpnProxyPort == 443 ? null : webVpnProxyPort,
+      path: '/$scheme/$encodedHost$rawPath',
       query: origin.hasQuery ? origin.query : null,
       fragment: origin.hasFragment ? origin.fragment : null,
     );
   }
 
-  /// 将 WebVPN 代理地址 [proxied] 还原为原始校内地址；非代理格式原样返回。
+  /// 将 Enlink WebVPN 代理地址 [proxied] 还原为原始校内地址；非代理格式原样返回。
   Uri restoreUri(Uri proxied) {
     if (!isWebVpnUri(proxied)) return proxied;
     final match = _proxiedPathPattern.firstMatch(proxied.path);
     if (match == null) return proxied;
     final scheme = match.group(1)!.toLowerCase();
-    final portText = match.group(2);
-    final encrypted = match.group(3)!;
-    final restPath = match.group(4) ?? '/';
-    final host = decryptHost(encrypted);
-    if (host == null || host.isEmpty) return proxied;
-    final port = portText == null ? null : int.tryParse(portText);
+    final encrypted = match.group(2)!;
+    final restPath = match.group(3) ?? '/';
+    final hostTarget = decryptHost(encrypted);
+    if (hostTarget == null || hostTarget.isEmpty) return proxied;
+
+    String host = hostTarget;
+    int? port;
+    final colonIndex = hostTarget.lastIndexOf(':');
+    if (colonIndex > 0) {
+      final parsedPort = int.tryParse(hostTarget.substring(colonIndex + 1));
+      if (parsedPort != null) {
+        host = hostTarget.substring(0, colonIndex);
+        port = parsedPort;
+      }
+    }
     return Uri(
       scheme: scheme,
       host: host,
@@ -112,45 +134,40 @@ class WebVpnUrlCodec {
     );
   }
 
-  /// 使用 AES-128-CFB（128 位分段）加密主机名，返回 `hex(iv) + hex(ciphertext)`。
-  String encryptHost(String host) {
-    final plain = Uint8List.fromList(utf8.encode(host));
-    final cipherText = _processCfb128(plain, encrypt: true);
-    return '${_toHex(_iv)}${_toHex(cipherText)}';
+  /// 使用 Enlink AES-128-CBC + PKCS7 加密主机段（`host` 或 `host:port`），
+  /// 返回 `webvpn` + 小写十六进制密文。
+  String encryptHost(String hostTarget) {
+    final plain = Uint8List.fromList(utf8.encode(hostTarget));
+    final cipher = _createCipher(encrypt: true);
+    final cipherText = cipher.process(plain);
+    return '$_hostPrefix${_toHex(cipherText)}';
   }
 
-  /// 解密 `hex(iv) + hex(ciphertext)` 为原始主机名；格式异常返回 null。
-  String? decryptHost(String hexPayload) {
-    if (hexPayload.length < 34 || hexPayload.length.isOdd) return null;
+  /// 解密 `webvpn<hex>`（或纯 `<hex>`）为原始主机段；格式或填充异常返回 null。
+  String? decryptHost(String encoded) {
+    final rawHex = encoded.startsWith(_hostPrefix)
+        ? encoded.substring(_hostPrefix.length)
+        : encoded;
+    if (rawHex.length < 32 || rawHex.length % 32 != 0) return null;
     try {
-      final iv = _fromHex(hexPayload.substring(0, 32));
-      final cipherBytes = _fromHex(hexPayload.substring(32));
-      final plain = _processCfb128(cipherBytes, encrypt: false, ivOverride: iv);
+      final cipherBytes = _fromHex(rawHex);
+      final cipher = _createCipher(encrypt: false);
+      final plain = cipher.process(cipherBytes);
       return utf8.decode(plain);
     } catch (_) {
       return null;
     }
   }
 
-  Uint8List _processCfb128(
-    Uint8List input, {
-    required bool encrypt,
-    Uint8List? ivOverride,
-  }) {
-    if (input.isEmpty) return Uint8List(0);
-    final cipher = CFBBlockCipher(AESEngine(), 16)
-      ..init(
-        encrypt,
-        ParametersWithIV<KeyParameter>(KeyParameter(_key), ivOverride ?? _iv),
-      );
-    final paddedLen = ((input.length + 15) ~/ 16) * 16;
-    final paddedIn = Uint8List(paddedLen)..setRange(0, input.length, input);
-    final paddedOut = Uint8List(paddedLen);
-    for (var offset = 0; offset < paddedLen; offset += 16) {
-      cipher.processBlock(paddedIn, offset, paddedOut, offset);
-    }
-    return Uint8List.sublistView(paddedOut, 0, input.length);
-  }
+  PaddedBlockCipherImpl _createCipher({required bool encrypt}) =>
+      PaddedBlockCipherImpl(PKCS7Padding(), CBCBlockCipher(AESEngine()))
+        ..init(
+          encrypt,
+          PaddedBlockCipherParameters<ParametersWithIV<KeyParameter>, Null>(
+            ParametersWithIV<KeyParameter>(KeyParameter(_key), _iv),
+            null,
+          ),
+        );
 
   static String _toHex(Uint8List bytes) {
     final buf = StringBuffer();

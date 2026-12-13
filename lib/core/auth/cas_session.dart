@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../config/campus_config.dart';
 import '../network/vpn_log.dart';
+import '../network/webvpn_routing_interceptor.dart';
 import 'aia_trust.dart';
 import 'ahpu_cas_login.dart';
 import 'nuist_login.dart';
@@ -82,6 +83,7 @@ class CasSession {
           ..httpClientAdapter = IOHttpClientAdapter(
             createHttpClient: trust.createHttpClient,
           )
+          ..interceptors.add(WebVpnRoutingInterceptor())
           ..interceptors.add(
             PortalCookieManager(
               jar,
@@ -143,6 +145,10 @@ class CasSession {
         if (forceFreshWebAuthn) {
           await cookies.clearHost(
             Uri(scheme: 'https', host: CampusHosts.authserver),
+            names: {'CASTGC'},
+          );
+          await cookies.clearHost(
+            Uri(scheme: 'https', host: CampusHosts.webvpn),
             names: {'CASTGC'},
           );
           check();

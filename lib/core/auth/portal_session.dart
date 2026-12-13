@@ -24,28 +24,29 @@ import 'session_executor.dart';
 
 /// 安徽工程大学各子系统的 CAS service 参数白名单。
 ///
-/// CAS 拿它做字符串精确匹配来校验 ticket；具体路径需与抓包样本严格一致。
+/// CAS 拿它做字符串精确匹配来校验 ticket；具体路径与实网抓包保持一致。
 abstract final class PortalServices {
-  /// 校外访问 WebVPN 网关（CAS 登录后获取 wengine_vpn_ticketwebvpn_ahpu_edu_cn）。
-  static final webvpn = 'https://${CampusHosts.webvpn}/login?cas_login=true';
+  /// 校外访问 Enlink WebVPN 网关（精确 CAS 回调地址）。
+  static final webvpn =
+      'https://${CampusHosts.webvpn}:443/enclient/api/users/auth/cas/callback';
 
-  /// 数智校园 / 网上办事大厅。
+  /// 融合门户 / 网上办事大厅（精确 CAS 回调地址）。
   static final ehall = 'https://${CampusHosts.ehall}/login';
 
-  /// 教务管理系统（按实测教务厂商微调，支持新正方 / 金智 EMAP）。
-  static final jwxt = 'https://${CampusHosts.jwxt}/';
+  /// 教务管理系统（树维 EAMS）。
+  static final jwxt = 'http://${CampusHosts.jwxt}/ahpu/login.action';
 
-  /// 校园一卡通 / 宿舍电费服务（按抓包核定回调路径）。
+  /// 校园一卡通 / 宿舍电费服务（按后续实测核定回调路径）。
   static final icard = 'https://${CampusHosts.icard}/';
 
-  /// 信息门户别名（统一指向数智校园办事大厅）。
+  /// 信息门户别名（统一指向融合门户）。
   static final iportal = ehall;
 
   /// 图书馆读者认证回调。
   static final library = 'https://${CampusHosts.library}/';
 
   /// 安工程第二课堂系统。
-  static final secondClass = 'https://${CampusHosts.secondClass}/';
+  static final secondClass = 'http://${CampusHosts.secondClass}/';
 
   // 兼容旧模块引用的只读别名
   static final cxcyjy = secondClass;

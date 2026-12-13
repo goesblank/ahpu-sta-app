@@ -19,15 +19,15 @@ String _decodeHex(String hex) {
 // 安徽工程大学校园根域（hex 编码）
 const String _rootHex = '616870752e6564752e636e';
 
-// Wengine WebVPN AES-128-CFB 密钥与初始向量（默认标准参数，可在抓包核实后按需替换）
-const String _webVpnKeyHex = '77726476706e69737468656265737421';
-const String _webVpnIvHex = '77726476706e69737468656265737421';
+// Enlink WebVPN AES-128-CBC 密钥与初始向量（hex 编码，实网核验）
+const String _webVpnKeyHex = '4341534232303231456e4c696e6b2121';
+const String _webVpnIvHex = '4341534232303231456e4c696e6b2121';
 
 // 自托管校园地图后端地址（默认留空，二期可接入自建静态/矢量瓦片源）
 const String _mapBaseUrlHex = '';
 
-// 仅支持明文 HTTP 的校内固定主机列表（逗号分隔后整体 hex 编码；默认留空）
-const String _cleartextHostsHex = '';
+// 仅支持明文 HTTP 的校内固定主机列表（逗号分隔后整体 hex 编码；Gradle 构建期同步写入 NSC）
+const String _cleartextHostsHex = '6964732e616870752e6564752e636e2c786a7778742e616870752e6564752e636e2c692e616870752e6564752e636e2c326e64632e616870752e6564752e636e';
 
 // 通行凭据导出用的内置 AES 密钥（16 个 ASCII 字符）
 const String _passkeyExportKeyHex = '41485055323032364b65795661756c74';
@@ -35,10 +35,13 @@ const String _passkeyExportKeyHex = '41485055323032364b65795661756c74';
 /// 校园根域，所有校内子域由它派生。
 final String kCampusRootDomain = _decodeHex(_rootHex);
 
-/// Wengine WebVPN 加密密钥（16 字节 ASCII）。
+/// Enlink WebVPN 代理服务端口。
+const int kWebVpnProxyPort = 10443;
+
+/// Enlink WebVPN 加密密钥（16 字节 ASCII）。
 final String kWebVpnKey = _decodeHex(_webVpnKeyHex);
 
-/// Wengine WebVPN 初始向量（16 字节 ASCII）。
+/// Enlink WebVPN 初始向量（16 字节 ASCII）。
 final String kWebVpnIv = _decodeHex(_webVpnIvHex);
 
 /// 校园地图后端地址；空串表示未配置远程地图服务（使用内置离线数据）。
@@ -61,17 +64,17 @@ final List<String> kCampusCleartextHosts = _decodeHex(_cleartextHostsHex)
 ///
 /// 只模板化主机名，路径、大小写与尾斜杠必须与学校 CAS 服务端保持一致。
 abstract final class CampusHosts {
-  /// 统一身份认证平台（金智 authserver）。
-  static final authserver = 'authserver.$kCampusRootDomain';
+  /// 统一身份认证平台（金智 authserver，主机前缀 ids）。
+  static final authserver = 'ids.$kCampusRootDomain';
 
-  /// 校外访问 WebVPN 网关。
+  /// 校外访问 Enlink WebVPN 网关（门户 443 / 代理 10443）。
   static final webvpn = 'webvpn.$kCampusRootDomain';
 
-  /// 数智校园 / 网上办事大厅。
-  static final ehall = 'ehall.$kCampusRootDomain';
+  /// 融合门户 / 网上办事大厅（主机前缀 i）。
+  static final ehall = 'i.$kCampusRootDomain';
 
-  /// 教务管理系统（按实测抓包可微调前缀，如 jwxt / jw / eams）。
-  static final jwxt = 'jwxt.$kCampusRootDomain';
+  /// 教务管理系统（树维 EAMS，主机前缀 xjwxt）。
+  static final jwxt = 'xjwxt.$kCampusRootDomain';
 
   /// 教务处官网（公告抓取源之一）。
   static final jwc = 'jwc.$kCampusRootDomain';
@@ -79,10 +82,13 @@ abstract final class CampusHosts {
   /// 学校官网主站（通知公告抓取源之一）。
   static final www = 'www.$kCampusRootDomain';
 
-  /// 校园一卡通 / 智能控电服务主机（按实测抓包核定）。
+  /// 财务网上综合服务平台。
+  static final cwpt = 'cwpt.$kCampusRootDomain';
+
+  /// 校园一卡通 / 智能控电服务主机（按后续实测核定）。
   static final icard = 'icard.$kCampusRootDomain';
 
-  /// 信息门户别名（指向数智校园办事大厅）。
+  /// 信息门户别名（指向融合门户）。
   static final iportal = ehall;
 
   /// 图书馆主页与馆藏检索服务。
@@ -91,8 +97,8 @@ abstract final class CampusHosts {
   /// 校园公告栏默认来源主机。
   static final bulletin = jwc;
 
-  /// 安工程第二课堂系统主机（默认走办事大厅单点入口，可按抓包细化）。
-  static final secondClass = ehall;
+  /// 安工程第二课堂系统主机（主机前缀 2ndc）。
+  static final secondClass = '2ndc.$kCampusRootDomain';
 
   /// 兼容旧诊断分类映射：统一指向 WebVPN 网关。
   static final vpnController = webvpn;

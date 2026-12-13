@@ -63,6 +63,129 @@ String cleanHtmlText(String fragment) => fragment
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
+/// 通用 HTML 表格解析结果（用于树维 EAMS 教务等服务端渲染页面）。
+class HtmlTableData {
+  const HtmlTableData({
+    required this.id,
+    required this.headers,
+    required this.rows,
+  });
+
+  final String id;
+  final List<String> headers;
+  final List<List<String>> rows;
+
+  /// 按表头把每行转换成 `表头 -> 单元格文本` 映射。
+  List<Map<String, String>> toMaps() => [
+    for (final row in rows)
+      {
+        for (var i = 0; i < row.length && i < headers.length; i++)
+          if (headers[i].isNotEmpty) headers[i]: row[i],
+      },
+  ];
+}
+
+/// 提取页面中全部 `<table>` 的表头与数据行（不依赖额外 HTML 解析库）。
+List<HtmlTableData> parseAllHtmlTables(String html) {
+  final results = <HtmlTableData>[];
+  final openPattern = RegExp('<table(?:\\s($_attrs))?>', caseSensitive: false, dotAll: true);
+  var searchStart = 0;
+  while (searchStart < html.length) {
+    final open = openPattern.firstMatch(html.substring(searchStart));
+    if (open == null) break;
+    final absStart = searchStart + open.end;
+    final closeIdx = html.indexOf(RegExp(r'</table>', caseSensitive: false), absStart);
+    final absEnd = closeIdx < 0 ? html.length : closeIdx;
+    final attrs = open.group(1) ?? '';
+    final idMatch = RegExp(r'''\bid\s*=\s*["']([^"']+)["']''', caseSensitive: false).firstMatch(attrs);
+    final tableBody = html.substring(absStart, absEnd);
+
+    final thead = _section(tableBody, 'thead');
+    var headers = <String>[
+      if (thead != null)
+        for (final m in _cells('th').allMatches(thead))
+          cleanHtmlText(m.group(1)!),
+    ];
+    final body = _section(tableBody, 'tbody') ?? tableBody;
+    final rows = <List<String>>[];
+    for (final tr in _rowPattern.allMatches(body)) {
+      final rowHtml = tr.group(1)!;
+      if (headers.isEmpty) {
+        final thCells = [
+          for (final m in _cells('th').allMatches(rowHtml))
+            cleanHtmlText(m.group(1)!),
+        ];
+        if (thCells.isNotEmpty) {
+          headers = thCells;
+          continue;
+        }
+      }
+      final tdCells = [
+        for (final m in _cells('td').allMatches(rowHtml))
+          cleanHtmlText(m.group(1)!),
+      ];
+      if (tdCells.isNotEmpty) rows.add(tdCells);
+    }
+    results.add(
+      HtmlTableData(
+        id: idMatch?.group(1) ?? '',
+        headers: headers,
+        rows: rows,
+      ),
+    );
+    searchStart = closeIdx < 0 ? html.length : closeIdx + 8;
+  }
+  return results;
+}
+
+/// 解析键值对信息表格（如树维 EAMS `<table class="infoTable">`），
+/// 兼容每行 1~3 对 `标签单元格 + 值单元格` 的布局。
+Map<String, String> parseHtmlInfoTable(String html, {String? tableId}) {
+  String? slice;
+  if (tableId != null && tableId.isNotEmpty) {
+    slice = _sliceTable(html, tableId);
+  } else {
+    final open = RegExp(
+      '<table(?:\\s$_attrs)?\\sclass=["\'][^"\']*infoTable[^"\']*["\']$_attrs>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(html);
+    if (open != null) {
+      final close = html.indexOf(RegExp(r'</table>', caseSensitive: false), open.end);
+      slice = html.substring(open.end, close < 0 ? html.length : close);
+    }
+  }
+  if (slice == null) return const {};
+
+  final result = <String, String>{};
+  final cellPattern = RegExp(
+    '<(td|th)(?:\\s($_attrs))?>(.*?)</\\1>',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  for (final tr in _rowPattern.allMatches(slice)) {
+    final cells = cellPattern.allMatches(tr.group(1)!).toList();
+    var i = 0;
+    while (i < cells.length) {
+      final attrs = (cells[i].group(2) ?? '').toLowerCase();
+      final text = cleanHtmlText(cells[i].group(3)!);
+      final looksLikeLabel =
+          attrs.contains('title') ||
+          text.endsWith(':') ||
+          text.endsWith('：');
+      if (looksLikeLabel && i + 1 < cells.length) {
+        final key = text.replaceFirst(RegExp(r'[:：]\s*$'), '').trim();
+        final value = cleanHtmlText(cells[i + 1].group(3)!);
+        if (key.isNotEmpty) result[key] = value;
+        i += 2;
+      } else {
+        i += 1;
+      }
+    }
+  }
+  return result;
+}
+
 // ==================== 内部实现 ====================
 
 /// 标签内属性部分。优先按引号配对（引号里允许出现 `>`）；页面里也见过

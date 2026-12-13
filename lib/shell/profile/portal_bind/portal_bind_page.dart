@@ -28,11 +28,9 @@ import 'portal_binding_actions.dart';
 class PortalBindPage extends StatefulWidget {
   const PortalBindPage({super.key});
 
-  // 门户根地址会 302 到 http://…/authserver/login，Android WebView 禁止明文流量，
-  // 所以直接从登录页进；后续任何 http 跳转也一律改写成 https（见 _rewriteToHttps）。
-  // 登录后落到个人中心，脚本自己把 SPA 路由到 #/accountsecurity。
+  // 网页登录统一从 Enlink WebVPN 入口进入，校内外均可自动跳至统一身份认证页。
   static final portalHost = CampusHosts.authserver;
-  static final portalUrl = 'https://$portalHost/authserver/login';
+  static final portalUrl = 'https://${CampusHosts.webvpn}';
 
   @override
   State<PortalBindPage> createState() => _PortalBindPageState();
@@ -379,7 +377,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
       await PortalBindingActions.instance.bind(bundle);
       if (verifyOnline) {
         await PortalSession.instance.verifyCredential(
-          service: PortalServices.ehall,
+          service: PortalServices.webvpn,
         );
       }
       if (!mounted) return;

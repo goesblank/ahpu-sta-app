@@ -391,7 +391,10 @@ class LaborSpec extends ServiceAuthSpec<void> {
       _tableLoginExpired(response);
 }
 
-/// 安徽工程大学 WebVPN 网关会话契约。
+/// 安徽工程大学 Enlink WebVPN 网关会话契约。
+///
+/// CAS 回调落地 `/enclient/start.html#/...?accessToken=...` 后，
+/// 再通过 `/enclient/api/users/url/open` 换取 `:10443` 代理会话 Cookie。
 class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
   const AhpuWebVpnSpec();
   @override
@@ -400,19 +403,48 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
   String get casServiceUrl => PortalServices.webvpn;
   @override
   List<String> get cookieHosts => [CampusHosts.webvpn];
+
+  /// 从 Enlink 回调落地 URL（query 或 `#/...?...` fragment）提取 `accessToken`。
+  static String? extractAccessToken(Uri uri) {
+    final direct = uri.queryParameters['accessToken'];
+    if (direct != null && direct.isNotEmpty) return direct;
+    final fragment = uri.fragment;
+    final queryIdx = fragment.indexOf('?');
+    if (queryIdx >= 0 && queryIdx + 1 < fragment.length) {
+      final params = Uri.splitQueryString(fragment.substring(queryIdx + 1));
+      final token = params['accessToken'];
+      if (token != null && token.isNotEmpty) return token;
+    }
+    return null;
+  }
+
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    _validateLanding(await transport.get(casLandingUri));
+    final landed = await transport.get(casLandingUri);
+    _validateLanding(landed);
+    final token = extractAccessToken(landed.realUri);
+    if (token != null && token.isNotEmpty) {
+      final openUri = Uri.https(
+        CampusHosts.webvpn,
+        '/enclient/api/users/url/open',
+        {
+          'url': 'http://${CampusHosts.jwxt}/ahpu/login.action',
+          'entoken': token,
+        },
+      );
+      _validateLanding(await transport.get(openUri));
+    }
   }
 
   @override
   bool isSubsystemExpired(Response<dynamic> response) {
+    if (isGlobalAuthExpired(response)) return true;
     final path = response.realUri.path.toLowerCase();
     return path == '/login' || path.contains('/authserver/login');
   }
 }
 
-/// 安徽工程大学数智校园 / 网上办事大厅会话契约。
+/// 安徽工程大学融合门户 / 网上办事大厅会话契约。
 class AhpuEhallSpec extends ServiceAuthSpec<void> {
   const AhpuEhallSpec();
   @override
@@ -420,10 +452,10 @@ class AhpuEhallSpec extends ServiceAuthSpec<void> {
   @override
   String get casServiceUrl => PortalServices.ehall;
   @override
-  List<String> get cookieHosts => [CampusHosts.ehall];
+  List<String> get cookieHosts => [CampusHosts.ehall, CampusHosts.webvpn];
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    _validateLanding(await transport.get(casLandingUri));
+    await _landWithEnlinkFallback(transport, casLandingUri);
   }
 
   @override
@@ -431,7 +463,7 @@ class AhpuEhallSpec extends ServiceAuthSpec<void> {
       isGlobalAuthExpired(response);
 }
 
-/// 安徽工程大学教务系统会话契约（同时兼容正方新教务 `jwglxt` 与金智 `jwapp`）。
+/// 安徽工程大学教务系统会话契约（树维 EAMS `/ahpu/*.action`）。
 class AhpuJwxtSpec extends ServiceAuthSpec<void> {
   const AhpuJwxtSpec({
     this.moduleId = 'default',
@@ -452,16 +484,20 @@ class AhpuJwxtSpec extends ServiceAuthSpec<void> {
 
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    _validateLanding(await transport.get(casLandingUri));
+    await _landWithEnlinkFallback(transport, casLandingUri);
     if (entryPath case final path? when path.isNotEmpty) {
-      _validateLanding(await transport.get(Uri.https(CampusHosts.jwxt, path)));
+      final normalized = path.startsWith('/') ? path : '/$path';
+      _validateLanding(
+        await transport.get(Uri.parse('http://${CampusHosts.jwxt}$normalized')),
+      );
     }
   }
 
   @override
   Future<void> applyAuth(RequestOptions options, void session) async {
     if (refererPath case final ref? when ref.isNotEmpty) {
-      options.headers['Referer'] = Uri.https(CampusHosts.jwxt, ref).toString();
+      final normalized = ref.startsWith('/') ? ref : '/$ref';
+      options.headers['Referer'] = 'http://${CampusHosts.jwxt}$normalized';
     }
   }
 
@@ -469,14 +505,19 @@ class AhpuJwxtSpec extends ServiceAuthSpec<void> {
   bool isSubsystemExpired(Response<dynamic> response) {
     if (isGlobalAuthExpired(response)) return true;
     final path = response.realUri.path.toLowerCase();
-    if (path.contains('login_slogin') || path.contains('authserver/login')) {
+    if (path.endsWith('/ahpu/login.action') ||
+        path.contains('login_slogin') ||
+        path.contains('authserver/login')) {
       return true;
     }
     final raw = response.data;
-    if (raw is String &&
-        (raw.contains('用户登录') && raw.contains('yhm') ||
-            raw.contains('authserver/login'))) {
-      return true;
+    if (raw is String) {
+      if (raw.trim().isEmpty) return true;
+      if (raw.contains('pwdFromId') ||
+          raw.contains('authserver/login') ||
+          (raw.contains('用户登录') && raw.contains('yhm'))) {
+        return true;
+      }
     }
     return false;
   }
@@ -494,10 +535,28 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<void> {
 
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    _validateLanding(await transport.get(casLandingUri));
+    await _landWithEnlinkFallback(transport, casLandingUri);
   }
 
   @override
   bool isSubsystemExpired(Response<dynamic> response) =>
       isGlobalAuthExpired(response);
+}
+
+/// 校外经 Enlink WebVPN 访问子系统时，若首次尚未拿到 `:10443` 代理会话 Cookie，
+/// 会先经过 SSO 落到 `/enclient/start.html#/...?accessToken=...`；此处自动换取代理会话并重放落地。
+Future<void> _landWithEnlinkFallback(
+  CampusTransport transport,
+  Uri casLandingUri,
+) async {
+  final landed = await transport.get(casLandingUri);
+  _validateLanding(landed);
+  final token = AhpuWebVpnSpec.extractAccessToken(landed.realUri);
+  if (token == null || token.isEmpty) return;
+  final openUri = Uri.https(
+    CampusHosts.webvpn,
+    '/enclient/api/users/url/open',
+    {'url': casLandingUri.toString(), 'entoken': token},
+  );
+  _validateLanding(await transport.get(openUri));
 }

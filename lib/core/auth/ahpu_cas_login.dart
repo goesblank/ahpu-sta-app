@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../config/campus_config.dart';
+import '../network/webvpn_url_codec.dart';
 import 'passkey_bundle.dart';
 import 'portal_exceptions.dart';
 import 'portal_http.dart';
@@ -346,9 +347,11 @@ class AhpuCasLogin {
         );
       }
       final target = current.realUri.resolve(location);
-      if (!followServiceRedirects &&
-          (target.host != auth.host ||
-              !target.path.startsWith('/authserver/'))) {
+      final restoredTarget = WebVpnUrlCodec.instance.restoreUri(target);
+      final isAuthServerHop =
+          restoredTarget.host.toLowerCase() == auth.host.toLowerCase() &&
+          restoredTarget.path.startsWith('/authserver/');
+      if (!followServiceRedirects && !isAuthServerHop) {
         return (current, target.toString());
       }
       current = await http.get(target, cancelToken: cancelToken);

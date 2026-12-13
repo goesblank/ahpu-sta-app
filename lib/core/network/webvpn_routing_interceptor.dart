@@ -83,6 +83,6 @@ class WebVpnRoutingInterceptor extends Interceptor {
     if (value is! String || value.isEmpty) return;
     final parsed = Uri.tryParse(value);
     if (parsed == null || !_codec.shouldProxyHost(parsed.host)) return;
-    headers[key] = 'https://${_codec.webVpnHost}';
+    headers[key] = _codec.proxyOrigin;
   }
 }

@@ -1,213 +1,142 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../core/auth/portal_http.dart' show portalLog;
 import '../../core/auth/portal_session.dart';
-import '../../core/auth/safe_message.dart';
 import '../../core/auth/service_auth_spec.dart';
 import '../../core/auth/session_executor.dart';
 import '../../core/config/campus_config.dart';
+import '../../core/html_table.dart';
 import '../../core/logging/diagnostic_error.dart';
 import 'score_models.dart';
 
-/// 教务 EMAP「学生成绩」应用（cjcx）的接口。
+/// 安徽工程大学教务系统（树维 EAMS）成绩查询接口。
 ///
-/// 应用会话及失效后的单次重登由统一鉴权执行器维护。
+/// 使用 `GET /ahpu/teach/grade/course/person!historyCourseGrade.action?projectType=MAJOR`
+/// 拉取全部学期成绩表格并映射为 [ScoreReport]。
 class ScoreApi {
   ScoreApi._();
 
-  static final _base = 'https://${CampusHosts.jwxt}';
-  static final Uri _indexUrl = Uri.parse(
-    '$_base/jwapp/sys/cjcx/*default/index.do?EMAP_LANG=zh',
-  );
-  static final Uri _queryUrl = Uri.parse(
-    '$_base/jwapp/sys/cjcx/modules/cjcx/xscjcx.do',
-  );
-  static final Uri _fitnessQueryUrl = Uri.parse(
-    '$_base/jwapp/sys/cjcx/modules/tccj/cxxstcpccj.do',
-  );
+  static final _base = 'http://${CampusHosts.jwxt}';
+  static const _entryPath = '/ahpu/teach/grade/course/person.action';
+  static const _historyPath =
+      '/ahpu/teach/grade/course/person!historyCourseGrade.action?projectType=MAJOR';
 
-  static final _spec = JwxtAppSpec(
-    appId: 'cjcx',
-    indexUrl: _indexUrl.toString(),
-    refererUrl: _indexUrl.toString(),
+  static const _spec = AhpuJwxtSpec(
+    moduleId: 'score',
+    entryPath: _entryPath,
+    refererPath: _entryPath,
   );
 
   /// 测试时替换统一鉴权执行器。
   @visibleForTesting
   static SessionExecutor? debugExecutor;
 
-  /// 查询有效的课程成绩。
+  /// 查询全部有效课程成绩。
   static Future<ScoreReport> fetch() async {
-    final result = await _queryRows(
-      _queryUrl,
-      endpoint: 'score.query',
-      sectionName: 'xscjcx',
-      allowAlternateSection: true,
-      body: {
-        'querySetting': jsonEncode([
-          {
-            'name': 'SFYX',
-            'caption': '是否有效',
-            'builder': 'm_value_equal',
-            'linkOpt': 'AND',
-            'value': '1',
-          },
-        ]),
-        '*json': '1',
-        '*order': '-XNXQDM,-KCH,-KXH',
-        'pageSize': '1000',
-        'pageNumber': '1',
-      },
-    );
-    return ScoreReport(
-      records: result.rows
-          .whereType<Map<String, dynamic>>()
-          .map(ScoreRecord.fromRow)
-          .toList(),
-      fetchedAt: DateTime.now(),
-    );
-  }
-
-  /// 查询当前账号的全部体测批次总分。
-  static Future<List<FitnessScoreBatch>> fetchFitnessScores() async {
-    const endpoint = 'score.fitness';
-    final rows = <Map<String, dynamic>>[];
-    var received = 0;
-    int? expectedTotal;
-    for (var page = 1; ; page++) {
-      final result = await _queryRows(
-        _fitnessQueryUrl,
-        endpoint: endpoint,
-        sectionName: 'cxxstcpccj',
-        body: {
-          'querySetting': '[]',
-          '*json': '1',
-          'pageSize': '5000',
-          'pageNumber': '$page',
-        },
-      );
-      rows.addAll(result.rows.whereType<Map<String, dynamic>>());
-      received += result.rows.length;
-      final rawTotalSize = result.totalSize;
-      final totalSize = int.tryParse('${rawTotalSize ?? ''}');
-      if (rawTotalSize != null && (totalSize == null || totalSize < 0)) {
-        throw const DiagnosticException(
-          '教务体测成绩总条数无效',
-          code: 'response_total_invalid',
-          stage: 'response.validate',
-          context: {'endpoint': endpoint, 'service': 'jwxt'},
-        );
-      }
-      // 没有总条数的首屏按单页处理，后续页没有总条数时沿用首屏的值。
-      expectedTotal ??= totalSize;
-      if (expectedTotal == null || received >= expectedTotal) break;
-      if (result.rows.isEmpty) {
-        throw const DiagnosticException(
-          '教务体测成绩分页不完整',
-          code: 'response_rows_incomplete',
-          stage: 'response.validate',
-          context: {'endpoint': endpoint, 'service': 'jwxt'},
-        );
-      }
-    }
-    return FitnessScoreBatch.fromRows(rows);
-  }
-
-  static Future<({List<dynamic> rows, Object? totalSize})> _queryRows(
-    Uri url, {
-    required String endpoint,
-    required String sectionName,
-    required Map<String, String> body,
-    bool allowAlternateSection = false,
-  }) async {
-    final encoded = body.entries
-        .map((entry) => '${entry.key}=${Uri.encodeComponent(entry.value)}')
-        .join('&');
     final response = await (debugExecutor ?? PortalSession.instance.executor)
         .execute(
           _spec,
           () => RequestOptions(
-            path: url.toString(),
-            method: 'POST',
-            data: encoded,
-            contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+            path: '$_base$_historyPath',
+            method: 'GET',
             responseType: ResponseType.plain,
             headers: {
-              'Accept': 'application/json, text/javascript, */*; q=0.01',
+              'Accept':
+                  'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
               'X-Requested-With': 'XMLHttpRequest',
-              'Origin': _base,
             },
           ),
           idempotent: true,
         );
-    requireServiceSuccess(response, endpoint: endpoint, service: 'jwxt');
-    final raw = response.data;
-    final context = {'endpoint': endpoint, 'service': 'jwxt'};
-
-    try {
-      final decoded = raw is String ? jsonDecode(raw) : raw;
-      if (decoded is! Map<String, dynamic>) {
-        throw DiagnosticException(
-          '教务成绩响应不是对象',
-          code: 'response_schema_mismatch',
-          stage: 'response.validate',
-          context: context,
-        );
-      }
-      final code = '${decoded['code'] ?? ''}';
-      if (code.isNotEmpty && code != '0') {
-        portalLog(
-          'response.rejected',
-          fields: {'service': 'jwxt', 'response_code': code},
-        );
-        throw DiagnosticException(
-          prefixedServerMessage(
-            '教务成绩接口返回错误：',
-            decoded['msg'],
-            fallback: '教务成绩接口返回错误，请稍后重试',
-          ),
-          code: 'service_rejected',
-          stage: 'response.validate',
-          context: {...context, 'response_code': code},
-        );
-      }
-      final datas = decoded['datas'];
-      final section = datas is Map<String, dynamic>
-          ? datas[sectionName] ??
-                (allowAlternateSection ? _findRowsSection(datas) : null)
-          : null;
-      if (section is! Map<String, dynamic> || section['rows'] is! List) {
-        throw DiagnosticException(
-          '教务成绩响应缺少成绩列表',
-          code: 'response_rows_missing',
-          stage: 'response.validate',
-          context: context,
-        );
-      }
-      return (rows: section['rows'] as List, totalSize: section['totalSize']);
-    } on FormatException catch (error, stackTrace) {
-      throw DiagnosticException(
-        '教务成绩响应不是有效 JSON',
-        code: 'response_invalid_json',
-        stage: 'response.decode',
-        cause: error,
-        causeStackTrace: stackTrace,
-        context: context,
-      );
-    }
+    requireServiceSuccess(
+      response,
+      endpoint: 'score.history',
+      service: 'jwxt',
+    );
+    final html = '${response.data ?? ''}';
+    return parseEamsHistoryGradesHtml(html);
   }
 
-  /// EMAP 一般把结果放在 `datas.xscjcx.rows`，部分版本会给模块名加
-  /// 前缀。找不到固定键时，退化为寻找第一个带 rows 的数据段。
-  static Map<String, dynamic>? _findRowsSection(Map<String, dynamic> datas) {
-    for (final value in datas.values) {
-      if (value is Map<String, dynamic> && value['rows'] is List) {
-        return value;
+  /// 安工程树维教务不提供独立体测成绩批次接口，默认返回空列表以保持成绩页兼容。
+  static Future<List<FitnessScoreBatch>> fetchFitnessScores() async =>
+      const <FitnessScoreBatch>[];
+
+  /// 解析树维 EAMS `person!historyCourseGrade.action`（及 `person!search.action`）HTML 成绩表。
+  @visibleForTesting
+  static ScoreReport parseEamsHistoryGradesHtml(
+    String html, {
+    DateTime? fetchedAt,
+  }) {
+    final tables = parseAllHtmlTables(html);
+    HtmlTableData? gradeTable;
+    for (final table in tables) {
+      if (table.headers.any((h) => h.contains('课程名称')) &&
+          table.headers.any((h) => h.contains('学分'))) {
+        gradeTable = table;
       }
     }
-    return null;
+    if (gradeTable == null) {
+      throw const DiagnosticException(
+        '教务成绩页面未返回课程成绩表格',
+        code: 'response_table_missing',
+        stage: 'response.validate',
+        context: {'endpoint': 'score.history', 'service': 'jwxt'},
+      );
+    }
+
+    final records = <ScoreRecord>[];
+    for (final row in gradeTable.toMaps()) {
+      final courseName = (row['课程名称'] ?? '').trim();
+      if (courseName.isEmpty) continue;
+      final termRaw = (row['学年学期'] ?? '').trim();
+      final term = normalizeEamsTerm(termRaw);
+      final courseCode = _firstNonEmpty([row['课程代码'], row['课程序号']]);
+      final finalGrade = _firstNonEmpty([row['最终'], row['总评成绩'], row['期末成绩']]);
+      final credit = (row['学分'] ?? '').trim();
+      final gradePoint = (row['绩点'] ?? '').trim();
+      final usualScore = (row['平时成绩'] ?? '').trim();
+      final examFinalScore = (row['期末成绩'] ?? '').trim();
+      final examType = (row['课程类别'] ?? '').trim();
+
+      records.add(
+        ScoreRecord(
+          term: term,
+          courseName: courseName,
+          courseCode: courseCode,
+          score: finalGrade,
+          credit: credit,
+          gradePoint: gradePoint,
+          passStatus: '',
+          examType: examType,
+          usualScore: usualScore,
+          finalScore: examFinalScore,
+          retakeType: '',
+        ),
+      );
+    }
+
+    return ScoreReport(
+      records: records,
+      fetchedAt: fetchedAt ?? DateTime.now(),
+    );
+  }
+
+  /// 将树维学期文本（如 `"2025-2026 1"`）规范化为 `"2025-2026-1"`。
+  @visibleForTesting
+  static String normalizeEamsTerm(String raw) {
+    final trimmed = raw.trim();
+    final match = RegExp(r'^(\d{4}-\d{4})\s+(\d+)$').firstMatch(trimmed);
+    if (match != null) {
+      return '${match.group(1)}-${match.group(2)}';
+    }
+    return trimmed;
+  }
+
+  static String _firstNonEmpty(List<String?> candidates) {
+    for (final item in candidates) {
+      final value = item?.trim() ?? '';
+      if (value.isNotEmpty) return value;
+    }
+    return '';
   }
 }
