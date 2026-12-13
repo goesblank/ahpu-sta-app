@@ -132,8 +132,55 @@ class PortalCookieStore {
     }
     final owner = _refreshOwners[uri.host];
     if (owner != null && !identical(owner, refreshOwner)) return;
+    await _pruneLegacyProxiedGatewayCookies(uri, cookies);
     await _jar.saveFromResponse(uri, cookies);
   });
+
+  /// 清理旧版本误写入 `/http(s)/webvpn<hex>/` 子路径的网关全局 Cookie，
+  /// 避免升级后与根路径 `/` 同名 Cookie 并存导致重复携带。
+  Future<void> _pruneLegacyProxiedGatewayCookies(
+    Uri uri,
+    List<Cookie> cookies,
+  ) async {
+    final codec = WebVpnUrlCodec.instance;
+    if (!codec.isWebVpnUri(uri)) return;
+    final gatewayNames = {
+      for (final c in cookies)
+        if (WebVpnUrlCodec.isGatewayCookieName(c.name)) c.name.toLowerCase(),
+    };
+    if (gatewayNames.isEmpty) return;
+    final webVpnHost = normalizeHost(codec.webVpnHost);
+    final hostMap = _jar.hostCookies[webVpnHost];
+    if (hostMap == null) return;
+    final paths = hostMap.cast<String, dynamic>();
+    var changed = false;
+    final emptyPaths = <String>[];
+    for (final entry in paths.entries) {
+      if (entry.key == '/') continue;
+      final map = (entry.value as Map).cast<String, SerializableCookie>();
+      final before = map.length;
+      map.removeWhere(
+        (name, _) => gatewayNames.contains(name.toLowerCase()),
+      );
+      if (map.length != before) {
+        changed = true;
+        if (map.isEmpty) emptyPaths.add(entry.key);
+      }
+    }
+    if (!changed) return;
+    for (final path in emptyPaths) {
+      paths.remove(path);
+    }
+    if (paths.isEmpty) {
+      _jar.hostCookies.remove(webVpnHost);
+      await _jar.storage.delete(webVpnHost);
+    } else {
+      await _jar.storage.write(
+        webVpnHost,
+        jsonEncode(_snapshotPaths(paths)),
+      );
+    }
+  }
 
   /// 为一个客户端取得当前账号的 Cookie 视图。
   CookieJar openJar() => _SessionCookieJar(this, _generation);
@@ -346,10 +393,10 @@ class _SessionCookieJar implements CookieJar {
 
   @override
   Future<void> saveFromResponse(Uri uri, List<Cookie> cookies) =>
-      store._forGeneration(
-        generation,
-        () => store._jar.saveFromResponse(uri, cookies),
-      );
+      store._forGeneration(generation, () async {
+        await store._pruneLegacyProxiedGatewayCookies(uri, cookies);
+        await store._jar.saveFromResponse(uri, cookies);
+      });
 
   @override
   Future<void> delete(Uri uri, [bool withDomainSharedCookie = false]) =>

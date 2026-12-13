@@ -42,6 +42,26 @@ class WebVpnUrlCodec {
 
   static const _hostPrefix = 'webvpn';
 
+  /// Enlink WebVPN 网关自身维护的根路径 Cookie 名称（小写）。
+  ///
+  /// 这些 Cookie 属于 `webvpn.<root>` 网关全局会话，绝不能被改写到
+  /// `/<scheme>/webvpn<hex>/` 子路径下，否则 `:10443` 下发新的 `GUESTSESSIONID`
+  /// 时无法覆盖根路径旧值，从而引发 302 死循环。
+  static const Set<String> gatewayCookieNames = {
+    'guestsessionid',
+    'access_token',
+    'rurl',
+    'gate',
+    'wengine_vpn_ticket',
+    'show_vpn',
+    'refresh',
+    'entoken',
+  };
+
+  /// 判断 Cookie 名称是否属于 Enlink WebVPN 网关全局 Cookie。
+  static bool isGatewayCookieName(String name) =>
+      gatewayCookieNames.contains(name.trim().toLowerCase());
+
   final String webVpnHost;
   final int webVpnProxyPort;
   final Uint8List _key;

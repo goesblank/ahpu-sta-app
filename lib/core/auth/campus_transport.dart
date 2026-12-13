@@ -10,6 +10,7 @@ import '../logging/diagnostic_error.dart';
 import '../network/vpn_dio.dart';
 import '../network/vpn_http_adapter.dart';
 import '../network/vpn_log.dart';
+import '../network/webvpn_url_codec.dart';
 import 'aia_trust.dart';
 import 'cas_session.dart';
 import 'portal_cookie_manager.dart';
@@ -546,19 +547,20 @@ class CampusTransport {
       final Uri target;
       try {
         final resolved = current.realUri.resolve(location);
+        final unwrapped = _unwrapAuthServerRedirect(resolved);
         target =
-            resolved.scheme == 'http' &&
-                resolved.host.toLowerCase() ==
+            unwrapped.scheme == 'http' &&
+                unwrapped.host.toLowerCase() ==
                     CampusHosts.authserver.toLowerCase() &&
-                resolved.path.startsWith('/authserver/')
+                unwrapped.path.startsWith('/authserver/')
             ? Uri(
                 scheme: 'https',
-                host: resolved.host,
-                path: resolved.path,
-                query: resolved.hasQuery ? resolved.query : null,
-                fragment: resolved.hasFragment ? resolved.fragment : null,
+                host: unwrapped.host,
+                path: unwrapped.path,
+                query: unwrapped.hasQuery ? unwrapped.query : null,
+                fragment: unwrapped.hasFragment ? unwrapped.fragment : null,
               )
-            : resolved;
+            : unwrapped;
       } on FormatException catch (error, stack) {
         Error.throwWithStackTrace(
           PortalLoginError(
@@ -657,4 +659,24 @@ class CampusTransport {
 
   /// 仅关闭本传输持有的客户端。
   void close({bool force = false}) => dio.close(force: force);
+
+  /// Enlink `:10443` 跳转 SSO 时会把 `ids` 包装成代理地址，导致无法携带直连域的 `CASTGC`；
+  /// 识别指向统一身份认证服务器的代理跳转并解包回 `https://<authserver>/authserver/...`。
+  static Uri _unwrapAuthServerRedirect(Uri resolved) {
+    final codec = WebVpnUrlCodec.instance;
+    if (!codec.isWebVpnUri(resolved)) return resolved;
+    final restored = codec.restoreUri(resolved);
+    if (codec.isWebVpnUri(restored)) return resolved;
+    if (restored.host.toLowerCase() == CampusHosts.authserver.toLowerCase() &&
+        restored.path.startsWith('/authserver/')) {
+      return Uri(
+        scheme: 'https',
+        host: restored.host,
+        path: restored.path,
+        query: restored.hasQuery ? restored.query : null,
+        fragment: restored.hasFragment ? restored.fragment : null,
+      );
+    }
+    return resolved;
+  }
 }

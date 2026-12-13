@@ -352,7 +352,11 @@ class _PortalBindPageState extends State<PortalBindPage> {
           'https://${CampusHosts.webvpn}/',
           'https://${CampusHosts.webvpn}:$kWebVpnProxyPort/',
         ],
-        pathOverrides: const {'CASTGC': '/authserver', 'access_token': '/'},
+        pathOverrides: const {
+          'CASTGC': '/authserver',
+          'access_token': '/',
+          'GUESTSESSIONID': '/',
+        },
       );
       if (!mounted) return;
       if (synced == 0 && (token == null || token.isEmpty)) {
@@ -369,11 +373,11 @@ class _PortalBindPageState extends State<PortalBindPage> {
         return;
       }
 
-      if (token != null && token.isNotEmpty && !hasWebVpn) {
+      if (token != null && token.isNotEmpty) {
         final decoded = AhpuWebVpnSpec.decodeEnToken(token);
         final candidates = [
-          token.trim(),
           if (decoded.isNotEmpty && decoded != token.trim()) decoded,
+          token.trim(),
         ];
         for (final candidate in candidates) {
           try {
@@ -387,10 +391,14 @@ class _PortalBindPageState extends State<PortalBindPage> {
                 },
               ),
             );
-            if ((res.statusCode ?? 0) < 400 &&
-                !res.realUri.path.toLowerCase().contains(
-                  '/enclient/start.html',
-                )) {
+            final location = res.headers.value('location');
+            final next = location != null && location.isNotEmpty
+                ? res.realUri.resolve(location)
+                : res.realUri;
+            final nextPath = next.path.toLowerCase();
+            final bounced =
+                nextPath == '/enclient' || nextPath.startsWith('/enclient/');
+            if ((res.statusCode ?? 0) < 400 && !bounced) {
               break;
             }
           } catch (_) {

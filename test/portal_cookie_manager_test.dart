@@ -639,6 +639,8 @@ void main() {
             ..path = '/ahpu'
             ..domain = CampusHosts.jwxt,
           Cookie('route', 'node1')..path = '/',
+          Cookie('GUESTSESSIONID', 'guest-1')..path = '/',
+          Cookie('access_token', 'tok-proxy')..path = '/',
         ],
         codec: codec,
       );
@@ -646,6 +648,8 @@ void main() {
       expect(normalized[0].path, '$expectedPrefix/ahpu');
       expect(normalized[0].domain, isNull);
       expect(normalized[1].path, '$expectedPrefix/');
+      expect(normalized[2].path, '/');
+      expect(normalized[3].path, '/');
 
       final gatewayUri = Uri.https(
         CampusHosts.webvpn,
@@ -657,6 +661,31 @@ void main() {
         codec: codec,
       );
       expect(gatewayCookies.single.path, '/');
+    });
+
+    test('保存根路径 GUESTSESSIONID 时清理旧版残留的子路径重复副本', () async {
+      final storage = _MemoryCookieStorage();
+      final store = PortalCookieStore(storage: storage);
+      final jar = store.openJar();
+      final codec = WebVpnUrlCodec.instance;
+      final jwxtProxied = codec.rewriteUri(
+        Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'),
+      );
+      final encodedHost = codec.encryptHost(CampusHosts.jwxt);
+
+      await jar.saveFromResponse(jwxtProxied, [
+        Cookie('GUESTSESSIONID', 'stale-subpath')..path = '/http/$encodedHost/',
+      ]);
+      await jar.saveFromResponse(jwxtProxied, [
+        Cookie('GUESTSESSIONID', 'fresh-root')..path = '/',
+      ]);
+
+      final loaded = await jar.loadForRequest(jwxtProxied);
+      final guestCookies = loaded
+          .where((c) => c.name == 'GUESTSESSIONID')
+          .toList();
+      expect(guestCookies.length, 1);
+      expect(guestCookies.single.value, 'fresh-root');
     });
 
     test('clearHosts 清理被代理子系统路径 Cookie 时保留 webvpn 根路径 access_token', () async {

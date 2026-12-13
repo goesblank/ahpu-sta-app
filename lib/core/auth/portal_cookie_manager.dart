@@ -174,9 +174,10 @@ class PortalCookieManager extends CookieManager {
 
   /// 修正 Enlink WebVPN `:10443/<scheme>/webvpn<hex>` 代理响应下发的 Cookie：
   /// 1. 清除校内后端原始 Domain（否则与 `webvpn` 主机不匹配而被丢弃）；
-  /// 2. 为相对 `Path`（如 `/ahpu`、`/`）补齐 `/<scheme>/webvpn<hex>` 前缀，防止子系统
-  ///    `JSESSIONID` 互相覆盖且确保后续代理请求能正确携带。
-  /// `/enclient/...` 网关自身的 `access_token` 保持原样落在根路径 `/`。
+  /// 2. 网关全局 Cookie（`GUESTSESSIONID`、`access_token`、`rurl`、`gate` 等）
+  ///    始终保留在根路径 `/`，避免无法覆盖根路径旧值导致 302 死循环；
+  /// 3. 校内子系统 Cookie 的相对 `Path`（如 `/ahpu`、`/`）补齐 `/<scheme>/webvpn<hex>`
+  ///    前缀，防止不同子系统的 `JSESSIONID` 互相覆盖。
   @visibleForTesting
   static List<Cookie> normalizeWebVpnCookies(
     Uri requestUri,
@@ -206,6 +207,11 @@ class PortalCookieManager extends CookieManager {
         if (cleanDomain == resolvedCodec.webVpnHost) {
           copy.domain = domain;
         }
+      }
+      if (WebVpnUrlCodec.isGatewayCookieName(cookie.name)) {
+        copy.path = '/';
+        normalized.add(copy);
+        continue;
       }
       final rawPath = cookie.path?.trim();
       if (rawPath != null && rawPath.isNotEmpty) {

@@ -480,12 +480,20 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
     return false;
   }
 
+  static bool _isEnclientPath(Uri uri) {
+    final path = uri.path.toLowerCase();
+    return path == '/enclient' || path.startsWith('/enclient/');
+  }
+
+  /// Enlink `/enclient/api/users/url/open` 会把传入的 `entoken` 进行 Base64 编码后
+  /// 写入 `Set-Cookie: access_token=<base64(entoken)>`，因此优先传入解码后的原始值，
+  /// 异常时再回退原始 `accessToken` 兼容直传场景。
   static List<String> _enTokenCandidates(String rawToken) {
     final trimmed = rawToken.trim();
     if (trimmed.isEmpty) return const [];
     final decoded = decodeEnToken(trimmed);
     if (decoded.isEmpty || decoded == trimmed) return [trimmed];
-    return [trimmed, decoded];
+    return [decoded, trimmed];
   }
 
   /// 用 Enlink 回调 `accessToken` 换取 `:10443` 代理会话 Cookie（仅跟随 webvpn 网关跳转）。
@@ -514,6 +522,7 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
         followRedirects: false,
         cancelToken: cancelToken,
       );
+      var bouncedToEnclient = false;
       for (
         var hop = 0;
         hop < 4 && CampusTransport.isRedirect(res.statusCode);
@@ -523,15 +532,30 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
         if (location == null || location.isEmpty) break;
         final next = res.realUri.resolve(location);
         if (next.host.toLowerCase() != CampusHosts.webvpn.toLowerCase()) break;
+        if (_isEnclientPath(next)) {
+          bouncedToEnclient = true;
+          break;
+        }
         res = await transport.get(
           next,
           followRedirects: false,
           cancelToken: cancelToken,
         );
+        final lowerPath = next.path.toLowerCase();
+        if (lowerPath.startsWith('/http/') || lowerPath.startsWith('/https/')) {
+          final followLoc = res.headers.value('location');
+          if (CampusTransport.isRedirect(res.statusCode) &&
+              followLoc != null &&
+              _isEnclientPath(res.realUri.resolve(followLoc))) {
+            bouncedToEnclient = true;
+          }
+          break;
+        }
       }
       lastResponse = res;
-      if ((res.statusCode ?? 0) < 400 &&
-          !res.realUri.path.toLowerCase().contains('/enclient/start.html')) {
+      if (!bouncedToEnclient &&
+          (res.statusCode ?? 0) < 400 &&
+          !_isEnclientPath(res.realUri)) {
         return res;
       }
     }
