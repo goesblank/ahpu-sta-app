@@ -463,7 +463,7 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
     final path = response.realUri.path.toLowerCase();
     if (path.contains('/authserver/login') ||
         path.contains('locallogin.action') ||
-        path.contains('/enclient/')) {
+        _isEnclientPath(response.realUri)) {
       return true;
     }
     final raw = response.data;
@@ -482,7 +482,9 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
 
   static bool _isEnclientPath(Uri uri) {
     final path = uri.path.toLowerCase();
-    return path == '/enclient' || path.startsWith('/enclient/');
+    return path == '/enclient' ||
+        path.startsWith('/enclient/') ||
+        path.contains('/enclient/');
   }
 
   /// Enlink `/enclient/api/users/url/open` 会把传入的 `entoken` 进行 Base64 编码后
@@ -706,7 +708,7 @@ class AhpuJwxtSpec extends ServiceAuthSpec<void> {
         path.contains('locallogin.action') ||
         path.contains('login_slogin') ||
         path.contains('authserver/login') ||
-        path.contains('/enclient/')) {
+        AhpuWebVpnSpec._isEnclientPath(response.realUri)) {
       return true;
     }
     final raw = response.data;
