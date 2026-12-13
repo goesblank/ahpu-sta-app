@@ -114,7 +114,7 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('欢迎使用 NUIST++'), findsOneWidget);
+        expect(find.textContaining('欢迎使用 AHPU++'), findsOneWidget);
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
         expect(consent.value, expected);

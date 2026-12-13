@@ -5,11 +5,19 @@
 /// `--dart-define=AHPU_API_BASE=https://your-worker.example/api/v1` 注入。
 library;
 
-/// 自有服务接口根路径；默认为空串（关闭社区后端请求）。
-const String kApiBase = String.fromEnvironment(
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
+const String _envApiBase = String.fromEnvironment(
   'AHPU_API_BASE',
   defaultValue: '',
 );
+
+/// 仅供单元测试注入合成后端地址，生产环境始终为 null。
+@visibleForTesting
+String? debugApiBaseOverride;
+
+/// 自有服务接口根路径；默认为空串（关闭社区后端请求）。
+String get kApiBase => debugApiBaseOverride ?? _envApiBase;
 
 /// 是否配置了自有公网服务。
 bool get kHasOwnedApi => kApiBase.isNotEmpty;

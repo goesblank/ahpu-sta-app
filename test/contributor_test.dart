@@ -76,6 +76,8 @@ class _FakeStore implements ContributorStore {
 }
 
 void main() {
+  setUp(() => debugApiBaseOverride = 'https://api.ahpu.example/v1');
+  tearDown(() => debugApiBaseOverride = null);
   final now = DateTime(2025, 1, 2, 12);
 
   group('解析', () {
@@ -262,7 +264,7 @@ void main() {
       AppDirectories.resetForTesting();
       await directory.delete(recursive: true);
     });
-    const url = '$kContributorsEndpoint/avatars/persistent';
+    final url = '$kContributorsEndpoint/avatars/persistent';
     final versions = <String?>[];
     final dio = Dio()
       ..httpClientAdapter = _Adapter((options) async {
@@ -371,8 +373,8 @@ void main() {
   group('关于页贡献者头像与布局', () {
     testWidgets('透明头像加载前显示强调色首字母占位，解码后移除底色；失败时回退占位', (tester) async {
       final gate = Completer<void>();
-      const okUrl = '$kContributorsEndpoint/avatars/transparent.png';
-      const badUrl = '$kContributorsEndpoint/avatars/broken.png';
+      final okUrl = '$kContributorsEndpoint/avatars/transparent.png';
+      final badUrl = '$kContributorsEndpoint/avatars/broken.png';
       final dio = Dio()
         ..httpClientAdapter = _Adapter((options) async {
           if (options.uri.toString() == okUrl) {

@@ -12,7 +12,6 @@ import 'package:ahpu_campus_app/core/predictive_back_setting.dart';
 import 'package:ahpu_campus_app/core/navigation/app_page.dart';
 import 'package:ahpu_campus_app/shell/profile/settings/app_icon_page.dart';
 import 'package:ahpu_campus_app/mini_apps/registry.dart';
-import 'package:ahpu_campus_app/mini_apps/pu/pu_controller.dart';
 import 'package:ahpu_campus_app/shell/announcement/announcement_sheet.dart';
 import 'package:ahpu_campus_app/shell/home/app_grid_item.dart';
 
@@ -57,9 +56,6 @@ Future<void> _openSettings(WidgetTester tester) async {
 }
 
 void main() {
-  setUpAll(() async {
-    await PuController.instance.ensureStarted();
-  });
 
   testWidgets('详情覆盖底栏时主页面位置保持不变，取消和完成后底栏可用', (tester) async {
     await _pumpPhone(tester);
@@ -85,7 +81,7 @@ void main() {
     expect(tester.getTopLeft(baseTitle), basePosition);
     await tester.tap(find.text('首页'));
     await tester.pumpAndSettle();
-    expect(find.text('NUIST++'), findsOneWidget);
+    expect(find.text('AHPU++'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('高密度屏幕按手指的逻辑位置缩小，取消后恢复可点击', (tester) async {
@@ -137,7 +133,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('首页'));
     await tester.pumpAndSettle();
-    expect(find.text('NUIST++'), findsOneWidget);
+    expect(find.text('AHPU++'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('手势期间被真实图标页面盖住后取消，设置恢复完整状态', (tester) async {
@@ -209,28 +205,20 @@ void main() {
   testWidgets('首页宫格、学习页卡片与我的页核心入口展示', (WidgetTester tester) async {
     await _pumpPhone(tester);
 
-    expect(find.text('NUIST++'), findsOneWidget);
+    expect(find.text('AHPU++'), findsOneWidget);
     expect(find.text('信息公告'), findsNWidgets(2));
     expect(find.text('今日课表'), findsOneWidget);
     expect(find.text('课表'), findsOneWidget);
-    expect(find.text('校园地图'), findsOneWidget);
+    expect(find.text('第二课堂'), findsOneWidget);
     expect(find.text('空教室'), findsOneWidget);
     expect(find.text('首页'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
     expect(find.text('学习通作业'), findsOneWidget);
-    expect(find.text('第二课堂 PU'), findsOneWidget);
-    expect(find.byType(AppGridItem), findsNWidgets(11));
+    expect(find.byType(AppGridItem), findsNWidgets(8));
 
     await tester.tap(find.text('学习'));
     await tester.pumpAndSettle();
-    for (final label in const [
-      '本学期',
-      '学业概览',
-      '成绩查询',
-      '双创学分',
-      '劳动积分',
-      '第二课堂 PU',
-    ]) {
+    for (final label in const ['本学期', '学业概览', '成绩查询']) {
       expect(find.text(label), findsOneWidget);
     }
 
@@ -243,63 +231,16 @@ void main() {
     }
   });
 
-  testWidgets('点击校园地图或空教室进入全屏小程序页（无底部页签）', (WidgetTester tester) async {
+  testWidgets('点击空教室进入全屏小程序页（无底部页签）', (WidgetTester tester) async {
     await _pumpPhone(tester);
 
-    final map = find.text('校园地图');
-    await tester.ensureVisible(map);
-    await tester.pumpAndSettle();
-    await tester.tap(map);
-    await tester.pumpAndSettle();
-
-    expect(find.byType(TextField), findsOneWidget);
-    expect(find.byTooltip('地图图层'), findsOneWidget);
-    expect(find.byType(BottomNavigationBar), findsNothing);
-  });
-
-  testWidgets('点击体测成绩先弹提示，取消后留在首页', (WidgetTester tester) async {
-    await _pumpPhone(tester);
-
-    final entry = find.text('体测成绩');
+    final entry = find.text('空教室');
     await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
     await tester.tap(entry);
     await tester.pumpAndSettle();
 
-    expect(find.text('体测成绩查询说明'), findsOneWidget);
-    expect(find.text('继续'), findsOneWidget);
-
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('体测成绩查询说明'), findsNothing);
-    expect(find.text('NUIST++'), findsOneWidget);
-    expect(find.text('体测成绩'), findsOneWidget);
-  });
-
-  testWidgets('PU 未登录入口提示账号为学号，取消后留在首页', (tester) async {
-    await _pumpPhone(tester);
-    final entry = find.byWidgetPredicate(
-      (widget) => widget is AppGridItem && widget.app.id == 'pu',
-    );
-    await tester.ensureVisible(entry);
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(
-        find.descendant(
-          of: entry,
-          matching: find.byIcon(Icons.school_outlined),
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-    });
-    await tester.pumpAndSettle();
-
-    expect(find.text('首次使用需登录 PU，账号为学号。'), findsOneWidget);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    expect(find.text('PU 登录'), findsNothing);
-    expect(find.text('NUIST++'), findsOneWidget);
+    expect(find.byType(BottomNavigationBar), findsNothing);
   });
 
   testWidgets('我的页进入设置并切换深色模式', (WidgetTester tester) async {
@@ -390,7 +331,7 @@ void main() {
     await gesture('updateBackGestureProgress', 0.4);
     await gesture('commitBackGesture');
     expect(find.text('馆藏查询'), findsNothing);
-    expect(find.text('NUIST++'), findsOneWidget);
+    expect(find.text('AHPU++'), findsOneWidget);
     expect(find.text('首页'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
@@ -672,7 +613,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AnnouncementDialog), findsNothing);
-    expect(find.text('NUIST++'), findsOneWidget);
+    expect(find.text('AHPU++'), findsOneWidget);
     expect(find.text('本学期'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -716,7 +657,7 @@ void main() {
     expect(tester.getBottomLeft(tabButton).dy, lessThanOrEqualTo(844 - 24));
 
     final messenger = ScaffoldMessenger.of(
-      tester.element(find.text('NUIST++')),
+      tester.element(find.text('AHPU++')),
     );
     messenger.showSnackBar(const SnackBar(content: Text('已更新')));
     await tester.pumpAndSettle();

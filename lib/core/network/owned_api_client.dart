@@ -5,7 +5,7 @@ import '../logging/app_log.dart';
 import '../logging/http_diagnostics.dart';
 import 'client_metadata.dart';
 
-final Uri? _ownedOrigin = kHasOwnedApi ? Uri.tryParse(kApiBase) : null;
+Uri? get _ownedOrigin => kHasOwnedApi ? Uri.tryParse(kApiBase) : null;
 
 /// 判断初始请求是否指向自有服务的 HTTPS 原点；未配置自有服务时始终拒绝。
 bool isOwnedApiUri(Uri uri) {

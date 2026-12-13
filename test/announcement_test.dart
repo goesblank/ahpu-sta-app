@@ -136,6 +136,8 @@ AnnouncementCache cacheOf(
 );
 
 void main() {
+  setUp(() => debugApiBaseOverride = 'https://api.ahpu.example/v1');
+  tearDown(() => debugApiBaseOverride = null);
   group('AnnouncementApi', () {
     test('200 解析并读出 etag / last-modified，无参数时不带条件头', () async {
       final (api, adapter) = build(

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ahpu_campus_app/app.dart';
+import 'package:ahpu_campus_app/core/config/api_endpoints.dart';
 import 'package:ahpu_campus_app/core/network/client_metadata.dart';
 import 'package:ahpu_campus_app/core/logging/app_log.dart';
 import 'package:ahpu_campus_app/core/privacy/privacy_consent.dart';
@@ -46,8 +47,8 @@ UpdateRelease release({
   'publishedAt': '2026-11-09T00:00:00Z',
   'size': 40000000,
   'sha256': 'a' * 64,
-  'downloadUrl': 'https://app.duohuo.org.cn/api/v1/updates/$revision/apk',
-  'statusUrl': 'https://app.duohuo.org.cn/api/v1/updates/$revision/status',
+  'downloadUrl': 'https://api.ahpu.example/api/v1/updates/$revision/apk',
+  'statusUrl': 'https://api.ahpu.example/api/v1/updates/$revision/status',
   'popupEnabled': popup,
 });
 
@@ -235,6 +236,7 @@ void main() {
   UpdatePreferences saved = const UpdatePreferences();
 
   setUp(() {
+    debugApiBaseOverride = 'https://api.ahpu.example/v1';
     api = FakeApi();
     bridge = FakeBridge();
     now = DateTime.utc(2026, 11, 9);
@@ -248,6 +250,7 @@ void main() {
     );
   });
   tearDown(() async {
+    debugApiBaseOverride = null;
     PrivacyConsent.dialogPending.value = false;
     PrivacyConsent.openPolicy = null;
     controller.dispose();
@@ -896,7 +899,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(PrivacyConsent.dialogPending.value, isTrue);
     expect(api.checks, 0);
-    expect(find.textContaining('欢迎使用 NUIST++'), findsOneWidget);
+    expect(find.textContaining('欢迎使用 AHPU++'), findsOneWidget);
     expect(find.byType(UpdateDetailsDialog), findsNothing);
 
     await tester.tap(find.text('同意'));

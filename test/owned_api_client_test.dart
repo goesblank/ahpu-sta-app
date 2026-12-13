@@ -81,6 +81,9 @@ ResponseBody _json(Object value) => ResponseBody.fromString(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUp(() => debugApiBaseOverride = 'https://api.ahpu.example/v1');
+  tearDown(() => debugApiBaseOverride = null);
+
   test('公告、贡献者、分享与同域头像均通过相同元数据协议', () async {
     final (dio, adapter) = _client((request) {
       if (request.path.endsWith('/announcement')) return _json({'items': []});
@@ -215,7 +218,7 @@ void main() {
     );
     final avatars = ContributorAvatarLoader(dio: dio);
     addTearDown(avatars.close);
-    const url = '$kContributorsEndpoint/avatars/sample';
+    final url = '$kContributorsEndpoint/avatars/sample';
     await Future.wait([avatars.load(url), avatars.load(url)]);
     expect(adapter.requests, hasLength(1));
     await avatars.load(url);
@@ -253,7 +256,7 @@ void main() {
       return ResponseBody(body.stream, 200);
     });
     final avatars = ContributorAvatarLoader(dio: dio);
-    const url = '$kContributorsEndpoint/avatars/pending';
+    final url = '$kContributorsEndpoint/avatars/pending';
     final pending = avatars.load(url);
     await started.future;
     avatars.close();
@@ -274,7 +277,7 @@ void main() {
       ),
     );
     final avatars = ContributorAvatarLoader(dio: dio);
-    const url = '$kContributorsEndpoint/avatars/decode-failure';
+    final url = '$kContributorsEndpoint/avatars/decode-failure';
     await avatars.load(url);
     avatars.evict(url);
     await avatars.load(url);
