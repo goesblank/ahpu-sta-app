@@ -515,7 +515,7 @@ void main() {
       );
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);
-      for (final id in ['scores', 'innovation-credit', 'labor-score', 'pu']) {
+      for (final id in ['scores', 'second-class']) {
         expect(appRegistry.byId[id]?.hasEntry, isTrue);
       }
     });
