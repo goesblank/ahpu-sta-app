@@ -7,6 +7,7 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 
 import '../../core/auth/passkey_store.dart';
+import '../../core/auth/portal_exceptions.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/refresh/silent_refresh.dart';
 import 'timetable_api.dart';
@@ -250,6 +251,9 @@ class TimetableController extends ChangeNotifier {
   PendingCourseOpen? _pendingOpen;
   TimetableSyncStatus _syncStatus = TimetableSyncStatus.idle;
   TimetableSyncFailure _syncFailure = TimetableSyncFailure.none;
+  bool _examsSyncing = false;
+  String? _examsSyncError;
+  DateTime? _examsSyncedAt;
   late final TimetableSyncCoordinator _syncCoordinator =
       TimetableSyncCoordinator(clock: () => syncClock());
   Future<void>? get _syncInFlight => _syncCoordinator.syncInFlight;
@@ -1129,6 +1133,15 @@ class TimetableController extends ChangeNotifier {
 
   /// 最近一次同步成功。
   bool get statusIsSuccess => _syncStatus == TimetableSyncStatus.success;
+
+  /// 是否正在同步考试安排。
+  bool get examsSyncing => _examsSyncing;
+
+  /// 最近一次考试安排同步失败原因，成功后清空。
+  String? get examsSyncError => _examsSyncError;
+
+  /// 最近一次考试安排成功同步时间。
+  DateTime? get examsSyncedAt => _examsSyncedAt;
 
   /// 是否已绑定门户凭据（测试可替换）。
   @visibleForTesting
@@ -2134,6 +2147,9 @@ class TimetableController extends ChangeNotifier {
     await scoped.syncFromJwxt();
     _syncStatus = scoped._syncStatus;
     _syncFailure = scoped._syncFailure;
+    _examsSyncing = scoped._examsSyncing;
+    _examsSyncError = scoped._examsSyncError;
+    _examsSyncedAt = scoped._examsSyncedAt;
     _lastAutoSyncFailed = scoped._lastAutoSyncFailed;
     _lastSyncOutcome = scoped._lastSyncOutcome;
     _portalSessionExpired = scoped._portalSessionExpired;
@@ -2798,6 +2814,9 @@ class TimetableController extends ChangeNotifier {
     _statusMessage = null;
     _syncStatus = TimetableSyncStatus.idle;
     _syncFailure = TimetableSyncFailure.none;
+    _examsSyncing = false;
+    _examsSyncError = null;
+    _examsSyncedAt = null;
     _syncCoordinator.reset();
     _portalBound = false;
     _pendingOpen = null;
@@ -2912,6 +2931,9 @@ class TimetableController extends ChangeNotifier {
     _statusMessage = null;
     _syncStatus = TimetableSyncStatus.idle;
     _syncFailure = TimetableSyncFailure.none;
+    _examsSyncing = false;
+    _examsSyncError = null;
+    _examsSyncedAt = null;
     _lastAutoSyncFailed = false;
     _lastSyncOutcome = null;
     try {
@@ -5414,18 +5436,42 @@ class TimetableController extends ChangeNotifier {
   }
 
   /// 课表同步成功后拉教务考试并整批替换（覆盖层由 [replaceJwxtExams] 按 examKey
-  /// 保留 / 清理），同时顺序拉取暂未安排考务的课程列表（失败时降级保留本地缓存）。
-  /// 任何失败只记一条通用日志，已有考试不动。
+  /// 保留 / 清理），同时获取暂未安排考务的课程列表（失败时降级保留本地缓存）。
+  /// 任何失败记录 [_examsSyncError] 供考试页面显式呈现，已有考试不动。
   Future<List<ScheduleEvent>?> _syncExams(
     String term, {
     required int bindingRevision,
   }) async {
     final host = _manager ?? this;
-    final ExamFetchResult? fetched;
+    final useSingleBundle =
+        fetchExamsWithMeta == null &&
+        identical(fetchExams, _defaultFetchExams) &&
+        identical(fetchUnscheduledExams, _defaultFetchUnscheduledExams) &&
+        identical(fetchSnapshot, _defaultFetch);
+    _examsSyncing = true;
+    _examsSyncError = null;
+    notifyListeners();
+
+    ExamFetchResult? fetched;
+    List<UnscheduledExamCourse>? bundledUnscheduled;
     try {
-      fetched = await _fetchExamResult(term);
+      if (useSingleBundle) {
+        final bundle = await AhpuJwxtTimetableSource.instance.fetchExamsBundle(
+          term,
+        );
+        fetched = bundle.result;
+        bundledUnscheduled = bundle.unscheduled;
+      } else {
+        fetched = await _fetchExamResult(term);
+      }
     } catch (error, stackTrace) {
-      if (bindingRevision != host._portalBindingRevision) return null;
+      if (bindingRevision != host._portalBindingRevision) {
+        _examsSyncing = false;
+        return null;
+      }
+      _examsSyncError = error is PortalException
+          ? error.message
+          : '考试安排同步失败，请稍后重试';
       AppLog.reportOutcome('degraded', reason: 'exams_fetch_failed');
       _log.warning(
         'exams.fetch_failed_using_existing',
@@ -5433,9 +5479,13 @@ class TimetableController extends ChangeNotifier {
         error: error,
         stackTrace: stackTrace,
       );
+      _examsSyncing = false;
+      notifyListeners();
       return null;
     }
     if (bindingRevision != host._portalBindingRevision || fetched == null) {
+      _examsSyncing = false;
+      notifyListeners();
       return null;
     }
     final exams = fetched.exams;
@@ -5447,7 +5497,11 @@ class TimetableController extends ChangeNotifier {
     try {
       await replaceJwxtExams(scopedExams);
     } catch (error, stackTrace) {
-      if (bindingRevision != host._portalBindingRevision) return null;
+      if (bindingRevision != host._portalBindingRevision) {
+        _examsSyncing = false;
+        return null;
+      }
+      _examsSyncError = '考试安排保存失败，已保留原有记录';
       AppLog.reportOutcome('degraded', reason: 'exams_save_failed');
       _log.warning(
         'exams.save_failed_using_existing',
@@ -5455,31 +5509,44 @@ class TimetableController extends ChangeNotifier {
         error: error,
         stackTrace: stackTrace,
       );
+      _examsSyncing = false;
+      notifyListeners();
       return null;
     }
-    if (bindingRevision != host._portalBindingRevision) return null;
-
-    // 顺序拉取暂未安排考务课程（复用 _examApp 会话）；失败时降级保留缓存。
-    List<UnscheduledExamCourse>? fetchedUnscheduled;
-    try {
-      fetchedUnscheduled = await fetchUnscheduledExams(term);
-    } catch (error, stackTrace) {
-      if (bindingRevision != host._portalBindingRevision) return null;
-      AppLog.reportOutcome(
-        'degraded',
-        reason: 'unscheduled_exams_fetch_failed',
-      );
-      _log.warning(
-        'exams.unscheduled_fetch_failed_using_existing',
-        fields: {
-          'stage': 'sync.exams.unscheduled',
-          'outcome': 'cache_fallback',
-        },
-        error: error,
-        stackTrace: stackTrace,
-      );
+    if (bindingRevision != host._portalBindingRevision) {
+      _examsSyncing = false;
+      return null;
     }
-    if (bindingRevision != host._portalBindingRevision) return null;
+
+    // 非合流模式下顺序拉取暂未安排考务课程；失败时降级保留缓存。
+    List<UnscheduledExamCourse>? fetchedUnscheduled = bundledUnscheduled;
+    if (!useSingleBundle) {
+      try {
+        fetchedUnscheduled = await fetchUnscheduledExams(term);
+      } catch (error, stackTrace) {
+        if (bindingRevision != host._portalBindingRevision) {
+          _examsSyncing = false;
+          return null;
+        }
+        AppLog.reportOutcome(
+          'degraded',
+          reason: 'unscheduled_exams_fetch_failed',
+        );
+        _log.warning(
+          'exams.unscheduled_fetch_failed_using_existing',
+          fields: {
+            'stage': 'sync.exams.unscheduled',
+            'outcome': 'cache_fallback',
+          },
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (bindingRevision != host._portalBindingRevision) {
+      _examsSyncing = false;
+      return null;
+    }
 
     final scopedKeys = {for (final e in scopedExams) ?e.jwxtKey};
     final scopedDetails = <String, ExamDisplayMeta>{
@@ -5507,9 +5574,11 @@ class TimetableController extends ChangeNotifier {
       try {
         await _inScope(() => ScheduleStore.saveExamMeta(nextMeta));
         _examMeta = nextMeta;
-        notifyListeners();
       } catch (error, stackTrace) {
-        if (bindingRevision != host._portalBindingRevision) return null;
+        if (bindingRevision != host._portalBindingRevision) {
+          _examsSyncing = false;
+          return null;
+        }
         AppLog.reportOutcome('degraded', reason: 'exam_meta_save_failed');
         _log.warning(
           'exams.meta_save_failed',
@@ -5519,6 +5588,9 @@ class TimetableController extends ChangeNotifier {
         );
       }
     }
+    _examsSyncedAt = DateTime.now();
+    _examsSyncing = false;
+    notifyListeners();
 
     return [
       for (final e in _scheduleEvents)

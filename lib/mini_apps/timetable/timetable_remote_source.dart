@@ -34,17 +34,27 @@ abstract interface class TimetableRemoteSource {
   Future<List<UnscheduledExamCourse>> fetchUnscheduledExams(String termCode);
 }
 
-/// 树维 EAMS 课表入口页解析出的上下文参数。
+/// 树维 EAMS 考试批次选项（`<select name="examBatch.id">`）。
+class EamsExamBatchOption {
+  const EamsExamBatchOption({required this.id, required this.name});
+
+  final String id;
+  final String name;
+}
+
+/// 树维 EAMS 课表/考试入口页解析出的上下文参数。
 class EamsCoursePageContext {
   const EamsCoursePageContext({
     required this.ids,
     required this.currentSemesterId,
     required this.tagId,
+    this.examBatchOptions = const [],
   });
 
   final String ids;
   final String currentSemesterId;
   final String tagId;
+  final List<EamsExamBatchOption> examBatchOptions;
 }
 
 /// 树维 EAMS 学期日历条目（`dataQuery.action`）。
@@ -164,10 +174,25 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     }
     _cachedStudentIds = ids;
 
-    final semesterId = await _resolveSemesterId(termCode, context);
-    final effectiveTermCode = termCode.trim().isNotEmpty
-        ? termCode.trim()
-        : (_termCodeForSemesterId(semesterId) ?? '');
+    final hasExplicitTerm =
+        baseSettings != null && baseSettings.termCode.trim().isNotEmpty;
+    final String semesterId;
+    if (!hasExplicitTerm && context.currentSemesterId.isNotEmpty) {
+      if (_termCodeForSemesterId(context.currentSemesterId) == null) {
+        try {
+          await _fetchEamsSemesters(context);
+        } catch (_) {
+          // 学期日历拉取失败时仍使用页面默认 semester.id 查课表。
+        }
+      }
+      semesterId = context.currentSemesterId;
+    } else {
+      semesterId = await _resolveSemesterId(termCode, context);
+    }
+    final mappedTermCode = _termCodeForSemesterId(semesterId);
+    final effectiveTermCode =
+        mappedTermCode ??
+        (termCode.trim().isNotEmpty ? termCode.trim() : '2026-2027-1');
 
     final response = await _executor.execute(
       _eamsCourseSpec,
@@ -229,42 +254,164 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     return parsed.unscheduled;
   }
 
+  /// 单次请求同时获取已排考试与未排考务课程，避免同一学期同步时重复请求。
   Future<({ExamFetchResult result, List<UnscheduledExamCourse> unscheduled})>
-  _fetchEamsExamPage(String termCode) async {
-    final context = await _fetchEamsCourseContext(useExamEntry: true);
-    final semesterId = await _resolveSemesterId(termCode, context);
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final response = await _executor.execute(
-      _eamsExamSpec,
-      () => RequestOptions(
-        path: '$_eamsBase$_eamsExamTablePath?semester.id=$semesterId&_=$ts',
-        method: 'GET',
-        responseType: ResponseType.plain,
-        headers: {
-          'Accept':
-              'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-      ),
-      idempotent: true,
-    );
-    requireServiceSuccess(
-      response,
-      endpoint: 'ahpu.eams.exams',
-      service: 'jwxt',
-    );
-    return parseEamsExamTableHtml('${response.data ?? ''}');
+  fetchExamsBundle(String termCode) async {
+    if (vendor == AhpuJwxtVendor.wiseduEmap) {
+      final result = await TimetableApi.fetchExamsWithMeta(termCode);
+      final unscheduled = await TimetableApi.fetchUnscheduledExams(termCode);
+      return (result: result, unscheduled: unscheduled);
+    }
+    if (vendor == AhpuJwxtVendor.zhengfang) {
+      return (
+        result: const ExamFetchResult(exams: [], details: {}),
+        unscheduled: const <UnscheduledExamCourse>[],
+      );
+    }
+    return _fetchEamsExamPage(termCode);
   }
 
-  Future<EamsCoursePageContext> _fetchEamsCourseContext({
-    bool useExamEntry = false,
-  }) async {
-    final entryPath = useExamEntry ? _eamsExamEntryPath : _eamsCourseEntryPath;
-    final spec = useExamEntry ? _eamsExamSpec : _eamsCourseSpec;
-    final response = await _executor.execute(
-      spec,
+  Future<({ExamFetchResult result, List<UnscheduledExamCourse> unscheduled})>
+  _fetchEamsExamPage(String termCode) async {
+    final entryResponse = await _executor.execute(
+      _eamsExamSpec,
       () => RequestOptions(
-        path: '$_eamsBase$entryPath',
+        path: '$_eamsBase$_eamsExamEntryPath',
+        method: 'GET',
+        responseType: ResponseType.plain,
+        headers: {
+          'Accept':
+              'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      ),
+      idempotent: true,
+    );
+    requireServiceSuccess(
+      entryResponse,
+      endpoint: 'ahpu.eams.exams_entry',
+      service: 'jwxt',
+    );
+    final entryHtml = '${entryResponse.data ?? ''}';
+    final context = parseEamsCoursePageContext(entryHtml);
+    final entryParsed = parseEamsExamTableHtml(entryHtml);
+
+    String semesterId = context.currentSemesterId;
+    if (semesterId.isEmpty && termCode.trim().isNotEmpty) {
+      semesterId = await _resolveSemesterId(termCode, context);
+    }
+
+    if (context.examBatchOptions.isEmpty) {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final query = <String>[
+        if (semesterId.isNotEmpty) 'semester.id=$semesterId',
+        '_=$ts',
+      ].join('&');
+      final response = await _executor.execute(
+        _eamsExamSpec,
+        () => RequestOptions(
+          path: '$_eamsBase$_eamsExamTablePath?$query',
+          method: 'GET',
+          responseType: ResponseType.plain,
+          headers: {
+            'Accept':
+                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        ),
+        idempotent: true,
+      );
+      requireServiceSuccess(
+        response,
+        endpoint: 'ahpu.eams.exams',
+        service: 'jwxt',
+      );
+      final tableParsed = parseEamsExamTableHtml('${response.data ?? ''}');
+      if (tableParsed.result.exams.isNotEmpty ||
+          tableParsed.unscheduled.isNotEmpty) {
+        return tableParsed;
+      }
+      return entryParsed;
+    }
+
+    final mergedExams = <ScheduleEvent>[];
+    final seenExamKeys = <String>{};
+    final mergedDetails = <String, ExamDisplayMeta>{};
+    final mergedUnscheduled = <UnscheduledExamCourse>[];
+    final seenUnscheduled = <String>{};
+
+    void mergeBatch(
+      ({ExamFetchResult result, List<UnscheduledExamCourse> unscheduled}) batch,
+    ) {
+      for (final exam in batch.result.exams) {
+        final key = exam.jwxtKey ?? exam.id;
+        if (seenExamKeys.add(key)) {
+          mergedExams.add(exam);
+        }
+        final meta = batch.result.details[key];
+        if (meta != null && !meta.isEmpty) {
+          mergedDetails.putIfAbsent(key, () => meta);
+        }
+      }
+      for (final course in batch.unscheduled) {
+        final key = '${course.courseCode}::${course.courseName}';
+        if (seenUnscheduled.add(key)) {
+          mergedUnscheduled.add(course);
+        }
+      }
+    }
+
+    for (final batch in context.examBatchOptions) {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final query = <String>[
+        'examBatch.id=${Uri.encodeQueryComponent(batch.id)}',
+        if (semesterId.isNotEmpty) 'semester.id=$semesterId',
+        '_=$ts',
+      ].join('&');
+      final response = await _executor.execute(
+        _eamsExamSpec,
+        () => RequestOptions(
+          path: '$_eamsBase$_eamsExamTablePath?$query',
+          method: 'GET',
+          responseType: ResponseType.plain,
+          headers: {
+            'Accept':
+                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        ),
+        idempotent: true,
+      );
+      requireServiceSuccess(
+        response,
+        endpoint: 'ahpu.eams.exams',
+        service: 'jwxt',
+      );
+      mergeBatch(
+        parseEamsExamTableHtml(
+          '${response.data ?? ''}',
+          defaultBatchName: batch.name,
+        ),
+      );
+    }
+
+    if (mergedExams.isEmpty &&
+        mergedUnscheduled.isEmpty &&
+        (entryParsed.result.exams.isNotEmpty ||
+            entryParsed.unscheduled.isNotEmpty)) {
+      return entryParsed;
+    }
+
+    return (
+      result: ExamFetchResult(exams: mergedExams, details: mergedDetails),
+      unscheduled: mergedUnscheduled,
+    );
+  }
+
+  Future<EamsCoursePageContext> _fetchEamsCourseContext() async {
+    final response = await _executor.execute(
+      _eamsCourseSpec,
+      () => RequestOptions(
+        path: '$_eamsBase$_eamsCourseEntryPath',
         method: 'GET',
         responseType: ResponseType.plain,
         headers: {
@@ -276,9 +423,7 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     );
     requireServiceSuccess(
       response,
-      endpoint: useExamEntry
-          ? 'ahpu.eams.exams_entry'
-          : 'ahpu.eams.timetable_entry',
+      endpoint: 'ahpu.eams.timetable_entry',
       service: 'jwxt',
     );
     return parseEamsCoursePageContext('${response.data ?? ''}');
@@ -333,7 +478,10 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     for (final item in semesters) {
       if (item.termCode == normalized) return item.id;
     }
-    return context.currentSemesterId;
+    if (context.currentSemesterId.isNotEmpty) {
+      return context.currentSemesterId;
+    }
+    return semesters.isNotEmpty ? semesters.first.id : '';
   }
 
   static String? _termCodeForSemesterId(String semesterId) {
@@ -384,7 +532,7 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
 
   // ==================== 树维 EAMS 纯函数解析器 ====================
 
-  /// 从 `/ahpu/courseTableForStd.action`（或 `/ahpu/stdExamTable.action`）提取 `ids`、`semester.id`、`tagId`。
+  /// 从 `/ahpu/courseTableForStd.action`（或 `/ahpu/stdExamTable.action`）提取 `ids`、`semester.id`、`tagId` 与考试批次选项。
   @visibleForTesting
   static EamsCoursePageContext parseEamsCoursePageContext(String html) {
     final ids =
@@ -392,19 +540,50 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
         RegExp(
           r'''addInput\([^,]+,\s*["']ids["']\s*,\s*["'](\d+)["']\)''',
         ).firstMatch(html)?.group(1) ??
+        RegExp(r'''["']ids["']\s*[,:=]\s*["'](\d+)["']''').firstMatch(html)?.group(1) ??
+        RegExp(r'[?&]ids=(\d+)').firstMatch(html)?.group(1) ??
         '';
     final semId =
         _extractInputValue(html, 'semesterCalendar_target') ??
         _extractInputValue(html, 'semester.id') ??
         RegExp(r'''semester\.id["']?\s*[:=]\s*["']?(\d+)''').firstMatch(html)?.group(1) ??
+        RegExp(r'''value\s*:\s*["']?(\d+)["']?\s*,\s*empty''').firstMatch(html)?.group(1) ??
         '';
     final tagId =
         RegExp(r'semesterBar\d+Semester').firstMatch(html)?.group(0) ?? '';
+    final examBatchOptions = _extractExamBatchOptions(html);
     return EamsCoursePageContext(
       ids: ids,
       currentSemesterId: semId,
       tagId: tagId,
+      examBatchOptions: examBatchOptions,
     );
+  }
+
+  static List<EamsExamBatchOption> _extractExamBatchOptions(String html) {
+    final selectMatch = RegExp(
+      r'''<select\b[^>]*(?:name|id)\s*=\s*["']examBatch\.id["'][^>]*>([\s\S]*?)</select>''',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (selectMatch == null) return const [];
+    final body = selectMatch.group(1)!;
+    final options = <EamsExamBatchOption>[];
+    final seen = <String>{};
+    final optionPattern = RegExp(
+      r'''<option\b[^>]*value\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)</option>''',
+      caseSensitive: false,
+    );
+    for (final match in optionPattern.allMatches(body)) {
+      final id = match.group(1)!.trim();
+      final name = match
+          .group(2)!
+          .replaceAll(RegExp(r'<[^>]+>'), '')
+          .replaceAll('&nbsp;', ' ')
+          .trim();
+      if (id.isEmpty || id == '-1' || !seen.add(id)) continue;
+      options.add(EamsExamBatchOption(id: id, name: name));
+    }
+    return options;
   }
 
   /// 解析 `POST /ahpu/dataQuery.action` 返回的树维 `semesterCalendar` JS 对象字面量。
@@ -472,11 +651,7 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     }
 
     // 2. 扫描每个 `new TaskActivity(...)` 及其后紧跟的 `index = ...` 格子排课语句。
-    final activityPattern = RegExp(
-      r'new\s+TaskActivity\s*\(([^;]*?)\)\s*;',
-      dotAll: true,
-    );
-    final matches = activityPattern.allMatches(html).toList();
+    final matches = _scanTaskActivities(html);
 
     final courseInfo =
         <String, ({String name, String code, String classId, double? credit})>{};
@@ -488,7 +663,7 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
 
     for (var i = 0; i < matches.length; i++) {
       final match = matches[i];
-      final args = _parseJsCallArgs(match.group(1)!);
+      final args = _parseJsCallArgs(match.rawArgs);
       if (args.length < 7) continue;
 
       final teacher = args[1].trim();
@@ -614,42 +789,78 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
   /// 解析树维 EAMS `/ahpu/stdExamTable!examTable.action` 的已排考试表与未排考务课程表。
   @visibleForTesting
   static ({ExamFetchResult result, List<UnscheduledExamCourse> unscheduled})
-  parseEamsExamTableHtml(String html) {
+  parseEamsExamTableHtml(String html, {String defaultBatchName = ''}) {
     final tables = parseAllHtmlTables(html);
     final exams = <ScheduleEvent>[];
     final details = <String, ExamDisplayMeta>{};
     final unscheduled = <UnscheduledExamCourse>[];
+    final seenUnscheduled = <String>{};
+    final cleanDefaultBatch = ExamParser.cleanBatchName(defaultBatchName);
+
+    String firstOf(Map<String, String> row, List<String> keys) {
+      for (final key in keys) {
+        final v = (row[key] ?? '').trim();
+        if (v.isNotEmpty) return v;
+      }
+      for (final entry in row.entries) {
+        for (final key in keys) {
+          if (entry.key.contains(key) && entry.value.trim().isNotEmpty) {
+            return entry.value.trim();
+          }
+        }
+      }
+      return '';
+    }
 
     for (final table in tables) {
       final hasCourseName = table.headers.any((h) => h.contains('课程名称'));
       if (!hasCourseName) continue;
 
-      if (table.headers.any((h) => h.contains('考试日期'))) {
+      final isScheduleTable =
+          table.headers.any((h) => h.contains('考试日期') || h.contains('考试时间'));
+      if (isScheduleTable) {
         for (final row in table.toMaps()) {
-          final courseName = (row['课程名称'] ?? '').trim();
-          final dateText = (row['考试日期'] ?? '').trim();
-          final timeText = (row['考试时间'] ?? '').trim();
-          if (courseName.isEmpty || dateText.isEmpty || timeText.isEmpty) {
+          final courseName = firstOf(row, const ['课程名称']);
+          if (courseName.isEmpty) continue;
+          final courseCode = firstOf(row, const ['课程序号', '课程代码']);
+          final dateText = firstOf(row, const ['考试日期', '日期']);
+          final timeText = firstOf(row, const ['考试时间', '时间']);
+          final location = firstOf(row, const ['考试地点', '考场地点', '考场', '教室']);
+          final seat = firstOf(row, const ['座位号', '考试座位号', '座号']);
+          final examType = firstOf(row, const ['考试类型']);
+          final examStatus = firstOf(row, const ['考试情况', '考试状态', '状态']);
+          final rawBatch = firstOf(row, const ['批次', '考试批次']);
+          final batch = rawBatch.isNotEmpty
+              ? ExamParser.cleanBatchName(rawBatch)
+              : cleanDefaultBatch;
+          final remark = firstOf(row, const ['备注', '其它说明', '其他说明']);
+          final teacher = firstOf(row, const ['任课教师', '主讲教师', '教师']);
+
+          final parsedDateTime = _parseEamsExamDateAndRange(
+            dateText: dateText,
+            timeText: timeText,
+          );
+          if (parsedDateTime == null) {
+            final code = courseCode.isNotEmpty ? courseCode : courseName;
+            if (seenUnscheduled.add('$code::$courseName')) {
+              final status = examStatus.isNotEmpty
+                  ? examStatus
+                  : (timeText.isNotEmpty ? timeText : '待排考');
+              unscheduled.add(
+                UnscheduledExamCourse(
+                  courseCode: code,
+                  courseName: courseName,
+                  teacher: teacher,
+                  status: status,
+                ),
+              );
+            }
             continue;
           }
-          final date = DateTime.tryParse(dateText);
-          final timeMatch = RegExp(
-            r'(\d{1,2}:\d{2})\s*[-~至]\s*(\d{1,2}:\d{2})',
-          ).firstMatch(timeText);
-          if (date == null || timeMatch == null) continue;
-          final start = TimeOfDayMinutes.tryParse(timeMatch.group(1));
-          final end = TimeOfDayMinutes.tryParse(timeMatch.group(2));
-          if (start == null || end == null) continue;
 
-          final courseCode = (row['课程序号'] ?? '').trim();
-          final location = (row['考试地点'] ?? '').trim();
-          final seat = (row['座位号'] ?? '').trim();
-          final examType = (row['考试类型'] ?? '').trim();
-          final batch = (row['批次'] ?? '').trim();
-          final remark = (row['备注'] ?? '').trim();
+          final (:date, :start, :end) = parsedDateTime;
           final noteParts = [
             if (examType.isNotEmpty) examType,
-            if (seat.isNotEmpty) '座位号：$seat',
             if (remark.isNotEmpty) remark,
           ];
           final key = ScheduleEvent.examKeyOf(courseCode, date, start);
@@ -658,7 +869,7 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
             kind: ScheduleKind.exam,
             source: ScheduleSource.jwxt,
             title: courseName,
-            date: DateTime(date.year, date.month, date.day),
+            date: date,
             start: start,
             end: end,
             location: location,
@@ -670,19 +881,32 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
             roomName: location,
             seatNumber: seat,
             examBatchName: batch,
+            examStatus: examStatus,
           );
           if (!meta.isEmpty && event.jwxtKey != null) {
             details[event.jwxtKey!] = meta;
           }
         }
-      } else if (table.headers.any((h) => h.contains('开课院系'))) {
+      } else if (table.headers.any(
+        (h) => h.contains('开课院系') || h.contains('课程类别') || h.contains('考试情况'),
+      )) {
         for (final row in table.toMaps()) {
-          final code = (row['课程序号'] ?? '').trim();
-          final name = (row['课程名称'] ?? '').trim();
-          if (code.isEmpty || name.isEmpty) continue;
-          unscheduled.add(
-            UnscheduledExamCourse(courseCode: code, courseName: name),
-          );
+          final courseName = firstOf(row, const ['课程名称']);
+          if (courseName.isEmpty) continue;
+          final rawCode = firstOf(row, const ['课程序号', '课程代码']);
+          final code = rawCode.isNotEmpty ? rawCode : courseName;
+          final teacher = firstOf(row, const ['任课教师', '主讲教师', '教师']);
+          final examStatus = firstOf(row, const ['考试情况', '考试状态', '状态']);
+          if (seenUnscheduled.add('$code::$courseName')) {
+            unscheduled.add(
+              UnscheduledExamCourse(
+                courseCode: code,
+                courseName: courseName,
+                teacher: teacher,
+                status: examStatus.isNotEmpty ? examStatus : '待排考',
+              ),
+            );
+          }
         }
       }
     }
@@ -691,6 +915,33 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
       result: ExamFetchResult(exams: exams, details: details),
       unscheduled: unscheduled,
     );
+  }
+
+  static ({DateTime date, TimeOfDayMinutes start, TimeOfDayMinutes end})?
+  _parseEamsExamDateAndRange({
+    required String dateText,
+    required String timeText,
+  }) {
+    final combined = '$dateText $timeText';
+    final dateMatch = RegExp(
+      r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?',
+    ).firstMatch(dateText.isNotEmpty ? dateText : combined);
+    if (dateMatch == null) return null;
+    final y = int.tryParse(dateMatch.group(1)!);
+    final m = int.tryParse(dateMatch.group(2)!);
+    final d = int.tryParse(dateMatch.group(3)!);
+    if (y == null || m == null || d == null) return null;
+    final date = DateTime(y, m, d);
+    if (date.year != y || date.month != m || date.day != d) return null;
+
+    final timeMatch = RegExp(
+      r'(\d{1,2}:\d{2})\s*[-~至—–]+\s*(\d{1,2}:\d{2})',
+    ).firstMatch(timeText.isNotEmpty ? timeText : combined);
+    if (timeMatch == null) return null;
+    final start = TimeOfDayMinutes.tryParse(timeMatch.group(1));
+    final end = TimeOfDayMinutes.tryParse(timeMatch.group(2));
+    if (start == null || end == null || end.compareTo(start) < 0) return null;
+    return (date: date, start: start, end: end);
   }
 
   /// 将树维 EAMS 53 位 `validWeeks`（下标 0 为第 0 周占位，下标 1 为第 1 周）
@@ -974,13 +1225,65 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     return (trimmed, '');
   }
 
+  /// 扫描引号感知且括号配对的 `new TaskActivity(...)`，避免课程名/备注含分号导致截断。
+  static List<({String rawArgs, int start, int end})> _scanTaskActivities(
+    String html,
+  ) {
+    final prefix = RegExp(r'new\s+TaskActivity\s*\(');
+    final found = <({String rawArgs, int start, int end})>[];
+    var cursor = 0;
+    while (cursor < html.length) {
+      final m = prefix.firstMatch(html.substring(cursor));
+      if (m == null) break;
+      final matchStart = cursor + m.start;
+      final argsStart = cursor + m.end;
+      var depth = 1;
+      String? quote;
+      var escaped = false;
+      var pos = argsStart;
+      while (pos < html.length && depth > 0) {
+        final ch = html[pos];
+        if (escaped) {
+          escaped = false;
+        } else if (quote != null) {
+          if (ch == r'\') {
+            escaped = true;
+          } else if (ch == quote) {
+            quote = null;
+          }
+        } else {
+          if (ch == '"' || ch == "'") {
+            quote = ch;
+          } else if (ch == '(') {
+            depth++;
+          } else if (ch == ')') {
+            depth--;
+            if (depth == 0) break;
+          }
+        }
+        pos++;
+      }
+      if (depth == 0) {
+        found.add((
+          rawArgs: html.substring(argsStart, pos),
+          start: matchStart,
+          end: pos + 1,
+        ));
+        cursor = pos + 1;
+      } else {
+        cursor = argsStart;
+      }
+    }
+    return found;
+  }
+
   static List<(int day, int node)> _extractEamsSlotPlacements(
     String segment, {
     required int units,
   }) {
     final result = <(int, int)>[];
     final exprPattern = RegExp(
-      r'index\s*=\s*(\d+)\s*\*\s*(?:unitCount|units|\d+)\s*\+\s*(\d+)\s*;',
+      r'(?:index\s*=\s*|activities\[)(\d+)\s*\*\s*(?:unitCount|units|\d+)\s*\+\s*(\d+)\s*(?:;|\]|\))',
     );
     for (final m in exprPattern.allMatches(segment)) {
       final day = int.parse(m.group(1)!) + 1;

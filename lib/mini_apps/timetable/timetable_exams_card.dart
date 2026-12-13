@@ -49,7 +49,25 @@ String formatExamSeatLabel(String rawSeat) {
   return '$s号座';
 }
 
-/// 考试倒计时紧急度标签：
+/// 考试状态文案：进行中 / 今天 / 明天 / 后天 / 还有 X 天 / 已结束。
+String examStatusLabel({
+  required DateTime now,
+  required DateTime date,
+  DateTime? startAt,
+  DateTime? endAt,
+}) {
+  if (endAt != null && !now.isBefore(endAt)) return '已结束';
+  if (startAt != null &&
+      endAt != null &&
+      !now.isBefore(startAt) &&
+      now.isBefore(endAt)) {
+    return '进行中';
+  }
+  return examCountdownLabel(now, date);
+}
+
+/// 考试倒计时/状态标签：
+/// - 进行中：考试色实心胶囊
 /// - 今天 / 明天：考试色实心胶囊 + 自适应高对比文字
 /// - 2–3 天：考试色加粗
 /// - 4–7 天：橙色加粗
@@ -62,11 +80,15 @@ class ExamCountdownBadge extends StatelessWidget {
     required this.date,
     required this.examAccent,
     this.subduedWeight = false,
+    this.startAt,
+    this.endAt,
   });
 
   final DateTime today;
   final DateTime date;
   final Color examAccent;
+  final DateTime? startAt;
+  final DateTime? endAt;
 
   /// 为 `true` 时降低倒计时文字字重（只用颜色与胶囊底色区分紧急度，不与课程名抢粗重视觉）。
   final bool subduedWeight;
@@ -74,9 +96,15 @@ class ExamCountdownBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = TimetableTheme.colorsOf(context);
+    final label = examStatusLabel(
+      now: today,
+      date: date,
+      startAt: startAt,
+      endAt: endAt,
+    );
+    final inProgress = label == '进行中';
     final days = examDaysAway(today, date);
-    final label = examCountdownLabel(today, date);
-    if (days >= 0 && days <= 1) {
+    if (inProgress || (days >= 0 && days <= 1 && label != '已结束')) {
       final fg = TimetableTheme.readableCellText(
         examAccent,
         TimetableTheme.examText,
@@ -91,7 +119,9 @@ class ExamCountdownBadge extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: subduedWeight ? 11 : 11.5,
-            fontWeight: subduedWeight ? FontWeight.w400 : FontWeight.w600,
+            fontWeight: inProgress
+                ? FontWeight.w600
+                : (subduedWeight ? FontWeight.w400 : FontWeight.w600),
             height: 1.15,
             color: fg,
           ),
@@ -100,7 +130,10 @@ class ExamCountdownBadge extends StatelessWidget {
     }
     final Color color;
     final FontWeight weight;
-    if (days >= 2 && days <= 3) {
+    if (label == '已结束') {
+      color = colors.hint;
+      weight = subduedWeight ? FontWeight.w300 : FontWeight.w400;
+    } else if (days >= 2 && days <= 3) {
       color = examAccent;
       weight = subduedWeight ? FontWeight.w400 : FontWeight.w600;
     } else if (days >= 4 && days <= 7) {
@@ -369,6 +402,8 @@ class _ExamRow extends StatelessWidget {
                         key: Key('exams_card_countdown_${event.id}'),
                         today: today,
                         date: event.date,
+                        startAt: event.startAt,
+                        endAt: event.endAt,
                         examAccent: accent,
                       ),
                     ],

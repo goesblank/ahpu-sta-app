@@ -1881,5 +1881,59 @@ void main() {
       expect(find.byKey(const Key('exam_detail_sheet')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    test('ExamDisplayMeta 与 UnscheduledExamCourse 序列化保留考试状态字段', () {
+      const meta = ExamDisplayMeta(
+        roomName: '明德楼S301',
+        seatNumber: '08',
+        examBatchName: '期末考试',
+        examStatus: '缓考',
+      );
+      final metaJson = meta.toJson();
+      expect(ExamDisplayMeta.tryFromJson(metaJson), meta);
+      expect(ExamDisplayMeta.tryFromJson(metaJson)?.examStatus, '缓考');
+
+      const pending = UnscheduledExamCourse(
+        courseCode: 'CS201',
+        courseName: '操作系统',
+        teacher: '周老师',
+        status: '待排考',
+      );
+      expect(UnscheduledExamCourse.tryFromJson(pending.toJson()), pending);
+      expect(UnscheduledExamCourse.tryFromJson(pending.toJson())?.status, '待排考');
+    });
+
+    testWidgets('ExamCountdownBadge 在考试时段内显示进行中，结束后显示已结束', (tester) async {
+      final date = DateTime(2026, 12, 2);
+      final start = DateTime(2026, 12, 2, 9, 0);
+      final end = DateTime(2026, 12, 2, 11, 0);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                ExamCountdownBadge(
+                  today: DateTime(2026, 12, 2, 9, 30),
+                  date: date,
+                  startAt: start,
+                  endAt: end,
+                  examAccent: const Color(0xFFC62828),
+                ),
+                ExamCountdownBadge(
+                  today: DateTime(2026, 12, 2, 11, 0),
+                  date: date,
+                  startAt: start,
+                  endAt: end,
+                  examAccent: const Color(0xFFC62828),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.text('进行中'), findsOneWidget);
+      expect(find.text('已结束'), findsOneWidget);
+    });
   });
 }

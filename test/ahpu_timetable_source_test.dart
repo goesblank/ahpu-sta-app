@@ -6,18 +6,47 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('AhpuJwxtTimetableSource (树维 EAMS 协议)', () {
-    test('extracts ids, semester.id, and tagId from courseTableForStd HTML', () {
+    test('extracts ids, semester.id, tagId, and examBatchOptions from HTML', () {
       const html = '''
       <form id="courseTableForm">
         <input type="hidden" name="ids" value="987654" />
         <input type="hidden" id="semesterCalendar_target" name="semester.id" value="62" />
         <input id="semesterBar123456Semester" type="text" />
+        <select name="examBatch.id">
+          <option value="">请选择...</option>
+          <option value="101">2026-2027-1 期末集中考试</option>
+          <option value="102">2026-2027-1 缓考补考</option>
+        </select>
       </form>
       ''';
       final ctx = AhpuJwxtTimetableSource.parseEamsCoursePageContext(html);
       expect(ctx.ids, '987654');
       expect(ctx.currentSemesterId, '62');
       expect(ctx.tagId, 'semesterBar123456Semester');
+      expect(ctx.examBatchOptions, hasLength(2));
+      expect(ctx.examBatchOptions[0].id, '101');
+      expect(ctx.examBatchOptions[0].name, '2026-2027-1 期末集中考试');
+      expect(ctx.examBatchOptions[1].id, '102');
+    });
+
+    test('parses TaskActivity containing semicolons in course title or remark', () {
+      const html = '''
+      <script>
+        var unitCount = 12;
+        activity = new TaskActivity("1001","张老师","10001","工程制图;CAD(ME101.01)","201","3教102","01111000000000000000000000000000000000000000000000000",null,"备注;带工具","","","");
+        index = 1*unitCount+2;
+        table0.activities[index][table0.activities[index].length]=activity;
+      </script>
+      ''';
+      final snapshot = AhpuJwxtTimetableSource.parseEamsCourseTableHtml(
+        html,
+        termCode: '2026-2027-1',
+        maxWeeks: 8,
+      );
+      expect(snapshot.courses, hasLength(1));
+      expect(snapshot.courses.single.name, '工程制图;CAD');
+      expect(snapshot.courses.single.slots.single.day, 2);
+      expect(snapshot.courses.single.slots.single.startNode, 3);
     });
 
     test('parses dataQuery semesterCalendar JS object literal sorted newest first', () {
@@ -149,10 +178,54 @@ void main() {
       expect(meta.roomName, 'X101');
       expect(meta.seatNumber, '12');
       expect(meta.examBatchName, '2026-2027-1期末考试');
+      expect(meta.examStatus, '正常');
 
       expect(parsed.unscheduled, hasLength(1));
       expect(parsed.unscheduled.single.courseCode, 'PE001.01');
       expect(parsed.unscheduled.single.courseName, '大学体育');
+      expect(parsed.unscheduled.single.status, '待排考');
+    });
+
+    test('parses combined date-time cell, exam status, and pending rows from examTable', () {
+      const html = '''
+      <table class="gridtable">
+        <thead>
+          <tr>
+            <th>课程序号</th><th>课程名称</th><th>考试时间</th>
+            <th>考场</th><th>考试座位号</th><th>考试情况</th><th>其它说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>EE301.01</td><td>数字电子技术</td><td>2026-12-22 14:00~16:00</td>
+            <td>5教302</td><td>24</td><td>缓考</td><td>带直尺</td>
+          </tr>
+          <tr>
+            <td>CS205.01</td><td>计算机组成原理</td><td>时间另行通知</td>
+            <td></td><td></td><td>未排考</td><td></td>
+          </tr>
+        </tbody>
+      </table>
+      ''';
+      final parsed = AhpuJwxtTimetableSource.parseEamsExamTableHtml(
+        html,
+        defaultBatchName: '(本)2026-2027-1学期 期末集中考试',
+      );
+      expect(parsed.result.exams, hasLength(1));
+      final exam = parsed.result.exams.single;
+      expect(exam.date, DateTime(2026, 12, 22));
+      expect(exam.start.format(), '14:00');
+      expect(exam.end.format(), '16:00');
+      expect(exam.location, '5教302');
+      final meta = parsed.result.details[exam.jwxtKey]!;
+      expect(meta.examStatus, '缓考');
+      expect(meta.examBatchName, '期末集中考试');
+      expect(meta.seatNumber, '24');
+
+      expect(parsed.unscheduled, hasLength(1));
+      expect(parsed.unscheduled.single.courseCode, 'CS205.01');
+      expect(parsed.unscheduled.single.courseName, '计算机组成原理');
+      expect(parsed.unscheduled.single.status, '未排考');
     });
   });
 

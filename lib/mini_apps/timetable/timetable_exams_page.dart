@@ -282,6 +282,28 @@ class _TimetableExamsPageState extends State<TimetableExamsPage>
                 scrolledUnderElevation: 0,
                 title: const Text('考试安排'),
                 actions: [
+                  ListenableBuilder(
+                    listenable: _controller,
+                    builder: (context, _) {
+                      final syncing =
+                          _controller.loading || _controller.examsSyncing;
+                      return IconButton(
+                        key: const Key('exams_page_refresh_button'),
+                        tooltip: '同步考试安排',
+                        onPressed: syncing ? null : _controller.manualSync,
+                        icon: syncing
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.accent,
+                                ),
+                              )
+                            : const Icon(Icons.refresh),
+                      );
+                    },
+                  ),
                   IconButton(
                     key: const Key('exams_page_add_button'),
                     icon: const Icon(Icons.add),
@@ -299,21 +321,122 @@ class _TimetableExamsPageState extends State<TimetableExamsPage>
                   final markedDone = _controller.markedDoneUnscheduledExams;
                   final unscheduled = _controller.unscheduledExamCourses;
                   final pastTotal = past.length + markedDone.length;
+                  final syncing =
+                      _controller.loading || _controller.examsSyncing;
+                  final syncError =
+                      _controller.examsSyncError ??
+                      (_controller.syncFailure != TimetableSyncFailure.none
+                          ? (_controller.statusMessage ?? '同步失败，请稍后重试')
+                          : null);
 
                   if (upcoming.isEmpty &&
                       pastTotal == 0 &&
                       unscheduled.isEmpty) {
-                    return Center(
-                      child: Text(
-                        _controller.portalBound ? '本学期暂无考试安排' : '登录教务后自动显示考试安排',
-                        style: TimetableTheme.bodyStyle(color: colors.hint),
+                    if (syncing) {
+                      return Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const CircularProgressIndicator(),
+                            const SizedBox(height: 12),
+                            Text(
+                              '正在同步考试安排…',
+                              style: TimetableTheme.bodyStyle(
+                                color: colors.hint,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    if (_controller.portalBound && syncError != null) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.error_outline,
+                                size: 32,
+                                color: colors.danger,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                syncError,
+                                textAlign: TextAlign.center,
+                                style: TimetableTheme.bodyStyle(
+                                  color: colors.labelText,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton.icon(
+                                onPressed: _controller.manualSync,
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('重新同步'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    return RefreshIndicator(
+                      onRefresh: _controller.manualSync,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _controller.portalBound
+                                        ? '本学期暂无考试安排'
+                                        : '登录教务后自动显示考试安排',
+                                    style: TimetableTheme.bodyStyle(
+                                      color: colors.hint,
+                                    ),
+                                  ),
+                                  if (_controller.portalBound) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      '下拉或点击右上角刷新获取最新安排',
+                                      style: TimetableTheme.microStyle(
+                                        color: colors.hint,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     );
                   }
 
-                  return CustomScrollView(
-                    slivers: [
-                      const SliverPadding(padding: EdgeInsets.only(top: 8)),
+                  return RefreshIndicator(
+                    onRefresh: _controller.manualSync,
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        const SliverPadding(padding: EdgeInsets.only(top: 8)),
+                        if (_controller.portalBound && syncError != null)
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                            sliver: SliverToBoxAdapter(
+                              child: _SyncErrorBanner(
+                                message: syncError,
+                                onRetry: syncing
+                                    ? null
+                                    : _controller.manualSync,
+                              ),
+                            ),
+                          ),
                       if (upcoming.isNotEmpty) ...[
                         SliverPadding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -426,6 +549,7 @@ class _TimetableExamsPageState extends State<TimetableExamsPage>
                         ),
                       ),
                     ],
+                  ),
                   );
                 },
               ),
@@ -654,10 +778,19 @@ class _UpcomingExamCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
+                    if ((meta?.examStatus ?? '').isNotEmpty) ...[
+                      _ExamStatusChip(
+                        status: meta!.examStatus,
+                        examAccent: accent,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     ExamCountdownBadge(
                       key: Key('exams_page_countdown_${event.id}'),
                       today: today,
                       date: event.date,
+                      startAt: event.startAt,
+                      endAt: event.endAt,
                       examAccent: accent,
                       subduedWeight: true,
                     ),
@@ -901,7 +1034,9 @@ class _PastExamRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text(
-              '已结束',
+              (meta?.examStatus ?? '').isNotEmpty
+                  ? '${meta!.examStatus} · 已结束'
+                  : '已结束',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w300,
@@ -1030,8 +1165,88 @@ class _UnscheduledCourseRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
+            if (course.status.isNotEmpty) ...[
+              _ExamStatusChip(
+                status: course.status,
+                examAccent: colors.accent,
+              ),
+              const SizedBox(width: 6),
+            ],
             Icon(Icons.chevron_right, size: 17, color: colors.chevron),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncErrorBanner extends StatelessWidget {
+  const _SyncErrorBanner({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TimetableTheme.colorsOf(context);
+    return Material(
+      color: colors.danger.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(TimetableTheme.cardRadius),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            Icon(Icons.error_outline, size: 16, color: colors.danger),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: colors.labelText),
+              ),
+            ),
+            if (onRetry != null)
+              TextButton(onPressed: onRetry, child: const Text('重试')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExamStatusChip extends StatelessWidget {
+  const _ExamStatusChip({required this.status, required this.examAccent});
+
+  final String status;
+  final Color examAccent;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TimetableTheme.colorsOf(context);
+    final isAbnormal =
+        status.contains('缓') ||
+        status.contains('缺') ||
+        status.contains('免') ||
+        status.contains('禁') ||
+        status.contains('重');
+    final fg = isAbnormal ? examAccent : colors.labelText;
+    final bg = isAbnormal
+        ? examAccent.withValues(alpha: 0.12)
+        : colors.divider.withValues(alpha: 0.45);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w500,
+          height: 1.15,
+          color: fg,
         ),
       ),
     );

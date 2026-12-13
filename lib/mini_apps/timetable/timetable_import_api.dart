@@ -51,6 +51,13 @@ class TimetableImportApi {
         isMock: true,
       );
     }
+    if (_ownsDio && kTimetableWakeupImportEndpoint.trim().isEmpty) {
+      throw const TimetableImportException(
+        '当前版本未配置口令解析服务，请使用「教务同步」或点击「填入示例口令」体验导入',
+        code: 'import_endpoint_not_configured',
+        mockSupported: true,
+      );
+    }
     try {
       final response = await _dio.post<Object?>(
         kTimetableWakeupImportEndpoint,

@@ -4,7 +4,7 @@ import '../../core/logging/diagnostic_error.dart';
 import 'timetable_schedule_event.dart';
 
 /// 考试安排页专用展示元信息（仅随 `exam_meta.json` 存本机，不写入课表日程）。
-/// 只存校区、楼栋、教室、座位号与清理后的考试批次名；不读不存学号（XH / XSBH）。
+/// 只存校区、楼栋、教室、座位号、清理后的考试批次名与教务考试状态；不读不存学号（XH / XSBH）。
 @immutable
 class ExamDisplayMeta {
   const ExamDisplayMeta({
@@ -13,6 +13,7 @@ class ExamDisplayMeta {
     this.roomName = '',
     this.seatNumber = '',
     this.examBatchName = '',
+    this.examStatus = '',
   });
 
   final String campusName;
@@ -20,13 +21,15 @@ class ExamDisplayMeta {
   final String roomName;
   final String seatNumber;
   final String examBatchName;
+  final String examStatus;
 
   bool get isEmpty =>
       campusName.isEmpty &&
       buildingName.isEmpty &&
       roomName.isEmpty &&
       seatNumber.isEmpty &&
-      examBatchName.isEmpty;
+      examBatchName.isEmpty &&
+      examStatus.isEmpty;
 
   Map<String, dynamic> toJson() => {
     if (campusName.isNotEmpty) 'campusName': campusName,
@@ -34,6 +37,7 @@ class ExamDisplayMeta {
     if (roomName.isNotEmpty) 'roomName': roomName,
     if (seatNumber.isNotEmpty) 'seatNumber': seatNumber,
     if (examBatchName.isNotEmpty) 'examBatchName': examBatchName,
+    if (examStatus.isNotEmpty) 'examStatus': examStatus,
   };
 
   static ExamDisplayMeta? tryFromJson(Object? raw) {
@@ -46,6 +50,7 @@ class ExamDisplayMeta {
       roomName: s('roomName'),
       seatNumber: s('seatNumber'),
       examBatchName: s('examBatchName'),
+      examStatus: s('examStatus'),
     );
     return meta.isEmpty ? null : meta;
   }
@@ -57,7 +62,8 @@ class ExamDisplayMeta {
       other.buildingName == buildingName &&
       other.roomName == roomName &&
       other.seatNumber == seatNumber &&
-      other.examBatchName == examBatchName;
+      other.examBatchName == examBatchName &&
+      other.examStatus == examStatus;
 
   @override
   int get hashCode => Object.hash(
@@ -66,26 +72,30 @@ class ExamDisplayMeta {
     roomName,
     seatNumber,
     examBatchName,
+    examStatus,
   );
 }
 
-/// 教务「暂未安排考务」课程条目（来自 `cxyxkwapkwdkc.do`）。
+/// 教务「暂未安排考务」课程条目（来自 `cxyxkwapkwdkc.do` 或树维未排考课程）。
 @immutable
 class UnscheduledExamCourse {
   const UnscheduledExamCourse({
     required this.courseCode,
     required this.courseName,
     this.teacher = '',
+    this.status = '',
   });
 
   final String courseCode;
   final String courseName;
   final String teacher;
+  final String status;
 
   Map<String, dynamic> toJson() => {
     'courseCode': courseCode,
     'courseName': courseName,
     if (teacher.isNotEmpty) 'teacher': teacher,
+    if (status.isNotEmpty) 'status': status,
   };
 
   static UnscheduledExamCourse? tryFromJson(Object? raw) {
@@ -98,12 +108,17 @@ class UnscheduledExamCourse {
         : '';
     if (code.isEmpty || name.isEmpty) return null;
     final teacher = raw['teacher'] is String
-        ? (raw['teacher'] as String).trim()
+        ? (raw[
+            'teacher'] as String).trim()
+        : '';
+    final status = raw['status'] is String
+        ? (raw['status'] as String).trim()
         : '';
     return UnscheduledExamCourse(
       courseCode: code,
       courseName: name,
       teacher: teacher,
+      status: status,
     );
   }
 
@@ -112,10 +127,11 @@ class UnscheduledExamCourse {
       other is UnscheduledExamCourse &&
       other.courseCode == courseCode &&
       other.courseName == courseName &&
-      other.teacher == teacher;
+      other.teacher == teacher &&
+      other.status == status;
 
   @override
-  int get hashCode => Object.hash(courseCode, courseName, teacher);
+  int get hashCode => Object.hash(courseCode, courseName, teacher, status);
 }
 
 /// 考试安排页轻量本地存储模型（按当前学期 [termCode] 作用域保存）。

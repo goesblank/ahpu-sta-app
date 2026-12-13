@@ -245,6 +245,16 @@ class _ExamDetailSheetState extends State<ExamDetailSheet> {
         final locationOverridden = c.isJwxtExamLocationOverridden(e);
         final seatLabel = formatExamSeatLabel(meta?.seatNumber ?? '');
         final batchName = meta?.examBatchName ?? '';
+        final jwxtStatus = meta?.examStatus ?? '';
+        final timeStateLabel = examStatusLabel(
+          now: c.now,
+          date: e.date,
+          startAt: e.startAt,
+          endAt: e.endAt,
+        );
+        final statusText = jwxtStatus.isNotEmpty
+            ? '$timeStateLabel · $jwxtStatus'
+            : timeStateLabel;
         final fullLocation = fullExamLocationString(
           e,
           meta: meta,
@@ -364,6 +374,12 @@ class _ExamDetailSheetState extends State<ExamDetailSheet> {
                         text: batchName,
                       ),
                     ],
+                    const MiuixHorizontalDivider(),
+                    _ExamInfoRow(
+                      icon: Icons.flag_outlined,
+                      label: '考试状态',
+                      text: statusText,
+                    ),
                   ],
                 ),
               ),
