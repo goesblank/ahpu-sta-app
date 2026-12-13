@@ -42,8 +42,20 @@ class FreeClassroomApi {
   @visibleForTesting
   static SessionExecutor? debugExecutor;
 
+  static void _ensureAdapted() {
+    if (debugExecutor == null) {
+      throw const DiagnosticException(
+        '安工程空教室接口正在适配中，暂不支持查询',
+        code: 'free_classroom_not_adapted',
+        stage: 'free_classroom.guard',
+        context: {'service': 'jwxt'},
+      );
+    }
+  }
+
   /// 教学楼列表，按教务给的排序。
   static Future<List<Building>> listBuildings() async {
+    _ensureAdapted();
     final rows = await _rows('jxlcx', {
       'XXXQDM': _campusCode,
       '*order': '+PX,+JXLDM',
@@ -60,6 +72,7 @@ class FreeClassroomApi {
 
   /// 占用类型字典（代码 → 名称），以内置表为底。
   static Future<Map<String, String>> occupationNames() async {
+    _ensureAdapted();
     final rows = await _rows('ggzdpx', {
       'dicCode': '9955766',
       'order': '+DM',
@@ -78,6 +91,7 @@ class FreeClassroomApi {
   ///
   /// 日期不在任何学期范围内（寒暑假）时抛 [DiagnosticException] 说明原因。
   static Future<TermCalendar> calendar(DateTime date) async {
+    _ensureAdapted();
     final key = dateKeyOf(date);
     final termRows = await _rows('gjrqcxdyxnxq', {'KSRQ': key, 'JSRQ': key});
     final termCode = termRows.isEmpty
@@ -126,6 +140,7 @@ class FreeClassroomApi {
     required TermCalendar calendar,
     required Building building,
   }) async {
+    _ensureAdapted();
     final rows = await _rows('cxjsqk', {
       'XNXQDM': calendar.termCode,
       'ZC': '${calendar.week}',
