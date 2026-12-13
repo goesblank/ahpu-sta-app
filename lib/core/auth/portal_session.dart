@@ -892,9 +892,9 @@ class PortalSession {
     );
   }
 
-  /// 响应是不是被门户弹回了登录页。
+  /// 响应是不是被门户弹回了登录页或停留在未完成页。
   static bool _looksLikeLoginPage(Response<dynamic> response) {
-    return isGlobalAuthExpired(response);
+    return AhpuWebVpnSpec.isLandingFailed(response);
   }
 }
 
@@ -913,23 +913,35 @@ class _PortalLandingSpec extends ServiceAuthSpec<Response<dynamic>> {
     CampusTransport transport,
     Uri casLandingUri,
   ) async {
-    final response = await transport.get(
+    if (casServiceUrl == PortalServices.webvpn) {
+      final response = await transport.get(
+        casLandingUri,
+        cancelToken: cancelToken,
+      );
+      final exchanged = await AhpuWebVpnSpec.completeEnlinkExchange(
+        transport,
+        response,
+        cancelToken: cancelToken,
+      );
+      if (exchanged != null) {
+        return exchanged;
+      }
+      if (AhpuWebVpnSpec.isLandingFailed(response)) {
+        throw PortalLoginError(
+          '业务登录未完成，请稍后再试',
+          code: (response.statusCode ?? 0) >= 400
+              ? 'service_status_rejected'
+              : 'service_returned_to_login',
+          stage: 'service.landing',
+          context: {'status_code': response.statusCode},
+        );
+      }
+      return response;
+    }
+    return AhpuWebVpnSpec.landWithEnlinkFallback(
+      transport,
       casLandingUri,
       cancelToken: cancelToken,
     );
-    if (isGlobalAuthExpired(response) || (response.statusCode ?? 0) >= 400) {
-      throw PortalLoginError(
-        '业务登录未完成，请稍后再试',
-        code: isGlobalAuthExpired(response)
-            ? 'service_returned_to_login'
-            : 'service_status_rejected',
-        stage: 'service.landing',
-        context: {'status_code': response.statusCode},
-      );
-    }
-    if (casServiceUrl == PortalServices.webvpn) {
-      await AhpuWebVpnSpec.completeEnlinkExchange(transport, response);
-    }
-    return response;
   }
 }

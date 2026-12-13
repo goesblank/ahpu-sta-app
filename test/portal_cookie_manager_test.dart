@@ -11,7 +11,9 @@ import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
 import 'package:ahpu_campus_app/core/auth/portal_http.dart';
 import 'package:ahpu_campus_app/core/auth/safe_message.dart';
 import 'package:ahpu_campus_app/core/auth/student_id_mask.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
 import 'package:ahpu_campus_app/core/logging/diagnostic_error.dart';
+import 'package:ahpu_campus_app/core/network/webvpn_url_codec.dart';
 
 class _CookieAdapter implements HttpClientAdapter {
   _CookieAdapter(this.respond);
@@ -618,6 +620,79 @@ void main() {
       expect(safeServerMessage('{"a":1}'), kLoginFailedText);
       expect(safeServerMessage('JSESSIONID=1'), kLoginFailedText);
       expect(prefixedServerMessage('前缀：', '<html>'), kLoginFailedText);
+    });
+  });
+
+  group('WebVPN 代理 Cookie 路径归一化与定点清理', () {
+    test('为 :10443 代理响应补齐 /<scheme>/webvpn<hex> 前缀且保留网关根路径 access_token', () {
+      final codec = WebVpnUrlCodec.instance;
+      final proxiedUri = codec.rewriteUri(
+        Uri.parse('http://${CampusHosts.jwxt}/ahpu/stdExamTable.action'),
+      );
+      final encodedHost = codec.encryptHost(CampusHosts.jwxt);
+      final expectedPrefix = '/http/$encodedHost';
+
+      final normalized = PortalCookieManager.normalizeWebVpnCookies(
+        proxiedUri,
+        [
+          Cookie('JSESSIONID', 'jwxt-1')
+            ..path = '/ahpu'
+            ..domain = CampusHosts.jwxt,
+          Cookie('route', 'node1')..path = '/',
+        ],
+        codec: codec,
+      );
+
+      expect(normalized[0].path, '$expectedPrefix/ahpu');
+      expect(normalized[0].domain, isNull);
+      expect(normalized[1].path, '$expectedPrefix/');
+
+      final gatewayUri = Uri.https(
+        CampusHosts.webvpn,
+        '/enclient/api/users/url/open',
+      );
+      final gatewayCookies = PortalCookieManager.normalizeWebVpnCookies(
+        gatewayUri,
+        [Cookie('access_token', 'tok-1')..path = '/'],
+        codec: codec,
+      );
+      expect(gatewayCookies.single.path, '/');
+    });
+
+    test('clearHosts 清理被代理子系统路径 Cookie 时保留 webvpn 根路径 access_token', () async {
+      final storage = _MemoryCookieStorage();
+      final store = PortalCookieStore(storage: storage);
+      final jar = store.openJar();
+      final codec = WebVpnUrlCodec.instance;
+
+      await jar.saveFromResponse(Uri.https(CampusHosts.webvpn, '/'), [
+        Cookie('access_token', 'keep-me')..path = '/',
+      ]);
+
+      final jwxtProxied = codec.rewriteUri(
+        Uri.parse('http://${CampusHosts.jwxt}/ahpu/home.action'),
+      );
+      final jwxtCookies = PortalCookieManager.normalizeWebVpnCookies(
+        jwxtProxied,
+        [Cookie('JSESSIONID', 'jwxt-sess')..path = '/ahpu'],
+        codec: codec,
+      );
+      await jar.saveFromResponse(jwxtProxied, jwxtCookies);
+
+      await store.clearHosts([CampusHosts.jwxt]);
+
+      final gatewayCookies = await jar.loadForRequest(
+        Uri.https(CampusHosts.webvpn, '/enclient/api/users/url/open'),
+      );
+      expect(
+        {for (final c in gatewayCookies) c.name: c.value},
+        {'access_token': 'keep-me'},
+      );
+      final afterJwxt = await jar.loadForRequest(jwxtProxied);
+      expect(
+        afterJwxt.where((c) => c.name == 'JSESSIONID'),
+        isEmpty,
+      );
     });
   });
 }

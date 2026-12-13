@@ -323,7 +323,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
                 '/enclient/api/users/url/open',
                 {
                   'url': 'http://${CampusHosts.jwxt}/ahpu/login.action',
-                  'entoken': token,
+                  'entoken': AhpuWebVpnSpec.decodeEnToken(token),
                 },
               ),
             );

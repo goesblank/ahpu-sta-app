@@ -1,6 +1,29 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:ahpu_campus_app/core/auth/ahpu_cas_login.dart';
+import 'package:ahpu_campus_app/core/auth/campus_transport.dart';
 import 'package:ahpu_campus_app/core/auth/service_auth_spec.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _FakeHttpAdapter implements HttpClientAdapter {
+  _FakeHttpAdapter(this.handler);
+
+  final ResponseBody Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   group('AhpuCasLogin', () {
@@ -92,6 +115,127 @@ void main() {
           '<html><title>统一身份认证</title><body>未认证服务</body></html>';
       expect(AhpuCasLogin.isUnauthorizedServicePage(unauthorizedHtml), isTrue);
       expect(AhpuCasLogin.isUnauthorizedServicePage('<form id="pwdFromId">'), isFalse);
+    });
+
+    test('decodes Base64 Enlink accessToken (standard, URL-safe, unpadded, invalid)', () {
+      final std = base64.encode(utf8.encode('RAW_TOKEN_123'));
+      expect(AhpuWebVpnSpec.decodeEnToken(std), 'RAW_TOKEN_123');
+
+      final unpaddedUrl = base64Url
+          .encode(utf8.encode('token-with+special/chars=='))
+          .replaceAll('=', '');
+      expect(
+        AhpuWebVpnSpec.decodeEnToken(unpaddedUrl),
+        'token-with+special/chars==',
+      );
+
+      expect(AhpuWebVpnSpec.decodeEnToken('not!base64'), 'not!base64');
+      expect(AhpuWebVpnSpec.decodeEnToken('  '), '');
+    });
+
+    test('landWithEnlinkFallback exchanges decoded entoken even after CAS SSO hop', () async {
+      final rawToken = 'ENLINK_RAW_ABC_987';
+      final encodedToken = base64.encode(utf8.encode(rawToken));
+      final requested = <Uri>[];
+      final dio = Dio()
+        ..httpClientAdapter = _FakeHttpAdapter((options) {
+          requested.add(options.uri);
+          if (options.uri.path == '/enclient/api/users/url/open') {
+            expect(options.uri.host, CampusHosts.webvpn);
+            expect(options.uri.queryParameters['entoken'], rawToken);
+            return ResponseBody.fromString('<html>课程表主页</html>', 200);
+          }
+          if (options.uri.host == CampusHosts.jwxt) {
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                HttpHeaders.locationHeader: [
+                  'https://${CampusHosts.authserver}/authserver/login?service=x',
+                ],
+              },
+            );
+          }
+          if (options.uri.host == CampusHosts.authserver) {
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                HttpHeaders.locationHeader: [
+                  'https://${CampusHosts.webvpn}/enclient/start.html'
+                      '#/login/wxLoginLoading?accessToken=$encodedToken',
+                ],
+              },
+            );
+          }
+          return ResponseBody.fromString('ok', 200);
+        });
+      addTearDown(() => dio.close(force: true));
+
+      final transport = CampusTransport.fromDio(dio, installInterceptors: true);
+      final response = await AhpuWebVpnSpec.landWithEnlinkFallback(
+        transport,
+        Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'),
+      );
+
+      expect(response.statusCode, 200);
+      expect(response.data, '<html>课程表主页</html>');
+      expect(
+        requested.any((u) => u.path == '/enclient/api/users/url/open'),
+        isTrue,
+      );
+    });
+
+    test('AhpuJwxtSpec detects localLogin.action and /enclient/ as expired', () {
+      const spec = AhpuJwxtSpec();
+      expect(
+        spec.isSubsystemExpired(
+          Response<dynamic>(
+            requestOptions: RequestOptions(
+              path: 'http://${CampusHosts.jwxt}/ahpu/localLogin.action',
+            ),
+            statusCode: 200,
+            data: '<html>登录</html>',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        spec.isSubsystemExpired(
+          Response<dynamic>(
+            requestOptions: RequestOptions(
+              path: 'https://${CampusHosts.webvpn}/enclient/start.html',
+            ),
+            statusCode: 200,
+            data: '<html>loading</html>',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        spec.isSubsystemExpired(
+          Response<dynamic>(
+            requestOptions: RequestOptions(
+              path: 'http://${CampusHosts.jwxt}/ahpu/home.action',
+            ),
+            statusCode: 200,
+            data: '<html><form action="localLogin.action"></form></html>',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        spec.isSubsystemExpired(
+          Response<dynamic>(
+            requestOptions: RequestOptions(
+              path: 'http://${CampusHosts.jwxt}/ahpu/stdExamTable!examTable.action',
+            ),
+            statusCode: 200,
+            data: '<table><tr><th>课程名称</th></tr></table>',
+          ),
+        ),
+        isFalse,
+      );
     });
   });
 }

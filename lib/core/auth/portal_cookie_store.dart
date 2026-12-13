@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cookie_jar/cookie_jar.dart';
 
 import '../logging/app_log.dart';
+import '../network/webvpn_url_codec.dart';
 import 'portal_exceptions.dart';
 import 'secure_cookie_storage.dart';
 
@@ -258,6 +259,37 @@ class PortalCookieStore {
         );
         await _jar.delete(uri);
         _jar.domainCookies.remove(uri.host);
+        if (WebVpnUrlCodec.instance.shouldProxyHost(uri.host)) {
+          final codec = WebVpnUrlCodec.instance;
+          final webVpnHost = normalizeHost(codec.webVpnHost);
+          final targetHost = normalizeHost(uri.host);
+          final hostMap = _jar.hostCookies[webVpnHost];
+          if (hostMap != null) {
+            final paths = hostMap.cast<String, dynamic>();
+            final toRemove = <String>[];
+            for (final path in paths.keys) {
+              final restored = codec.restoreUri(Uri.https(webVpnHost, path));
+              if (!codec.isWebVpnUri(restored) &&
+                  normalizeHost(restored.host) == targetHost) {
+                toRemove.add(path);
+              }
+            }
+            if (toRemove.isNotEmpty) {
+              for (final path in toRemove) {
+                paths.remove(path);
+              }
+              if (paths.isEmpty) {
+                _jar.hostCookies.remove(webVpnHost);
+                await _jar.storage.delete(webVpnHost);
+              } else {
+                await _jar.storage.write(
+                  webVpnHost,
+                  jsonEncode(_snapshotPaths(paths)),
+                );
+              }
+            }
+          }
+        }
         for (final entry in _jar.domainCookies.entries) {
           if (uri.host != entry.key && !uri.host.endsWith('.${entry.key}')) {
             continue;

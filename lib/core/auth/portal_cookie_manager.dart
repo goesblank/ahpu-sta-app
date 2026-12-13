@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../logging/app_log.dart';
+import '../network/webvpn_url_codec.dart';
 import 'portal_cookie_store.dart';
 
 /// 只负责 Cookie 读写和学校响应中畸形 Set-Cookie 的规范化。
@@ -166,6 +168,59 @@ class PortalCookieManager extends CookieManager {
     return kept;
   }
 
+  static final _proxiedPrefixPattern = RegExp(
+    r'^/(https?)/(webvpn[0-9a-fA-F]{32,})(?:/|$)',
+  );
+
+  /// 修正 Enlink WebVPN `:10443/<scheme>/webvpn<hex>` 代理响应下发的 Cookie：
+  /// 1. 清除校内后端原始 Domain（否则与 `webvpn` 主机不匹配而被丢弃）；
+  /// 2. 为相对 `Path`（如 `/ahpu`、`/`）补齐 `/<scheme>/webvpn<hex>` 前缀，防止子系统
+  ///    `JSESSIONID` 互相覆盖且确保后续代理请求能正确携带。
+  /// `/enclient/...` 网关自身的 `access_token` 保持原样落在根路径 `/`。
+  @visibleForTesting
+  static List<Cookie> normalizeWebVpnCookies(
+    Uri requestUri,
+    List<Cookie> cookies, {
+    WebVpnUrlCodec? codec,
+  }) {
+    final resolvedCodec = codec ?? WebVpnUrlCodec.instance;
+    if (!resolvedCodec.isWebVpnUri(requestUri) || cookies.isEmpty) {
+      return cookies;
+    }
+    final match = _proxiedPrefixPattern.firstMatch(requestUri.path);
+    if (match == null) return cookies;
+    final prefix = '/${match.group(1)!.toLowerCase()}/${match.group(2)!}';
+    final normalized = <Cookie>[];
+    for (final cookie in cookies) {
+      final copy = Cookie(cookie.name, cookie.value)
+        ..expires = cookie.expires
+        ..maxAge = cookie.maxAge
+        ..httpOnly = cookie.httpOnly
+        ..secure = cookie.secure
+        ..sameSite = cookie.sameSite;
+      final domain = cookie.domain?.trim();
+      if (domain != null && domain.isNotEmpty) {
+        final cleanDomain = domain.startsWith('.')
+            ? domain.substring(1).toLowerCase()
+            : domain.toLowerCase();
+        if (cleanDomain == resolvedCodec.webVpnHost) {
+          copy.domain = domain;
+        }
+      }
+      final rawPath = cookie.path?.trim();
+      if (rawPath != null && rawPath.isNotEmpty) {
+        if (rawPath == prefix || rawPath.startsWith('$prefix/')) {
+          copy.path = rawPath;
+        } else {
+          final suffix = rawPath.startsWith('/') ? rawPath : '/$rawPath';
+          copy.path = '$prefix$suffix';
+        }
+      }
+      normalized.add(copy);
+    }
+    return normalized;
+  }
+
   /// 只保存实际响应来源；取消或失效的响应不写回 Cookie。
   @override
   Future<void> saveCookies(Response response) async {
@@ -175,11 +230,12 @@ class PortalCookieManager extends CookieManager {
       return;
     }
     checkSession?.call();
-    final cookies = _parseSetCookieHeaders([
+    final parsed = _parseSetCookieHeaders([
       for (final entry in response.headers.map.entries)
         if (entry.key.toLowerCase() == HttpHeaders.setCookieHeader)
           ...entry.value,
     ]);
+    final cookies = normalizeWebVpnCookies(options.uri, parsed);
     if (cookies.isEmpty || options.cancelToken?.isCancelled == true) return;
     final store = this.store;
     final expected = options.extra[_revisionKey];

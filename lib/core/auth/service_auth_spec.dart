@@ -429,29 +429,93 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
     return null;
   }
 
+  /// 对 Enlink 回调 URL 中的 Base64 `accessToken` 先解码出原始 `entoken`；
+  /// 解码失败或非可打印文本时安全回退原值。
+  static String decodeEnToken(String accessToken) {
+    final trimmed = accessToken.trim();
+    if (trimmed.isEmpty) return '';
+    try {
+      var normalized = trimmed.replaceAll('-', '+').replaceAll('_', '/');
+      final remainder = normalized.length % 4;
+      if (remainder != 0) {
+        normalized = normalized.padRight(
+          normalized.length + (4 - remainder),
+          '=',
+        );
+      }
+      final bytes = base64.decode(normalized);
+      final decoded = utf8.decode(bytes, allowMalformed: false);
+      if (decoded.isEmpty ||
+          decoded.codeUnits.any((c) => c < 0x20 || c == 0x7f)) {
+        return accessToken;
+      }
+      return decoded;
+    } catch (_) {
+      return accessToken;
+    }
+  }
+
+  /// 校验服务最终落地响应是否仍停在登录页或返回错误状态；
+  /// 不因重定向途中经过 SSO 自动放行跳板（`/authserver/login`）而误杀成功落地。
+  static bool isLandingFailed(Response<dynamic> response) {
+    final status = response.statusCode ?? 0;
+    if (status >= 400) return true;
+    final path = response.realUri.path.toLowerCase();
+    if (path.contains('/authserver/login') ||
+        path.contains('locallogin.action') ||
+        path.contains('/enclient/')) {
+      return true;
+    }
+    final raw = response.data;
+    if (raw is String) {
+      final lower = raw.toLowerCase();
+      if (lower.contains('casloginform') ||
+          lower.contains('pwdfromid') ||
+          lower.contains('locallogin.action') ||
+          (lower.contains('authserver/login') &&
+              RegExp(r'''\bname\s*=\s*["']execution["']''').hasMatch(lower))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// 用 Enlink 回调 `accessToken` 换取 `:10443` 代理会话 Cookie（仅跟随 webvpn 网关跳转）。
-  static Future<void> completeEnlinkExchange(
+  static Future<Response<dynamic>?> completeEnlinkExchange(
     CampusTransport transport,
     Response<dynamic> landed, {
     String? targetUrl,
+    CancelToken? cancelToken,
   }) async {
     final token = extractAccessTokenFromResponse(landed);
-    if (token == null || token.isEmpty) return;
+    if (token == null || token.isEmpty) return null;
     final openUri = Uri.https(
       CampusHosts.webvpn,
       '/enclient/api/users/url/open',
       {
         'url': targetUrl ?? 'http://${CampusHosts.jwxt}/ahpu/login.action',
-        'entoken': token,
+        'entoken': decodeEnToken(token),
       },
     );
-    var res = await transport.get(openUri, followRedirects: false);
-    for (var hop = 0; hop < 4 && CampusTransport.isRedirect(res.statusCode); hop++) {
+    var res = await transport.get(
+      openUri,
+      followRedirects: false,
+      cancelToken: cancelToken,
+    );
+    for (
+      var hop = 0;
+      hop < 4 && CampusTransport.isRedirect(res.statusCode);
+      hop++
+    ) {
       final location = res.headers.value('location');
       if (location == null || location.isEmpty) break;
       final next = res.realUri.resolve(location);
       if (next.host.toLowerCase() != CampusHosts.webvpn.toLowerCase()) break;
-      res = await transport.get(next, followRedirects: false);
+      res = await transport.get(
+        next,
+        followRedirects: false,
+        cancelToken: cancelToken,
+      );
     }
     if ((res.statusCode ?? 0) >= 400) {
       throw PortalLoginError(
@@ -461,13 +525,58 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
         context: {'status_code': res.statusCode},
       );
     }
+    return res;
+  }
+
+  /// 校外经 Enlink WebVPN 访问子系统时，若首次尚未拿到 `:10443` 代理会话 Cookie，
+  /// 会先经过 SSO 落到 `/enclient/start.html#/...?accessToken=...`；
+  /// 此处先检测并解码 `accessToken` 完成换票再校验最终业务落地。
+  static Future<Response<dynamic>> landWithEnlinkFallback(
+    CampusTransport transport,
+    Uri casLandingUri, {
+    CancelToken? cancelToken,
+  }) async {
+    final landed = await transport.get(casLandingUri, cancelToken: cancelToken);
+    final token = extractAccessTokenFromResponse(landed);
+    if (token != null && token.isNotEmpty) {
+      final openUri = Uri.https(
+        CampusHosts.webvpn,
+        '/enclient/api/users/url/open',
+        {'url': casLandingUri.toString(), 'entoken': decodeEnToken(token)},
+      );
+      final exchanged = await transport.get(openUri, cancelToken: cancelToken);
+      if (isLandingFailed(exchanged)) {
+        throw PortalLoginError(
+          '业务登录未完成，请稍后再试',
+          code: (exchanged.statusCode ?? 0) >= 400
+              ? 'service_status_rejected'
+              : 'service_returned_to_login',
+          stage: 'service.establish',
+          context: {'status_code': exchanged.statusCode},
+        );
+      }
+      return exchanged;
+    }
+    if (isLandingFailed(landed)) {
+      throw PortalLoginError(
+        '业务登录未完成，请稍后再试',
+        code: (landed.statusCode ?? 0) >= 400
+            ? 'service_status_rejected'
+            : 'service_returned_to_login',
+        stage: 'service.establish',
+        context: {'status_code': landed.statusCode},
+      );
+    }
+    return landed;
   }
 
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
     final landed = await transport.get(casLandingUri);
-    _validateLanding(landed);
-    await completeEnlinkExchange(transport, landed);
+    final exchanged = await completeEnlinkExchange(transport, landed);
+    if (exchanged == null) {
+      _validateLanding(landed);
+    }
   }
 
   @override
@@ -486,10 +595,10 @@ class AhpuEhallSpec extends ServiceAuthSpec<void> {
   @override
   String get casServiceUrl => PortalServices.ehall;
   @override
-  List<String> get cookieHosts => [CampusHosts.ehall, CampusHosts.webvpn];
+  List<String> get cookieHosts => [CampusHosts.ehall];
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    await _landWithEnlinkFallback(transport, casLandingUri);
+    await AhpuWebVpnSpec.landWithEnlinkFallback(transport, casLandingUri);
   }
 
   @override
@@ -514,16 +623,26 @@ class AhpuJwxtSpec extends ServiceAuthSpec<void> {
   @override
   String get casServiceUrl => PortalServices.jwxt;
   @override
-  List<String> get cookieHosts => [CampusHosts.jwxt, CampusHosts.webvpn];
+  List<String> get cookieHosts => [CampusHosts.jwxt];
 
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    await _landWithEnlinkFallback(transport, casLandingUri);
+    await AhpuWebVpnSpec.landWithEnlinkFallback(transport, casLandingUri);
     if (entryPath case final path? when path.isNotEmpty) {
       final normalized = path.startsWith('/') ? path : '/$path';
-      _validateLanding(
-        await transport.get(Uri.parse('http://${CampusHosts.jwxt}$normalized')),
+      final entered = await transport.get(
+        Uri.parse('http://${CampusHosts.jwxt}$normalized'),
       );
+      if (AhpuWebVpnSpec.isLandingFailed(entered)) {
+        throw PortalLoginError(
+          '业务登录未完成，请稍后再试',
+          code: (entered.statusCode ?? 0) >= 400
+              ? 'service_status_rejected'
+              : 'service_returned_to_login',
+          stage: 'service.establish',
+          context: {'status_code': entered.statusCode},
+        );
+      }
     }
   }
 
@@ -540,8 +659,10 @@ class AhpuJwxtSpec extends ServiceAuthSpec<void> {
     if (isGlobalAuthExpired(response)) return true;
     final path = response.realUri.path.toLowerCase();
     if (path.endsWith('/ahpu/login.action') ||
+        path.contains('locallogin.action') ||
         path.contains('login_slogin') ||
-        path.contains('authserver/login')) {
+        path.contains('authserver/login') ||
+        path.contains('/enclient/')) {
       return true;
     }
     final raw = response.data;
@@ -549,6 +670,8 @@ class AhpuJwxtSpec extends ServiceAuthSpec<void> {
       if (raw.trim().isEmpty) return true;
       if (raw.contains('pwdFromId') ||
           raw.contains('authserver/login') ||
+          raw.contains('localLogin.action') ||
+          (raw.contains('loginForm') && raw.contains('name="password"')) ||
           (raw.contains('用户登录') && raw.contains('yhm'))) {
         return true;
       }
@@ -569,28 +692,10 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<void> {
 
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    await _landWithEnlinkFallback(transport, casLandingUri);
+    await AhpuWebVpnSpec.landWithEnlinkFallback(transport, casLandingUri);
   }
 
   @override
   bool isSubsystemExpired(Response<dynamic> response) =>
       isGlobalAuthExpired(response);
-}
-
-/// 校外经 Enlink WebVPN 访问子系统时，若首次尚未拿到 `:10443` 代理会话 Cookie，
-/// 会先经过 SSO 落到 `/enclient/start.html#/...?accessToken=...`；此处自动换取代理会话并重放落地。
-Future<void> _landWithEnlinkFallback(
-  CampusTransport transport,
-  Uri casLandingUri,
-) async {
-  final landed = await transport.get(casLandingUri);
-  _validateLanding(landed);
-  final token = AhpuWebVpnSpec.extractAccessTokenFromResponse(landed);
-  if (token == null || token.isEmpty) return;
-  final openUri = Uri.https(
-    CampusHosts.webvpn,
-    '/enclient/api/users/url/open',
-    {'url': casLandingUri.toString(), 'entoken': token},
-  );
-  _validateLanding(await transport.get(openUri));
 }
