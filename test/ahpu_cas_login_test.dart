@@ -143,6 +143,18 @@ void main() {
           if (options.uri.path == '/enclient/api/users/url/open') {
             expect(options.uri.host, CampusHosts.webvpn);
             expect(options.uri.queryParameters['entoken'], rawToken);
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                HttpHeaders.locationHeader: [
+                  'https://${CampusHosts.webvpn}:10443'
+                      '/http/webvpn1234/ahpu/home.action',
+                ],
+              },
+            );
+          }
+          if (options.uri.path == '/http/webvpn1234/ahpu/home.action') {
             return ResponseBody.fromString('<html>课程表主页</html>', 200);
           }
           if (options.uri.host == CampusHosts.jwxt) {

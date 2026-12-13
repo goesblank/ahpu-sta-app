@@ -341,7 +341,7 @@ void main() {
         (
           'score',
           '/ahpu/teach/grade/course/person!historyCourseGrade.action',
-          [CampusHosts.jwxt, CampusHosts.webvpn],
+          [CampusHosts.jwxt],
           (h) {
             ScoreApi.debugExecutor = h.executor;
             return ScoreApi.fetch();
@@ -359,7 +359,7 @@ void main() {
         (
           'academic',
           '/ahpu/myPlanCompl.action',
-          [CampusHosts.jwxt, CampusHosts.webvpn],
+          [CampusHosts.jwxt],
           (h) {
             AcademicApi.debugExecutor = h.executor;
             return AcademicApi.fetchSummary();
@@ -368,7 +368,7 @@ void main() {
         (
           'student_info用户',
           '/ahpu/stdDetail.action',
-          [CampusHosts.jwxt, CampusHosts.webvpn],
+          [CampusHosts.jwxt],
           (h) {
             StudentInfoApi.debugExecutor = h.executor;
             return StudentInfoApi.fetch();
