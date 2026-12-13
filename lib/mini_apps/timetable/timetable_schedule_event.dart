@@ -88,6 +88,10 @@ class ScheduleEvent {
       ? id
       : null;
 
+  /// 日程当天的开始时刻。
+  DateTime get startAt =>
+      DateTime(date.year, date.month, date.day, start.hour, start.minute);
+
   /// 日程当天的结束时刻。
   DateTime get endAt =>
       DateTime(date.year, date.month, date.day, end.hour, end.minute);
