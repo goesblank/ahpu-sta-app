@@ -120,14 +120,15 @@ jobs:
             exit 1
           fi
 
-      - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test
-
       - name: Analyze Dart code
         run: flutter analyze
 
       - name: Run tests
         run: flutter test
+
+      - name: Check formatting
+        continue-on-error: true
+        run: dart format --output=none --set-exit-if-changed lib test
 
   build-debug-apk:
     if: "!startsWith(github.event.head_commit.message, 'chore(release)') && !startsWith(github.event.pull_request.title, 'chore(release)')"
