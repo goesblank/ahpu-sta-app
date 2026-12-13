@@ -173,7 +173,6 @@ class AhpuCasLogin {
   }
 
   /// 构造标准 CAS 登录 URL（保留 service 协议中的 `:/` 字符以匹配服务端校验）。
-  @visibleForTesting
   static String buildLoginUrl(String base, String service) {
     final encoded = Uri.encodeComponent(service)
         .replaceAll('%3A', ':')

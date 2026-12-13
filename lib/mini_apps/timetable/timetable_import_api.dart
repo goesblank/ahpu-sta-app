@@ -12,9 +12,8 @@ import 'timetable_import_models.dart';
 class TimetableImportApi {
   TimetableImportApi({
     Dio? dio,
-    @visibleForTesting bool? forceDirectWakeup,
+    @visibleForTesting this.forceDirectWakeup,
   }) : _ownsDio = dio == null,
-       _forceDirectWakeup = forceDirectWakeup,
        _dio =
            dio ??
            createOwnedApiDio(
@@ -31,7 +30,10 @@ class TimetableImportApi {
 
   final Dio _dio;
   final bool _ownsDio;
-  final bool? _forceDirectWakeup;
+
+  /// 仅供单元测试强制走直连 WakeUp 分支（配合注入的替身 `dio`）。
+  @visibleForTesting
+  final bool? forceDirectWakeup;
   Dio? _directDio;
 
   /// 内置演示用 Mock 口令（用于服务端接口未上线前验证完整导入流程）。
@@ -62,7 +64,7 @@ class TimetableImportApi {
       );
     }
     final useDirectWakeup =
-        _forceDirectWakeup ??
+        forceDirectWakeup ??
         (_ownsDio && kTimetableWakeupImportEndpoint.trim().isEmpty);
     if (useDirectWakeup) {
       return _fetchDirectWakeup(shareKey, cancelToken: cancelToken);

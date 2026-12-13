@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:ahpu_campus_app/core/auth/ahpu_cas_login.dart';
 import 'package:ahpu_campus_app/core/auth/campus_transport.dart';
