@@ -105,11 +105,11 @@ abstract final class CampusHosts {
 
   // 以下字段仅为保留历史模块编译兼容，安工程版默认不在注册表中启用。
   @Deprecated('安工程版已合并至第二课堂小程序')
-  static final labor = ehall;
+  static final labor = secondClass;
   @Deprecated('安工程版已合并至第二课堂小程序')
-  static final cxcyjy = ehall;
+  static final cxcyjy = secondClass;
   @Deprecated('安工程版已合并至第二课堂小程序')
-  static final cxxf = ehall;
+  static final cxxf = secondClass;
   @Deprecated('安工程版未启用小公交接口')
   static const shuttleApi = '';
   @Deprecated('安工程版未启用原校体测接口')
