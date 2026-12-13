@@ -4,12 +4,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_snack_bar.dart';
-import 'package:nuist_sta_app/core/colors.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/core/ui/system_bars.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_colors.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_theme.dart';
+import 'package:ahpu_campus_app/core/app_snack_bar.dart';
+import 'package:ahpu_campus_app/core/colors.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/core/ui/system_bars.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_colors.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_theme.dart';
 
 /// WCAG 相对亮度。
 double _relativeLuminance(Color c) {

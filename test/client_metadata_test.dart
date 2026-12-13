@@ -3,13 +3,13 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/network/client_metadata.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent.dart';
+import 'package:ahpu_campus_app/core/network/client_metadata.dart';
+import 'package:ahpu_campus_app/core/privacy/privacy_consent.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 PackageInfo packageInfo({String buildNumber = '02800'}) => PackageInfo(
   appName: 'NUIST++',
-  packageName: 'dev.duohuo.nuist_sta_app',
+  packageName: 'cn.ahpu.campus_app',
   version: '0.2.8',
   buildNumber: buildNumber,
 );
@@ -28,7 +28,7 @@ void main() {
       appChannel: 'ci',
       packageLoader: () async => packageInfo(),
       nativeLoader: () async => {
-        'appPackage': 'dev.duohuo.nuist_sta_app',
+        'appPackage': 'cn.ahpu.campus_app',
         'clientId': 'ab' * 32,
         'androidVersion': '14',
         'androidSdk': 34,
@@ -41,7 +41,7 @@ void main() {
     expect(metadata.headers, {
       'X-Client-Metadata-Version': '1',
       'X-Client-Platform': 'android',
-      'X-App-Package': 'dev.duohuo.nuist_sta_app',
+      'X-App-Package': 'cn.ahpu.campus_app',
       'X-App-Channel': 'ci',
       'X-App-Version': '0.2.8',
       'X-App-Version-Code': '2800',
@@ -113,7 +113,7 @@ void main() {
     expect((await provider.get()).headers['X-Client-Platform'], 'ios');
     final headers = ClientMetadata(
       platform: 'ios',
-      appPackage: 'dev.duohuo.nuist_sta_app',
+      appPackage: 'cn.ahpu.campus_app',
       clientId: 'ab' * 32,
       androidVersion: '14',
       androidSdk: 34,
@@ -151,7 +151,7 @@ void main() {
 
     const badClientId = ClientMetadata(
       platform: 'android',
-      appPackage: 'dev.duohuo.nuist_sta_app',
+      appPackage: 'cn.ahpu.campus_app',
       clientId: 'raw-android-id',
       romName: 'HarmonyOS',
     );
@@ -206,10 +206,10 @@ void main() {
       consent: consentOf(PrivacyDecision.accepted),
       platform: 'android',
       packageLoader: () async => throw PlatformException(code: 'unavailable'),
-      nativeLoader: () async => {'appPackage': 'dev.duohuo.nuist_sta_app'},
+      nativeLoader: () async => {'appPackage': 'cn.ahpu.campus_app'},
     );
     final fallback = await fallbackProvider.get();
-    expect(fallback.headers['X-App-Package'], 'dev.duohuo.nuist_sta_app');
+    expect(fallback.headers['X-App-Package'], 'cn.ahpu.campus_app');
     expect(fallback.headers.containsKey('X-App-Version-Code'), isFalse);
 
     final independentProvider = ClientMetadataProvider(
@@ -223,7 +223,7 @@ void main() {
     );
     final independent = (await independentProvider.get()).headers;
     expect(independent['X-Client-ID'], 'ab' * 32);
-    expect(independent['X-App-Package'], 'dev.duohuo.nuist_sta_app');
+    expect(independent['X-App-Package'], 'cn.ahpu.campus_app');
 
     final invalidProvider = ClientMetadataProvider(
       consent: consentOf(PrivacyDecision.accepted),
@@ -306,7 +306,7 @@ void main() {
   });
 
   Map<Object?, Object?> nativeFields() => {
-    'appPackage': 'dev.duohuo.nuist_sta_app',
+    'appPackage': 'cn.ahpu.campus_app',
     'clientId': 'ab' * 32,
     'androidVersion': '14',
     'androidSdk': 34,
@@ -332,7 +332,7 @@ void main() {
     expect(headers.containsKey('X-ROM-Version'), isFalse);
     // 应用版本和包名不受影响，公告筛选仍可用。
     expect(headers['X-App-Version-Code'], '2800');
-    expect(headers['X-App-Package'], 'dev.duohuo.nuist_sta_app');
+    expect(headers['X-App-Package'], 'cn.ahpu.campus_app');
     expect(headers.values.join(), isNot(contains('OriginOS')));
     expect(headers.values, isNot(contains('14')));
   });
@@ -357,7 +357,7 @@ void main() {
       expect(headers.containsKey(name), isFalse, reason: name);
     }
     expect(headers['X-App-Version-Code'], '2800');
-    expect(headers['X-App-Package'], 'dev.duohuo.nuist_sta_app');
+    expect(headers['X-App-Package'], 'cn.ahpu.campus_app');
   });
   test('匿名标识在同一份同意状态里保持不变，且每个实例各自随机', () async {
     final consent = consentOf(PrivacyDecision.declined);

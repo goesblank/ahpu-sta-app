@@ -6,15 +6,15 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:nuist_sta_app/app.dart';
-import 'package:nuist_sta_app/core/theme_mode.dart';
-import 'package:nuist_sta_app/core/predictive_back_setting.dart';
-import 'package:nuist_sta_app/core/navigation/app_page.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_page.dart';
-import 'package:nuist_sta_app/mini_apps/registry.dart';
-import 'package:nuist_sta_app/mini_apps/pu/pu_controller.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_sheet.dart';
-import 'package:nuist_sta_app/shell/home/app_grid_item.dart';
+import 'package:ahpu_campus_app/app.dart';
+import 'package:ahpu_campus_app/core/theme_mode.dart';
+import 'package:ahpu_campus_app/core/predictive_back_setting.dart';
+import 'package:ahpu_campus_app/core/navigation/app_page.dart';
+import 'package:ahpu_campus_app/shell/profile/settings/app_icon_page.dart';
+import 'package:ahpu_campus_app/mini_apps/registry.dart';
+import 'package:ahpu_campus_app/mini_apps/pu/pu_controller.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_sheet.dart';
+import 'package:ahpu_campus_app/shell/home/app_grid_item.dart';
 
 Future<void> _pumpPhone(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1;

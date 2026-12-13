@@ -4,25 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:nuist_sta_app/app.dart';
-import 'package:nuist_sta_app/core/network/client_metadata.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/router.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_api.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_controller.dart';
-import 'package:nuist_sta_app/shell/profile/about/about_page.dart';
-import 'package:nuist_sta_app/shell/update/update_api.dart';
-import 'package:nuist_sta_app/shell/update/update_bridge.dart';
-import 'package:nuist_sta_app/shell/update/update_controller.dart';
-import 'package:nuist_sta_app/shell/update/update_models.dart';
-import 'package:nuist_sta_app/shell/update/update_dialog.dart';
-import 'package:nuist_sta_app/shell/update/update_store.dart';
+import 'package:ahpu_campus_app/app.dart';
+import 'package:ahpu_campus_app/core/network/client_metadata.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/core/privacy/privacy_consent.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/router.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_api.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_controller.dart';
+import 'package:ahpu_campus_app/shell/profile/about/about_page.dart';
+import 'package:ahpu_campus_app/shell/update/update_api.dart';
+import 'package:ahpu_campus_app/shell/update/update_bridge.dart';
+import 'package:ahpu_campus_app/shell/update/update_controller.dart';
+import 'package:ahpu_campus_app/shell/update/update_models.dart';
+import 'package:ahpu_campus_app/shell/update/update_dialog.dart';
+import 'package:ahpu_campus_app/shell/update/update_store.dart';
 
 const current = ClientMetadata(
   platform: 'android',
-  appPackage: 'dev.duohuo.nuist_sta_app',
+  appPackage: 'cn.ahpu.campus_app',
   appChannel: 'release',
   appVersion: '0.2.8',
   appVersionCode: 2800,
@@ -37,7 +37,7 @@ UpdateRelease release({
   'revision': revision,
   'versionName': '0.2.9',
   'versionCode': 2900,
-  'packageName': 'dev.duohuo.nuist_sta_app',
+  'packageName': 'cn.ahpu.campus_app',
   'channel': 'release',
   'abi': 'arm64-v8a',
   'minSdk': 24,
@@ -515,7 +515,7 @@ void main() {
       current,
       const ClientMetadata(
         platform: 'android',
-        appPackage: 'dev.duohuo.nuist_sta_app.debug',
+        appPackage: 'cn.ahpu.campus_app.debug',
         appChannel: 'dev',
         appVersionCode: 2800,
         androidSdk: 36,
@@ -525,7 +525,7 @@ void main() {
       resetController(metadataProvider: () async => metadata);
       api.value = UpdateRelease.fromJson({
         ...release().toJson(),
-        'packageName': 'dev.duohuo.nuist_sta_app.debug',
+        'packageName': 'cn.ahpu.campus_app.debug',
         'channel': 'ci',
         'versionCode': 1,
         'minSdk': 99,
@@ -605,7 +605,7 @@ void main() {
   test('download 与 resume 每次实时读取最新隐私元数据', () async {
     var dynamicMeta = const ClientMetadata(
       platform: 'android',
-      appPackage: 'dev.duohuo.nuist_sta_app',
+      appPackage: 'cn.ahpu.campus_app',
       appChannel: 'release',
       appVersion: '0.2.8',
       appVersionCode: 2800,
@@ -620,7 +620,7 @@ void main() {
 
     dynamicMeta = const ClientMetadata(
       platform: 'android',
-      appPackage: 'dev.duohuo.nuist_sta_app',
+      appPackage: 'cn.ahpu.campus_app',
       appChannel: 'release',
       appVersion: '0.2.9',
       appVersionCode: 2900,
@@ -631,7 +631,7 @@ void main() {
 
     dynamicMeta = const ClientMetadata(
       platform: 'android',
-      appPackage: 'dev.duohuo.nuist_sta_app',
+      appPackage: 'cn.ahpu.campus_app',
       appChannel: 'release',
       appVersion: '0.2.10',
       appVersionCode: 2901,

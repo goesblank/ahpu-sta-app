@@ -2,22 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/passkey_bundle.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/refresh/silent_refresh.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_controller.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_models.dart';
-import 'package:nuist_sta_app/mini_apps/electricity/electricity_controller.dart';
-import 'package:nuist_sta_app/mini_apps/electricity/electricity_models.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_controller.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_models.dart';
-import 'package:nuist_sta_app/mini_apps/labor_score/labor_score_controller.dart';
-import 'package:nuist_sta_app/mini_apps/labor_score/labor_score_models.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_controller.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_models.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_controller.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_models.dart';
-import 'package:nuist_sta_app/shell/profile/portal_bind/portal_binding_actions.dart';
+import 'package:ahpu_campus_app/core/auth/passkey_bundle.dart';
+import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
+import 'package:ahpu_campus_app/core/refresh/silent_refresh.dart';
+import 'package:ahpu_campus_app/mini_apps/academic/academic_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/academic/academic_models.dart';
+import 'package:ahpu_campus_app/mini_apps/electricity/electricity_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/electricity/electricity_models.dart';
+import 'package:ahpu_campus_app/mini_apps/innovation_credit/innovation_credit_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/innovation_credit/innovation_credit_models.dart';
+import 'package:ahpu_campus_app/mini_apps/labor_score/labor_score_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/labor_score/labor_score_models.dart';
+import 'package:ahpu_campus_app/mini_apps/score/score_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/score/score_models.dart';
+import 'package:ahpu_campus_app/mini_apps/student_info/student_info_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/student_info/student_info_models.dart';
+import 'package:ahpu_campus_app/shell/profile/portal_bind/portal_binding_actions.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

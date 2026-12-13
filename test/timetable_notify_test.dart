@@ -4,18 +4,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_colors.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_import_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_next_day_reminder.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_bridge.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_plan.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_service.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_api.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_colors.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_import_models.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_models.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_next_day_reminder.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_notify_bridge.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_notify_plan.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_notify_service.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_store.dart';
 
 NotifyClass _c(String name, DateTime s, {int minutes = 95, String loc = ''}) =>
     NotifyClass(

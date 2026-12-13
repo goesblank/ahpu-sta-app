@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/refresh/silent_refresh.dart';
+import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/core/refresh/silent_refresh.dart';
 
 void main() {
   group('刷新诊断保留真实结果', () {

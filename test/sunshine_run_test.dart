@@ -4,12 +4,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_directories.dart';
-import 'package:nuist_sta_app/core/auth/student_academic_info.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/mini_apps/sunshine_run/sunshine_run_controller.dart';
-import 'package:nuist_sta_app/mini_apps/sunshine_run/sunshine_run_models.dart';
-import 'package:nuist_sta_app/mini_apps/sunshine_run/sunshine_run_store.dart';
+import 'package:ahpu_campus_app/core/app_directories.dart';
+import 'package:ahpu_campus_app/core/auth/student_academic_info.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/mini_apps/sunshine_run/sunshine_run_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/sunshine_run/sunshine_run_models.dart';
+import 'package:ahpu_campus_app/mini_apps/sunshine_run/sunshine_run_store.dart';
 
 SunshineRunState _baseline(
   int total,

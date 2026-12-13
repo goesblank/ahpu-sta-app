@@ -15,7 +15,7 @@ class PasskeyStore {
   PasskeyStore._();
   static final _log = AppLog.logger('core.auth.passkey_store');
 
-  static const _key = 'nuist_portal_passkey';
+  static const _key = 'ahpu_portal_credential';
   static const _storage = FlutterSecureStorage();
 
   static PasskeyBundle? _cached;

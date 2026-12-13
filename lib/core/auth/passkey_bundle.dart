@@ -1,12 +1,16 @@
 import 'dart:convert';
 
-/// 统一门户软件通行密钥（Passkey）凭据包。
-///
-/// JSON 字段名与 `authserver_login/passkey.local.json` 保持一致，
-/// 可直接交给 NuistLogin.py / login_passkey.py 使用：
-/// `rpId / credentialId / privateKeyPkcs8Pem / userId / anonbiometricsd`。
-/// `userId` 与 `anonbiometricsd` 分别是 startAssertion 的 userId 与 id，
-/// 必须与私钥一起保存。
+/// 统一门户凭据类型：
+/// - `password`：安工程金智 CAS 学号+密码本地安全存储模式（默认主路径）；
+/// - `web_session`：仅通过 WebView 交互登录复用 CASTGC 会话（不保存密码）；
+/// - `passkey`：软件通行密钥 WebAuthn 模式（兼容原上游实现与测试）。
+abstract final class PortalAuthType {
+  static const passkey = 'passkey';
+  static const password = 'password';
+  static const webSession = 'web_session';
+}
+
+/// 统一门户凭据包（兼容 Passkey、安工程账密与 WebView 会话三种模式）。
 class PasskeyBundle {
   const PasskeyBundle({
     required this.rpId,
@@ -16,28 +20,74 @@ class PasskeyBundle {
     required this.anonbiometricsd,
     required this.deviceName,
     required this.createdAt,
+    this.authType = PortalAuthType.passkey,
+    this.password,
   });
+
+  /// 构造安工程统一身份认证账密凭据（密码仅存本机系统安全存储，绝不上传）。
+  factory PasskeyBundle.password({
+    required String studentId,
+    required String password,
+    required String rpId,
+    String deviceName = 'AHPU++ (Android)',
+    DateTime? createdAt,
+  }) => PasskeyBundle(
+    rpId: rpId,
+    credentialId: 'ahpu-password',
+    privateKeyPkcs8Pem: '',
+    userId: base64Url.encode(utf8.encode(studentId)).replaceAll('=', ''),
+    anonbiometricsd: '',
+    deviceName: deviceName,
+    createdAt: createdAt ?? DateTime.now(),
+    authType: PortalAuthType.password,
+    password: password,
+  );
+
+  /// 构造 WebView 交互登录凭据（不保存密码，仅复用门户 CASTGC）。
+  factory PasskeyBundle.webSession({
+    required String studentId,
+    required String rpId,
+    String deviceName = 'AHPU++ WebView',
+    DateTime? createdAt,
+  }) => PasskeyBundle(
+    rpId: rpId,
+    credentialId: 'ahpu-web-session',
+    privateKeyPkcs8Pem: '',
+    userId: base64Url.encode(utf8.encode(studentId)).replaceAll('=', ''),
+    anonbiometricsd: '',
+    deviceName: deviceName,
+    createdAt: createdAt ?? DateTime.now(),
+    authType: PortalAuthType.webSession,
+  );
 
   final String rpId;
   final String credentialId;
   final String privateKeyPkcs8Pem;
   final String userId;
   final String anonbiometricsd;
+  final String authType;
+  final String? password;
 
-  /// 注册时报给门户的设备名，门户「通行密钥」列表里显示的就是它。
+  /// 绑定设备名。
   final String deviceName;
   final DateTime createdAt;
 
+  bool get isPasswordMode => authType == PortalAuthType.password;
+  bool get isWebSessionMode => authType == PortalAuthType.webSession;
+  bool get isPasskeyMode => authType == PortalAuthType.passkey;
+
   factory PasskeyBundle.fromJson(Map<String, dynamic> json) => PasskeyBundle(
     rpId: json['rpId'] as String,
-    credentialId: json['credentialId'] as String,
-    privateKeyPkcs8Pem: json['privateKeyPkcs8Pem'] as String,
+    credentialId: json['credentialId'] as String? ?? '',
+    privateKeyPkcs8Pem: json['privateKeyPkcs8Pem'] as String? ?? '',
     userId: json['userId'] as String,
-    anonbiometricsd: json['anonbiometricsd'] as String,
+    anonbiometricsd: json['anonbiometricsd'] as String? ?? '',
     deviceName: json['deviceName'] as String? ?? '',
     createdAt:
         DateTime.tryParse(json['createdAt'] as String? ?? '') ??
         DateTime.fromMillisecondsSinceEpoch(0),
+    authType: json['authType'] as String? ?? PortalAuthType.passkey,
+    password: json['password'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -48,6 +98,8 @@ class PasskeyBundle {
     'anonbiometricsd': anonbiometricsd,
     'deviceName': deviceName,
     'createdAt': createdAt.toIso8601String(),
+    'authType': authType,
+    if (password != null) 'password': password,
   };
 
   /// 绑定的学号，解不出来时返回 null。

@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_date_edits.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_view_projection.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_week_layout.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_date_edits.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_models.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_view_projection.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_week_layout.dart';
 
 void main() {
   final periods = TimetableController.defaultPeriods();

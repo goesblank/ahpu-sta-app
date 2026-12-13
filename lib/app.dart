@@ -1,6 +1,3 @@
-import 'core/schedule/pu_calendar.dart';
-import 'mini_apps/pu/pu_controller.dart' show fetchPuUpcomingEntries;
-
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -37,8 +34,11 @@ import 'shell/update/update_bridge.dart';
 import 'shell/update/update_controller.dart';
 import 'shell/update/update_dialog.dart';
 
-class NuistApp extends StatefulWidget {
-  const NuistApp({
+/// 兼容旧测试引用的别名。
+typedef NuistApp = AhpuApp;
+
+class AhpuApp extends StatefulWidget {
+  const AhpuApp({
     super.key,
     this.updates,
     this.updateBridge,
@@ -61,10 +61,10 @@ class NuistApp extends StatefulWidget {
   final VpnGateway? vpnGateway;
 
   @override
-  State<NuistApp> createState() => _NuistAppState();
+  State<AhpuApp> createState() => _AhpuAppState();
 }
 
-class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
+class _AhpuAppState extends State<AhpuApp> with WidgetsBindingObserver {
   static final _log = AppLog.logger('app.lifecycle');
   late final _updates = widget.updates ?? UpdateController.instance;
   late final _updateBridge = widget.updateBridge ?? AppUpdateBridge.instance;
@@ -119,8 +119,6 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    fetchPuCalendarEntries = fetchPuUpcomingEntries;
-    applyPuCalendarEntries = TimetableController.instance.replacePuEvents;
     if (_systemTimetableRoute case final route?) {
       final uri = _parseTimetableUri(route)!;
       final focusTomorrow = uri.queryParameters['focus'] == 'tomorrow';

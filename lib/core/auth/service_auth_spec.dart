@@ -372,6 +372,7 @@ class InnovationSpec extends ServiceAuthSpec<void> {
 }
 
 /// 劳动平台 CAS 落地即建好会话，四个页面使用同一失效谓词。
+/// 劳动教育平台（已弃用，保留兼容；安工程版请使用 [AhpuSecondClassSpec]）。
 class LaborSpec extends ServiceAuthSpec<void> {
   const LaborSpec();
   @override
@@ -379,7 +380,7 @@ class LaborSpec extends ServiceAuthSpec<void> {
   @override
   String get casServiceUrl => PortalServices.labor;
   @override
-  List<String> get cookieHosts => [CampusHosts.labor];
+  List<String> get cookieHosts => [CampusHosts.secondClass];
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
     _validateLanding(await transport.get(casLandingUri));
@@ -388,4 +389,115 @@ class LaborSpec extends ServiceAuthSpec<void> {
   @override
   bool isSubsystemExpired(Response<dynamic> response) =>
       _tableLoginExpired(response);
+}
+
+/// 安徽工程大学 WebVPN 网关会话契约。
+class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
+  const AhpuWebVpnSpec();
+  @override
+  String get id => 'ahpu.webvpn';
+  @override
+  String get casServiceUrl => PortalServices.webvpn;
+  @override
+  List<String> get cookieHosts => [CampusHosts.webvpn];
+  @override
+  Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
+    _validateLanding(await transport.get(casLandingUri));
+  }
+
+  @override
+  bool isSubsystemExpired(Response<dynamic> response) {
+    final path = response.realUri.path.toLowerCase();
+    return path == '/login' || path.contains('/authserver/login');
+  }
+}
+
+/// 安徽工程大学数智校园 / 网上办事大厅会话契约。
+class AhpuEhallSpec extends ServiceAuthSpec<void> {
+  const AhpuEhallSpec();
+  @override
+  String get id => 'ahpu.ehall';
+  @override
+  String get casServiceUrl => PortalServices.ehall;
+  @override
+  List<String> get cookieHosts => [CampusHosts.ehall];
+  @override
+  Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
+    _validateLanding(await transport.get(casLandingUri));
+  }
+
+  @override
+  bool isSubsystemExpired(Response<dynamic> response) =>
+      isGlobalAuthExpired(response);
+}
+
+/// 安徽工程大学教务系统会话契约（同时兼容正方新教务 `jwglxt` 与金智 `jwapp`）。
+class AhpuJwxtSpec extends ServiceAuthSpec<void> {
+  const AhpuJwxtSpec({
+    this.moduleId = 'default',
+    this.entryPath,
+    this.refererPath,
+  });
+
+  final String moduleId;
+  final String? entryPath;
+  final String? refererPath;
+
+  @override
+  String get id => 'ahpu.jwxt.$moduleId';
+  @override
+  String get casServiceUrl => PortalServices.jwxt;
+  @override
+  List<String> get cookieHosts => [CampusHosts.jwxt, CampusHosts.webvpn];
+
+  @override
+  Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
+    _validateLanding(await transport.get(casLandingUri));
+    if (entryPath case final path? when path.isNotEmpty) {
+      _validateLanding(await transport.get(Uri.https(CampusHosts.jwxt, path)));
+    }
+  }
+
+  @override
+  Future<void> applyAuth(RequestOptions options, void session) async {
+    if (refererPath case final ref? when ref.isNotEmpty) {
+      options.headers['Referer'] = Uri.https(CampusHosts.jwxt, ref).toString();
+    }
+  }
+
+  @override
+  bool isSubsystemExpired(Response<dynamic> response) {
+    if (isGlobalAuthExpired(response)) return true;
+    final path = response.realUri.path.toLowerCase();
+    if (path.contains('login_slogin') || path.contains('authserver/login')) {
+      return true;
+    }
+    final raw = response.data;
+    if (raw is String &&
+        (raw.contains('用户登录') && raw.contains('yhm') ||
+            raw.contains('authserver/login'))) {
+      return true;
+    }
+    return false;
+  }
+}
+
+/// 安徽工程大学第二课堂系统会话契约。
+class AhpuSecondClassSpec extends ServiceAuthSpec<void> {
+  const AhpuSecondClassSpec();
+  @override
+  String get id => 'ahpu.second_class';
+  @override
+  String get casServiceUrl => PortalServices.secondClass;
+  @override
+  List<String> get cookieHosts => [CampusHosts.secondClass, CampusHosts.ehall];
+
+  @override
+  Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
+    _validateLanding(await transport.get(casLandingUri));
+  }
+
+  @override
+  bool isSubsystemExpired(Response<dynamic> response) =>
+      isGlobalAuthExpired(response);
 }

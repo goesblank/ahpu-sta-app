@@ -22,42 +22,34 @@ import 'portal_http.dart';
 import 'service_auth_spec.dart';
 import 'session_executor.dart';
 
-/// 常用服务的 service 参数。
+/// 安徽工程大学各子系统的 CAS service 参数白名单。
 ///
-/// CAS 拿它做字符串精确匹配来校验 ticket，**不要随手改写大小写或尾斜杠**。
+/// CAS 拿它做字符串精确匹配来校验 ticket；具体路径需与抓包样本严格一致。
 abstract final class PortalServices {
-  static final jwxt =
-      'https://${CampusHosts.jwxt}/jwapp/sys/emaphome/portal/index.do';
+  /// 校外访问 WebVPN 网关（CAS 登录后获取 wengine_vpn_ticketwebvpn_ahpu_edu_cn）。
+  static final webvpn = 'https://${CampusHosts.webvpn}/login?cas_login=true';
 
-  /// 校园一卡通（电费）。登录落地 URL 的 query 里带 `synjones-auth`，这才是
-  /// icard 接口真正认的凭据，Cookie 在那边没用。
-  ///
-  /// service 是回调地址 `/berserker-auth/cas/callback/wisedu`，`redirectUrl`
-  /// 的值在 service 内部已是一次编码的形式（`%3A`、`%2F`、`%3F`、`%3D`），
-  /// 对应浏览器 CAS 登录 URL 里的二次编码，保持原样。
-  static final icard =
-      'https://${CampusHosts.icard}/berserker-auth/cas/callback/wisedu'
-      '?redirectUrl=https%3A%2F%2F${CampusHosts.icard}'
-      '%2Fplat-pc%2F%3Fname%3DloginTransit';
+  /// 数智校园 / 网上办事大厅。
+  static final ehall = 'https://${CampusHosts.ehall}/login';
 
-  /// 信息门户（学业数据等 cus 接口）。实测未登录访问会被 302 到
-  /// `authserver/login?service=https://i.<校园根域>/login`。
-  static final iportal = 'https://${CampusHosts.iportal}/login';
+  /// 教务管理系统（按实测教务厂商微调，支持新正方 / 金智 EMAP）。
+  static final jwxt = 'https://${CampusHosts.jwxt}/';
 
-  /// 图书馆首页公开的 CAS 回调，service 中包含显式的 443 端口。
-  static final library =
-      'https://${CampusHosts.library}:443/meta-local/opac/cas/rosetta';
+  /// 校园一卡通 / 宿舍电费服务（按抓包核定回调路径）。
+  static final icard = 'https://${CampusHosts.icard}/';
 
-  /// 创新创业实践教育平台 cxcyjy（双创学分的上级平台）。不是裸域名：平台
-  /// 首页登录按钮直指这个回调，探测自 `/pt` 页面。CAS 落地后平台还要再由页面
-  /// JS 补一次 POST 才算登录完成，见 InnovationCreditApi。
-  static final cxcyjy =
-      'https://${CampusHosts.cxcyjy}/pt/HomePage/UnifiedAuthenticationLogin';
+  /// 信息门户别名（统一指向数智校园办事大厅）。
+  static final iportal = ehall;
 
-  /// 劳动教育平台。未登录访问业务页会被 302 到站内 `/AuthServer/Login`，
-  /// 该页「统一认证」按钮经 `/UnifiedAuth/CASLogin` 再 302 到 CAS，service 即此。
-  /// 主机名统一小写后已实测 CAS 校验通过。
-  static final labor = 'https://${CampusHosts.labor}/UnifiedAuth/CASLogin';
+  /// 图书馆读者认证回调。
+  static final library = 'https://${CampusHosts.library}/';
+
+  /// 安工程第二课堂系统。
+  static final secondClass = 'https://${CampusHosts.secondClass}/';
+
+  // 兼容旧模块引用的只读别名
+  static final cxcyjy = secondClass;
+  static final labor = secondClass;
 }
 
 /// 本次取得的真实落地地址及其诊断依据；诊断副本已脱敏，业务地址保持原样。

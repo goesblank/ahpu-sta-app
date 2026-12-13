@@ -16,7 +16,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.duohuo.nuist_sta_app"
+    namespace = "cn.ahpu.campus_app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -49,7 +49,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "dev.duohuo.nuist_sta_app"
+        applicationId = "cn.ahpu.campus_app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Apache POI 使用 MethodHandle，需要 Android 8.0 及以上。
@@ -176,24 +176,20 @@ val campusMapHost: String = if (campusMapBaseUrl.isEmpty()) {
         ?: throw GradleException("Failed to extract host from _mapBaseUrlHex in ${campusConfigFile.name}")
 }
 
-// 只提供 HTTP、必须放行明文的固定主机：小公交页面与状态服务、体测成绩系统。
-val campusCleartextHosts: List<String> = listOf(
-    "_shuttlePageUrlHex",
-    "_shuttleApiHostHex",
-    "_physicalTestHostHex",
-).map { key ->
-    val value = parseCampusConfigHex(key)
-    if (value.isEmpty()) {
-        throw GradleException("Empty value for required constant $key in ${campusConfigFile.name}")
+// 仅提供 HTTP、需要放行明文的校内主机列表（从 _cleartextHostsHex 解码，逗号分隔，允许为空）。
+val campusCleartextHosts: List<String> = parseCampusConfigHex("_cleartextHostsHex")
+    .split(",")
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+    .map { value ->
+        val host = if (value.contains("://")) {
+            runCatching { URI(value).host }.getOrNull()
+        } else {
+            value
+        }
+        host?.takeIf { it.isNotBlank() }
+            ?: throw GradleException("Failed to extract host from _cleartextHostsHex in ${campusConfigFile.name}")
     }
-    val host = if (value.contains("://")) {
-        runCatching { URI(value).host }.getOrNull()
-    } else {
-        value
-    }
-    host?.takeIf { it.isNotBlank() }
-        ?: throw GradleException("Failed to extract host from $key in ${campusConfigFile.name}")
-}
 
 abstract class GenerateNetworkSecurityConfig : DefaultTask() {
     @get:Input
@@ -235,7 +231,6 @@ abstract class GenerateNetworkSecurityConfig : DefaultTask() {
                 <domain-config cleartextTrafficPermitted="true">
             $mapDomain
                     $cleartextDomains
-                    <domain>duohuo.org.cn</domain>
                     <domain>127.0.0.1</domain>
                     <domain>localhost</domain>
                     <domain>10.0.2.2</domain>
@@ -256,7 +251,6 @@ abstract class GenerateNetworkSecurityConfig : DefaultTask() {
                 <domain-config cleartextTrafficPermitted="true">
             $mapDomain
                     $cleartextDomains
-                    <domain includeSubdomains="false">duohuo.org.cn</domain>
                     <domain includeSubdomains="false">127.0.0.1</domain>
                 </domain-config>
             </network-security-config>
@@ -285,77 +279,13 @@ androidComponents.onVariants { variant ->
     )
 }
 
-// Rust 核心随 APK 从源码构建，不提交预编译的 .so，也不需要额外 Flutter 插件。
-val vpnRustRoot = rootProject.file("../native/vpn")
-val vpnRustTarget = rootProject.layout.buildDirectory.dir("rust-vpn")
-val vpnJniLibs = layout.buildDirectory.dir("generated/vpnJniLibs")
-
-abstract class BuildVpnRust : Exec() {
-    @get:OutputDirectory
-    abstract val jniOutputDirectory: DirectoryProperty
-}
-
-val buildVpnRust by tasks.registering(BuildVpnRust::class) {
-    jniOutputDirectory.set(vpnJniLibs)
-    workingDir(vpnRustRoot)
-    inputs.property("targetPlatform", providers.gradleProperty("target-platform").orElse("android-arm64"))
-    inputs.property("ndkVersion", android.ndkVersion)
-    inputs.files(fileTree(vpnRustRoot) {
-        include("src/**/*.rs", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
-    })
-    doFirst {
-        val platforms = providers.gradleProperty("target-platform").orNull
-        require(platforms == null || platforms.split(",").all { it == "android-arm64" }) {
-            "校园 VPN 当前随项目仅支持 Android arm64，请传入 --target-platform android-arm64"
-        }
-        val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
-        val windows = System.getProperty("os.name").lowercase().contains("windows")
-        val hostTag = when {
-            windows -> "windows-x86_64"
-            System.getProperty("os.name").lowercase().contains("mac") -> "darwin-x86_64"
-            else -> "linux-x86_64"
-        }
-        val bin = sdk.resolve("ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/$hostTag/bin")
-        val linker = bin.resolve("aarch64-linux-android21-clang${if (windows) ".cmd" else ""}")
-        require(linker.isFile) { "未找到 Android NDK 编译器：$linker" }
-        environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", linker.absolutePath)
-        environment("CC_aarch64_linux_android", linker.absolutePath)
-        environment("AR_aarch64_linux_android", bin.resolve("llvm-ar${if (windows) ".exe" else ""}").absolutePath)
-        val cargo = providers.environmentVariable("VPN_CARGO").orNull ?: "cargo"
-        commandLine(cargo, "build", "--release", "--locked", "--target", "aarch64-linux-android",
-            "--target-dir", vpnRustTarget.get().asFile.absolutePath)
-    }
-    doLast {
-        copy {
-            from(vpnRustTarget.get().file("aarch64-linux-android/release/libnuist_vpn.so"))
-            into(vpnJniLibs.get().dir("arm64-v8a"))
-        }
-    }
-}
-
-androidComponents.onVariants { variant ->
-    variant.sources.jniLibs?.addGeneratedSourceDirectory(buildVpnRust) { it.jniOutputDirectory }
-}
-
-tasks.named("preBuild").configure { dependsOn(buildVpnRust) }
-
+// 安徽工程大学版校外访问采用纯 Dart WebVPN 方案，已移除原 Rust Enlink SSL VPN 构建任务。
 
 // ===== 构建期自动生成原生组件许可证清单（不入库） =====
-// 聚合三类 Flutter 不会自动收集的原生依赖许可证：
-// 1. native/vpn 针对 aarch64-linux-android 实际链接的 Rust crate（自动排除宿主机依赖）
-// 2. Android RuntimeClasspath 的 Maven/Gradle 依赖（POM 许可证 + JAR/AAR 内置 LICENSE/NOTICE）
-// 3. Flutter 插件内嵌的原生子库（如 flutter_zxing 内置的 Zint）及 assets 下的 NOTICE.txt
+// 聚合两类 Flutter 不会自动收集的原生依赖许可证：
+// 1. Android RuntimeClasspath 的 Maven/Gradle 依赖（POM 许可证 + JAR/AAR 内置 LICENSE/NOTICE）
+// 2. Flutter 插件内嵌的原生子库（如 flutter_zxing 内置的 Zint）及 assets 下的 NOTICE.txt
 abstract class GenerateNativeLicenses : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val rustManifestFiles: ConfigurableFileCollection
-
-    @get:Internal
-    abstract val vpnRustRootDir: DirectoryProperty
-
-    @get:Input
-    abstract val cargoExecutable: Property<String>
-
     @get:InputFile
     @get:Optional
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -379,7 +309,6 @@ abstract class GenerateNativeLicenses : DefaultTask() {
     @TaskAction
     fun generate() {
         val sections = mutableListOf<Pair<String, String>>()
-        sections += collectRustLicenses()
         sections += collectGradleLicenses()
         sections += collectExtraNotices()
         sections += collectFlutterPluginNativeLicenses()
@@ -392,20 +321,6 @@ abstract class GenerateNativeLicenses : DefaultTask() {
         val outDir = outputDirectory.get().asFile
         outDir.mkdirs()
         outDir.resolve("native_licenses.txt").writeText(content + "\n", Charsets.UTF_8)
-    }
-
-    private fun runCommand(workDir: File, vararg args: String): String {
-        val process = ProcessBuilder(*args)
-            .directory(workDir)
-            .redirectErrorStream(false)
-            .start()
-        val stdout = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        val stderr = process.errorStream.bufferedReader(Charsets.UTF_8).readText()
-        val exitCode = process.waitFor()
-        require(exitCode == 0) {
-            "执行命令失败 (${args.joinToString(" ")}): exit=$exitCode\n$stderr"
-        }
-        return stdout
     }
 
     private fun normalizeText(raw: String): String =
@@ -421,101 +336,6 @@ abstract class GenerateNativeLicenses : DefaultTask() {
         if (skipExts.any { upper.endsWith(it) }) return false
         return upper.startsWith("LICENSE") || upper.startsWith("LICENCE") ||
             upper.startsWith("COPYING") || upper.startsWith("NOTICE")
-    }
-
-    private fun collectRustLicenses(): List<Pair<String, String>> {
-        val rustDir = vpnRustRootDir.get().asFile
-        val cargo = cargoExecutable.get()
-
-        // 用 cargo tree 精准获取 aarch64-linux-android 的运行期 normal 依赖，自动排除 dev/build 与宿主机依赖。
-        val treeOut = runCommand(
-            rustDir,
-            cargo, "tree", "--locked",
-            "--target", "aarch64-linux-android",
-            "--edges", "normal",
-            "--prefix", "none",
-            "--format", "{p}",
-        )
-        val runtimeCrates = linkedSetOf<Pair<String, String>>()
-        for (rawLine in treeOut.lineSequence()) {
-            val line = rawLine.trim().removeSuffix(" (*)").trim()
-            if (line.isEmpty()) continue
-            val parts = line.split(" ")
-            if (parts.size < 2) continue
-            val name = parts[0]
-            val version = parts[1].removePrefix("v")
-            if (name == "nuist_vpn") continue
-            runtimeCrates += (name to version)
-        }
-
-        val metaOut = runCommand(
-            rustDir,
-            cargo, "metadata", "--format-version", "1",
-            "--locked", "--filter-platform", "aarch64-linux-android",
-        )
-        @Suppress("UNCHECKED_CAST")
-        val meta = JsonSlurper().parseText(metaOut) as Map<String, Any?>
-        @Suppress("UNCHECKED_CAST")
-        val packages = meta["packages"] as? List<Map<String, Any?>> ?: emptyList()
-
-        // 按许可证正文去重聚合，减少重复全文。
-        val groupedByBody = linkedMapOf<String, MutableList<String>>()
-        for (pkg in packages.sortedBy { "${it["name"]}:${it["version"]}" }) {
-            val name = pkg["name"] as? String ?: continue
-            val version = pkg["version"] as? String ?: continue
-            if ((name to version) !in runtimeCrates) continue
-            val manifestPath = pkg["manifest_path"] as? String ?: continue
-            val spdx = pkg["license"] as? String ?: ""
-            val crateDir = File(manifestPath).parentFile
-            val label = "$name $version"
-
-            val rootFiles = crateDir.listFiles()
-                ?.filter { it.isFile && isLicenseFileName(it.name) }
-                ?.sortedBy { it.name }
-                ?: emptyList()
-
-            val chosenFiles = mutableListOf<File>()
-            val hasAnd = spdx.contains(" AND ", ignoreCase = true) || name == "ring"
-            if (!hasAnd && spdx.contains(" OR ", ignoreCase = true)) {
-                val mit = rootFiles.firstOrNull { it.name.uppercase().contains("MIT") }
-                if (mit != null) {
-                    chosenFiles += mit
-                } else if (rootFiles.isNotEmpty()) {
-                    chosenFiles += rootFiles.first()
-                }
-            } else {
-                chosenFiles += rootFiles
-                if (hasAnd) {
-                    crateDir.walkTopDown()
-                        .maxDepth(4)
-                        .filter { f ->
-                            f.isFile && f.parentFile != crateDir && isLicenseFileName(f.name) &&
-                                !f.relativeTo(crateDir).path.split(File.separatorChar).any {
-                                    it.equals("test", true) || it.equals("tests", true) ||
-                                        it.equals("examples", true)
-                                }
-                        }
-                        .sortedBy { it.relativeTo(crateDir).path }
-                        .forEach { chosenFiles += it }
-                }
-            }
-
-            if (chosenFiles.isEmpty()) {
-                val fallback = if (spdx.isNotBlank()) "SPDX License: $spdx" else "License metadata unavailable"
-                groupedByBody.getOrPut(fallback) { mutableListOf() }.add(label)
-            } else {
-                for (file in chosenFiles.distinctBy { it.canonicalPath }) {
-                    val body = normalizeText(file.readText(Charsets.UTF_8))
-                    if (body.isNotEmpty()) {
-                        groupedByBody.getOrPut(body) { mutableListOf() }.add(label)
-                    }
-                }
-            }
-        }
-
-        return groupedByBody.map { (body, labels) ->
-            "Rust 依赖（校园 VPN 核心）：${labels.distinct().joinToString("、")}" to body
-        }
     }
 
     private fun parsePomInfo(pomFile: File): Pair<List<Pair<String, String>>, Triple<String, String, String>?> {
@@ -763,13 +583,6 @@ androidComponents.onVariants { variant ->
     val task = tasks.register<GenerateNativeLicenses>(
         "generate${variant.name.replaceFirstChar { it.uppercase() }}NativeLicenses",
     ) {
-        dependsOn(buildVpnRust)
-        vpnRustRootDir.set(vpnRustRoot)
-        rustManifestFiles.from(
-            vpnRustRoot.resolve("Cargo.toml"),
-            vpnRustRoot.resolve("Cargo.lock"),
-        )
-        cargoExecutable.set(providers.environmentVariable("VPN_CARGO").orElse("cargo"))
         val pkgCfg = rootProject.file("../.dart_tool/package_config.json")
         if (pkgCfg.isFile) {
             packageConfigFile.set(pkgCfg)

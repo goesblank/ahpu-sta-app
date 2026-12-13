@@ -5,16 +5,16 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_directories.dart';
-import 'package:nuist_sta_app/core/colors.dart';
-import 'package:nuist_sta_app/core/config/api_endpoints.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/shell/profile/about/about_page.dart';
-import 'package:nuist_sta_app/shell/profile/about/contributor_api.dart';
-import 'package:nuist_sta_app/shell/profile/about/contributor_avatar.dart';
-import 'package:nuist_sta_app/shell/profile/about/contributor_controller.dart';
-import 'package:nuist_sta_app/shell/profile/about/contributor_models.dart';
-import 'package:nuist_sta_app/shell/profile/about/contributor_store.dart';
+import 'package:ahpu_campus_app/core/app_directories.dart';
+import 'package:ahpu_campus_app/core/colors.dart';
+import 'package:ahpu_campus_app/core/config/api_endpoints.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/shell/profile/about/about_page.dart';
+import 'package:ahpu_campus_app/shell/profile/about/contributor_api.dart';
+import 'package:ahpu_campus_app/shell/profile/about/contributor_avatar.dart';
+import 'package:ahpu_campus_app/shell/profile/about/contributor_controller.dart';
+import 'package:ahpu_campus_app/shell/profile/about/contributor_models.dart';
+import 'package:ahpu_campus_app/shell/profile/about/contributor_store.dart';
 
 /// 1x1 全透明 RGBA PNG 字节。
 final _transparentPng = Uint8List.fromList([

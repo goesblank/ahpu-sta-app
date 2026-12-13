@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../config/campus_config.dart';
 import '../network/vpn_log.dart';
 import 'aia_trust.dart';
+import 'ahpu_cas_login.dart';
 import 'nuist_login.dart';
 import 'passkey_bundle.dart';
 import 'passkey_store.dart';
@@ -163,16 +164,35 @@ class CasSession {
         var ssoReused = false;
         try {
           stage = 'cas.login';
-          final target = await NuistLogin(
-            http: http,
-            bundle: bundle,
-            cancelToken: cancel,
-            onStage: (value) {
-              stage = 'cas.$value';
-              ssoReused |= value == 'sso_reused';
-              onStage?.call(value);
-            },
-          ).login(service, followServiceRedirects: false);
+          void reportStage(String value) {
+            stage = 'cas.$value';
+            ssoReused |= value == 'sso_reused';
+            onStage?.call(value);
+          }
+
+          final String target;
+          if (bundle.isPasswordMode) {
+            target = await AhpuCasLogin(
+              http: http,
+              bundle: bundle,
+              cancelToken: cancel,
+              onStage: reportStage,
+            ).login(service, followServiceRedirects: false);
+          } else if (bundle.isWebSessionMode) {
+            target = await AhpuCasLogin(
+              http: http,
+              bundle: bundle,
+              cancelToken: cancel,
+              onStage: reportStage,
+            ).reuseSsoOnly(service, followServiceRedirects: false);
+          } else {
+            target = await NuistLogin(
+              http: http,
+              bundle: bundle,
+              cancelToken: cancel,
+              onStage: reportStage,
+            ).login(service, followServiceRedirects: false);
+          }
           check();
           credentialError.value = null;
           return CasAuthenticationResult(

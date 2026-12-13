@@ -6,14 +6,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_building_model.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_building_model_page.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_api.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_photos.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_proxy.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_source.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_photo_gallery_page.dart';
+import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_building_model.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_building_model_page.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_api.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_photos.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_proxy.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_source.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_photo_gallery_page.dart';
 // ignore: depend_on_referenced_packages
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 

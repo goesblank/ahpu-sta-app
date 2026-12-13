@@ -6,14 +6,14 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/config/api_endpoints.dart';
-import 'package:nuist_sta_app/core/network/client_metadata.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_api.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_controller.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_models.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_overlay.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_store.dart';
+import 'package:ahpu_campus_app/core/config/api_endpoints.dart';
+import 'package:ahpu_campus_app/core/network/client_metadata.dart';
+import 'package:ahpu_campus_app/core/privacy/privacy_consent.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_api.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_controller.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_models.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_overlay.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_store.dart';
 
 class FakeAdapter implements HttpClientAdapter {
   FakeAdapter(this.handler);
@@ -57,7 +57,7 @@ Map<String, dynamic> item(String id, [Map<String, dynamic> extra = const {}]) =>
 
 const currentMetadata = ClientMetadata(
   platform: 'android',
-  appPackage: 'dev.duohuo.nuist_sta_app',
+  appPackage: 'cn.ahpu.campus_app',
   appChannel: 'release',
   appVersion: '0.2.8',
   appVersionCode: 2800,
@@ -464,7 +464,7 @@ void main() {
         cache: stored,
         metadata: const ClientMetadata(
           platform: 'android',
-          appPackage: 'dev.duohuo.nuist_sta_app',
+          appPackage: 'cn.ahpu.campus_app',
           appChannel: 'release',
           appVersion: '0.2.9',
           appVersionCode: 2900,
@@ -508,7 +508,7 @@ void main() {
           cache: stored,
           metadata: const ClientMetadata(
             platform: 'android',
-            appPackage: 'dev.duohuo.nuist_sta_app',
+            appPackage: 'cn.ahpu.campus_app',
             appChannel: 'release',
             appVersion: '0.2.8',
           ),

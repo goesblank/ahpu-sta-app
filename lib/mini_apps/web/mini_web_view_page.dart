@@ -126,9 +126,10 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
         _error = null;
       });
     }
+    var targetUrl = url;
     try {
-      // 先让代理设置生效再发首个请求；不走 VPN 时等待清除下层页面留下的代理。
       await _vpn.prepare();
+      targetUrl = await _vpn.resolveUrl(url);
       if (manifest.requiresPortal) {
         await _log.operation(
           'portal_session.prepare',
@@ -137,10 +138,10 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
             // WebView 里没法探测过期再重试，所以磁盘恢复的缓存不采信，让它走一次
             // SSO 快路径确认。
             await PortalSession.instance.ensureLoggedIn(
-              url,
+              targetUrl,
               trustRestored: false,
             );
-            await PortalSession.instance.syncToWebView([url]);
+            await PortalSession.instance.syncToWebView([url, targetUrl]);
           },
           fields: {'app_id': manifest.id},
           failureEvent: 'portal_session.prepare_failed',
@@ -158,7 +159,7 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
     if (!mounted) return;
     if (showPreparing) setState(() => _preparing = false);
     try {
-      await _controller.loadRequest(Uri.parse(url));
+      await _controller.loadRequest(Uri.parse(targetUrl));
     } catch (error, stackTrace) {
       _log.warning(
         'page.load_failed',

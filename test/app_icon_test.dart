@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_bridge.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_controller.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_models.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_page.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/shell/profile/settings/app_icon_bridge.dart';
+import 'package:ahpu_campus_app/shell/profile/settings/app_icon_controller.dart';
+import 'package:ahpu_campus_app/shell/profile/settings/app_icon_models.dart';
+import 'package:ahpu_campus_app/shell/profile/settings/app_icon_page.dart';
 
 const _defaultState = AppIconState(
   supported: true,

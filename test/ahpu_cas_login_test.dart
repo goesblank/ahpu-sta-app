@@ -1,0 +1,48 @@
+import 'package:ahpu_campus_app/core/auth/ahpu_cas_login.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('AhpuCasLogin', () {
+    test('parses execution and pwdEncryptSalt regardless of HTML attribute order', () {
+      const html = '''
+      <form id="pwdFromId">
+        <input value="e1s1&#x2F;abc" name="execution" type="hidden" />
+        <input type="hidden" id="pwdEncryptSalt" value="AbCdEfGh12345678" />
+        <input type="hidden" name="dllt" value="generalLogin" />
+        <input type="hidden" name="cllt" value="userNameLogin" />
+      </form>
+      ''';
+
+      final params = AhpuCasLogin.parseLoginForm(html);
+      expect(params, isNotNull);
+      expect(params!.execution, 'e1s1/abc');
+      expect(params.salt, 'AbCdEfGh12345678');
+      expect(params.dllt, 'generalLogin');
+      expect(params.cllt, 'userNameLogin');
+    });
+
+    test('falls back to JS variable pwdDefaultEncryptSalt when hidden input missing', () {
+      const html = '''
+      <script>var pwdDefaultEncryptSalt = "XyZ0123456789012";</script>
+      <input type="hidden" name="execution" value="e2s1" />
+      ''';
+
+      final params = AhpuCasLogin.parseLoginForm(html);
+      expect(params, isNotNull);
+      expect(params!.execution, 'e2s1');
+      expect(params.salt, 'XyZ0123456789012');
+    });
+
+    test('builds CAS login URL preserving : and / in service parameter', () {
+      final url = AhpuCasLogin.buildLoginUrl(
+        'https://authserver.example.test',
+        'https://ehall.example.test/login?foo=1&bar=2',
+      );
+      expect(
+        url,
+        'https://authserver.example.test/authserver/login'
+        '?service=https://ehall.example.test/login%3Ffoo%3D1%26bar%3D2',
+      );
+    });
+  });
+}

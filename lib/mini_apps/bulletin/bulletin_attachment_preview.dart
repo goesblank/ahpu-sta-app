@@ -28,7 +28,7 @@ const _legacyOfficeMimeTypes = {
 };
 
 const _previewChannel = MethodChannel(
-  'dev.duohuo.nuist_sta_app/attachment_pdf',
+  'cn.ahpu.campus_app/attachment_pdf',
 );
 
 /// 按文件内容识别预览类型，兼容没有后缀的 PDF、图片和 Office 附件。

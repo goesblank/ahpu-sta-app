@@ -48,6 +48,9 @@ class AnnouncementApi {
     String? etag,
     String? lastModified,
   }) async {
+    if (!kHasOwnedApi) {
+      return const AnnouncementFetchResult(notModified: false, items: []);
+    }
     final response = await _dio.get<Object?>(
       kAnnouncementEndpoint,
       options: Options(

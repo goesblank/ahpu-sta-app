@@ -4,13 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent_dialog.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/shell/privacy/privacy_policy_page.dart';
-import 'package:nuist_sta_app/shell/profile/about/about_page.dart';
-import 'package:nuist_sta_app/shell/profile/about/native_licenses.dart';
-import 'package:nuist_sta_app/shell/profile/settings/settings_page.dart';
+import 'package:ahpu_campus_app/core/privacy/privacy_consent.dart';
+import 'package:ahpu_campus_app/core/privacy/privacy_consent_dialog.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/shell/privacy/privacy_policy_page.dart';
+import 'package:ahpu_campus_app/shell/profile/about/about_page.dart';
+import 'package:ahpu_campus_app/shell/profile/about/native_licenses.dart';
+import 'package:ahpu_campus_app/shell/profile/settings/settings_page.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

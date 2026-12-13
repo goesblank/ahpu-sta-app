@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/mini_apps/pu/pu_api.dart';
-import 'package:nuist_sta_app/mini_apps/pu/pu_controller.dart';
-import 'package:nuist_sta_app/mini_apps/pu/pu_models.dart';
+import 'package:ahpu_campus_app/mini_apps/pu/pu_api.dart';
+import 'package:ahpu_campus_app/mini_apps/pu/pu_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/pu/pu_models.dart';
 
 void main() {
   test('未登录与自动刷新冷却期不产生新的课表活动快照', () async {

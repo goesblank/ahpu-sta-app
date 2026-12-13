@@ -3,23 +3,23 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/app.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_bridge.dart';
-import 'package:nuist_sta_app/router.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_change_alert.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_change_format.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_change_log_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_copy.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exams_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_import_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_settings_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_sync_diff.dart';
+import 'package:ahpu_campus_app/app.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_notify_bridge.dart';
+import 'package:ahpu_campus_app/router.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_change_alert.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_change_format.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_change_log_page.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_copy.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_exams_page.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_import_models.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_models.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_page.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_settings_page.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_store.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_sync_diff.dart';
 
 TimetableChangeRecord _rec({
   required String id,
@@ -1235,7 +1235,7 @@ void main() {
     ) async {
       TimetableChangeLogStore.debugMemory = null;
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = MethodChannel('dev.duohuo.nuist_sta_app/notify_widget');
+      const channel = MethodChannel('cn.ahpu.campus_app/notify_widget');
       final origSyncClock = TimetableController.syncClock;
       var fakeNow = DateTime(2026, 9, 7, 8);
       TimetableController.syncClock = () => fakeNow;
@@ -1319,7 +1319,7 @@ void main() {
       // 路由执行 _router.replace 前先以 defer 方式收起弹窗，不会把未读吞掉，并在新页面立即补弹！
       await tester.runAsync(() async {
         await messenger.handlePlatformMessage(
-          'dev.duohuo.nuist_sta_app/notify_widget',
+          'cn.ahpu.campus_app/notify_widget',
           const StandardMethodCodec().encodeMethodCall(
             const MethodCall('openRoute', '/apps/timetable?focus=tomorrow'),
           ),

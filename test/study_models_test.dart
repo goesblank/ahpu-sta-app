@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_manifest.dart';
-import 'package:nuist_sta_app/core/app_registry.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_models.dart';
-import 'package:nuist_sta_app/mini_apps/free_classroom/free_classroom_models.dart';
-import 'package:nuist_sta_app/mini_apps/pu/pu_models.dart';
-import 'package:nuist_sta_app/mini_apps/registry.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_models.dart';
+import 'package:ahpu_campus_app/core/app_manifest.dart';
+import 'package:ahpu_campus_app/core/app_registry.dart';
+import 'package:ahpu_campus_app/mini_apps/academic/academic_models.dart';
+import 'package:ahpu_campus_app/mini_apps/free_classroom/free_classroom_models.dart';
+import 'package:ahpu_campus_app/mini_apps/pu/pu_models.dart';
+import 'package:ahpu_campus_app/mini_apps/registry.dart';
+import 'package:ahpu_campus_app/mini_apps/score/score_models.dart';
 
 AcademicSummary _parseAcademic(Map<String, dynamic> json) =>
     AcademicSummary.fromJson(json, fetchedAt: DateTime(2025, 9, 1));

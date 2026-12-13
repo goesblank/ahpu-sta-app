@@ -49,11 +49,14 @@ class UpdateApi implements UpdateClient {
   }
 
   @override
-  Future<UpdateRelease?> check() =>
-      _get(Uri.parse('$kUpdateEndpoint/check?abi=arm64-v8a'));
+  Future<UpdateRelease?> check() async {
+    if (!kHasOwnedApi) return null;
+    return _get(Uri.parse('$kUpdateEndpoint/check?abi=arm64-v8a'));
+  }
 
   @override
   Future<void> validate(UpdateRelease release) async {
+    if (!kHasOwnedApi) return;
     final current = await _get(release.statusUrl);
     if (current == null || !current.sameArtifact(release)) {
       throw const UpdateRevoked();

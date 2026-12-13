@@ -20,7 +20,7 @@
     <!-- 后台保活引导：直接弹出「忽略电池优化」请求 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application
-        android:label="NUIST++"
+        android:label="AHPU++"
         android:name="${applicationName}"
         android:enableOnBackInvokedCallback="true"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -74,13 +74,13 @@
              launcher 与 android 指向相同的 Android 命名空间；非默认图标使用 launcher:icon，
              避免 flutter_launcher_icons 重新生成默认图标时批量替换所有 android:icon。 -->
         <activity-alias
-            android:name="dev.duohuo.nuist_sta_app.DefaultIcon"
-            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:name="cn.ahpu.campus_app.DefaultIcon"
+            android:targetActivity="cn.ahpu.campus_app.MainActivity"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
-            android:label="NUIST++">
+            android:label="AHPU++">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -88,13 +88,13 @@
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity-alias>
         <activity-alias
-            android:name="dev.duohuo.nuist_sta_app.AltIcon"
-            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:name="cn.ahpu.campus_app.AltIcon"
+            android:targetActivity="cn.ahpu.campus_app.MainActivity"
             android:enabled="false"
             android:exported="true"
             launcher:icon="@mipmap/ic_launcher_alt"
             android:roundIcon="@mipmap/ic_launcher_alt"
-            android:label="NUIST++">
+            android:label="AHPU++">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -102,13 +102,13 @@
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity-alias>
         <activity-alias
-            android:name="dev.duohuo.nuist_sta_app.MascotIcon"
-            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:name="cn.ahpu.campus_app.MascotIcon"
+            android:targetActivity="cn.ahpu.campus_app.MainActivity"
             android:enabled="false"
             android:exported="true"
             launcher:icon="@mipmap/ic_launcher_mascot"
             android:roundIcon="@mipmap/ic_launcher_mascot"
-            android:label="NUIST++">
+            android:label="AHPU++">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -116,13 +116,13 @@
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity-alias>
         <activity-alias
-            android:name="dev.duohuo.nuist_sta_app.MascotColorIcon"
-            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:name="cn.ahpu.campus_app.MascotColorIcon"
+            android:targetActivity="cn.ahpu.campus_app.MainActivity"
             android:enabled="false"
             android:exported="true"
             launcher:icon="@mipmap/ic_launcher_mascot_color"
             android:roundIcon="@mipmap/ic_launcher_mascot_color"
-            android:label="NUIST++">
+            android:label="AHPU++">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

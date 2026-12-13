@@ -5,14 +5,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/library/library_api.dart';
-import 'package:nuist_sta_app/mini_apps/library/library_book_cover.dart';
-import 'package:nuist_sta_app/mini_apps/library/library_book_info_card.dart';
-import 'package:nuist_sta_app/mini_apps/library/library_models.dart';
-import 'package:nuist_sta_app/mini_apps/library/library_page.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/mini_apps/library/library_api.dart';
+import 'package:ahpu_campus_app/mini_apps/library/library_book_cover.dart';
+import 'package:ahpu_campus_app/mini_apps/library/library_book_info_card.dart';
+import 'package:ahpu_campus_app/mini_apps/library/library_models.dart';
+import 'package:ahpu_campus_app/mini_apps/library/library_page.dart';
 
 class _CatalogueAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];

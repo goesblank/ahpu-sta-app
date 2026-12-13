@@ -389,22 +389,21 @@ class AppLog {
   static String serviceForHost(String host) =>
       _serviceCategories[host.toLowerCase()] ?? 'external';
 
-  static final Map<String?, String> _serviceCategories = {
+  static final Map<String, String> _serviceCategories = {
     CampusHosts.authserver: 'cas',
+    CampusHosts.webvpn: 'webvpn',
     CampusHosts.jwxt: 'jwxt',
+    CampusHosts.ehall: 'portal',
+    CampusHosts.jwc: 'bulletin',
+    CampusHosts.www: 'portal',
     CampusHosts.icard: 'icard',
-    CampusHosts.iportal: 'portal',
     CampusHosts.library: 'library',
-    CampusHosts.bulletin: 'bulletin',
-    // CAS service 要求原样大写，查表键与 serviceForHost 的小写输入对齐。
-    CampusHosts.labor.toLowerCase(): 'labor',
-    CampusHosts.cxcyjy: 'innovation',
-    CampusHosts.cxxf: 'innovation',
-    CampusHosts.vpnController: 'vpn',
-    CampusHosts.shuttleApi: 'shuttle',
-    Uri.tryParse(kCampusMapBaseUrl)?.host: 'campus_map',
-    Uri.tryParse(kCampusShuttlePageUrl)?.host: 'shuttle',
-    Uri.tryParse(kContributorsEndpoint)?.host: 'community',
+    if (Uri.tryParse(kCampusMapBaseUrl)?.host case final String h
+        when h.isNotEmpty)
+      h: 'campus_map',
+    if (Uri.tryParse(kContributorsEndpoint)?.host case final String h
+        when h.isNotEmpty)
+      h: 'community',
   };
 
   /// 错误分类只依赖类型和网络枚举，不求值异常正文。

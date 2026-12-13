@@ -5,12 +5,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_api.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_attachment_preview.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_attachment_preview_dialog.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_detail_page.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_models.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/mini_apps/bulletin/bulletin_api.dart';
+import 'package:ahpu_campus_app/mini_apps/bulletin/bulletin_attachment_preview.dart';
+import 'package:ahpu_campus_app/mini_apps/bulletin/bulletin_attachment_preview_dialog.dart';
+import 'package:ahpu_campus_app/mini_apps/bulletin/bulletin_detail_page.dart';
+import 'package:ahpu_campus_app/mini_apps/bulletin/bulletin_models.dart';
 
 const _attachment = BulletinAttachment(
   name: '测试附件',
@@ -19,9 +19,9 @@ const _attachment = BulletinAttachment(
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMwnvn/PwAFmQLLFOU//QAAAABJRU5ErkJggg==',
 );
-const _pdfChannel = MethodChannel('dev.duohuo.nuist_sta_app/attachment_pdf');
+const _pdfChannel = MethodChannel('cn.ahpu.campus_app/attachment_pdf');
 const _actionsChannel = MethodChannel(
-  'dev.duohuo.nuist_sta_app/attachment_actions',
+  'cn.ahpu.campus_app/attachment_actions',
 );
 const _unsupportedMessage = '无法预览此附件';
 const _openLabel = '用其他应用打开';

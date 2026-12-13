@@ -5,12 +5,12 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_directories.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_api.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_cache.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_data.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_photos.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_source.dart';
+import 'package:ahpu_campus_app/core/app_directories.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_api.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_cache.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_data.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_photos.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_source.dart';
 
 typedef Handler = FutureOr<ResponseBody> Function(RequestOptions request);
 

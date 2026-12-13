@@ -4,11 +4,11 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/logging/log_store.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_redactor.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
+import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/core/logging/log_store.dart';
+import 'package:ahpu_campus_app/core/logging/diagnostic_redactor.dart';
 
 Map<String, Object?>? _redactStoredRecord(Map<String, Object?> record) => {
   ...record,
@@ -497,14 +497,14 @@ void main() {
       'os: android arch: arm64 comp: no sim: no',
       'isolate_dso_base: 7abc0000, vm_dso_base: 7abc0000',
       '#00 abs 000000007abc1234 virt 0000000000001234 _kDartIsolateSnapshotInstructions+0x1234',
-      '#0 ScoreController.refresh.<anonymous closure> (package:nuist_sta_app/app.dart:24:1)',
+      '#0 ScoreController.refresh.<anonymous closure> (package:ahpu_campus_app/app.dart:24:1)',
       '#1 List.[] (dart:core-patch/growable_array.dart:264:36)',
       '#2 main (file:///home/synthetic-user/project/main.dart:9:2)',
       r'#3 main (C:\workspace\project\main.dart:12:3)',
       '<asynchronous suspension>',
       '',
       for (var index = 4; index < 40; index++)
-        '#$index SyntheticController.load.<anonymous closure> (package:nuist_sta_app/synthetic_controller.dart:42:7)',
+        '#$index SyntheticController.load.<anonymous closure> (package:ahpu_campus_app/synthetic_controller.dart:42:7)',
       '',
     ].join('\n');
     Map<String, Object?>? record;
@@ -541,7 +541,7 @@ void main() {
     final frames = [
       '#00 abs 000000007abc1234 _kDartIsolateSnapshotInstructions+0x1234',
       for (var index = 0; index < 12; index++)
-        '#$index main (package:nuist_sta_app/main.dart:9:2)',
+        '#$index main (package:ahpu_campus_app/main.dart:9:2)',
       '<asynchronous suspension>',
       '#12 _rootRun (dart:async/zone.dart:1525:13)',
     ];

@@ -1,19 +1,22 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 
 import '../logging/http_diagnostics.dart';
+import 'campus_net_detector.dart';
 import 'vpn_gateway.dart';
 import 'vpn_http_adapter.dart';
+import 'webvpn_routing_interceptor.dart';
 
 export 'vpn_http_adapter.dart'
     show CampusNetworkDetector, CampusNetworkState, VpnConnector, forceVpnKey;
 
-/// 创建显式使用校园网络的 Dio，不影响其他客户端或原生组件。
+/// 创建支持「校内直连 / 校外 WebVPN」自动切换的校园网络 Dio。
 ///
-/// forceVpn 默认为 false：检测确认在校时直连，否则使用 VPN。
-/// 单次请求可通过 Options(extra: {forceVpnKey: true}) 覆盖客户端默认值。
-/// 未实现校园网检测前默认走 VPN；强制 VPN 失败不会降级直连。
+/// - [forceVpn] 为 true 或单次请求 `Options(extra: {forceVpnKey: true})` 时强制经 WebVPN 改写；
+/// - 否则通过 [detectCampusNetwork] 自动判断在校直连还是校外走 WebVPN；
+/// - 若外部测试注入了自定义 [connector]，仍兼容旧 [VpnHttpClientAdapter] 行为。
 Dio vpnDio({
   BaseOptions? options,
   bool forceVpn = false,
@@ -24,23 +27,39 @@ Dio vpnDio({
   bool Function(X509Certificate, String, int)? onBadCertificate,
 }) {
   final dio = Dio(options);
-  final adapter = VpnHttpClientAdapter(
-    connector: connector ?? VpnGateway.instance,
-    forceVpn: forceVpn,
-    detectCampusNetwork:
-        detectCampusNetwork ??
-        () async =>
-            await VpnGateway.campusNetworkDetector?.call() ??
-            CampusNetworkState.unknown,
-    securityContext: securityContext,
-    securityContextProvider: securityContextProvider,
-    onBadCertificate: onBadCertificate,
-    createHttpClient: () =>
-        HttpClient(context: securityContextProvider?.call() ?? securityContext)
-          ..badCertificateCallback = onBadCertificate,
-  );
-  dio.httpClientAdapter = adapter;
-  dio.interceptors.add(VpnIdempotentRetryInterceptor(dio, adapter));
+  final detector =
+      detectCampusNetwork ??
+      () async =>
+          await VpnGateway.campusNetworkDetector?.call() ??
+          await CampusNetDetector.instance.detect();
+
+  if (connector != null) {
+    final adapter = VpnHttpClientAdapter(
+      connector: connector,
+      forceVpn: forceVpn,
+      detectCampusNetwork: detector,
+      securityContext: securityContext,
+      securityContextProvider: securityContextProvider,
+      onBadCertificate: onBadCertificate,
+      createHttpClient: () =>
+          HttpClient(context: securityContextProvider?.call() ?? securityContext)
+            ..badCertificateCallback = onBadCertificate,
+    );
+    dio.httpClientAdapter = adapter;
+    dio.interceptors.add(VpnIdempotentRetryInterceptor(dio, adapter));
+  } else {
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () =>
+          HttpClient(context: securityContextProvider?.call() ?? securityContext)
+            ..badCertificateCallback = onBadCertificate,
+    );
+    dio.interceptors.add(
+      WebVpnRoutingInterceptor(
+        detectCampusNetwork: detector,
+        forceWebVpn: forceVpn,
+      ),
+    );
+  }
   installHttpDiagnostics(dio);
   return dio;
 }

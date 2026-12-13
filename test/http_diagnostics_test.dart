@@ -5,13 +5,13 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_error.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_redactor.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_worker.dart';
-import 'package:nuist_sta_app/core/logging/http_diagnostics.dart';
-import 'package:nuist_sta_app/core/network/vpn_native.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/core/logging/diagnostic_error.dart';
+import 'package:ahpu_campus_app/core/logging/diagnostic_redactor.dart';
+import 'package:ahpu_campus_app/core/logging/diagnostic_worker.dart';
+import 'package:ahpu_campus_app/core/logging/http_diagnostics.dart';
+import 'package:ahpu_campus_app/core/network/campus_net_detector.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -352,32 +352,13 @@ void main() {
     expect((failure['attrs'] as Map)['error_chain'], isNotEmpty);
   });
 
-  test('VPN 原生原因码和系统码保留，故障上下文不覆盖请求原文', () {
-    final native = VpnNativeException.fromResponse({
-      'error': 'TLS peer rejected certificate',
-      'diagnostic': {
-        'code': 'native_start_failed',
-        'stage': 'TLS',
-        'native_kind': 'Other',
-        'os_code': 42,
-        'causes': ['CERTIFICATE_VERIFY_FAILED'],
-      },
-    }, method: 'start');
-    AppLog.recordHttpExchange('test.vpn', {
-      'request': {
-        'url': 'https://service.example/path',
-        'logical_body': 'mode=query',
-      },
-    }, error: native);
-    final attrs = records.single['attrs'] as Map;
-    expect(attrs['reason_code'], 'native_start_failed');
-    expect(attrs['error_kind'], 'tls_handshake');
-    expect(attrs['os_code'], 42);
-    expect((attrs['details'] as Map)['request']['logical_body'], 'mode=query');
-    expect(
-      jsonEncode(attrs['error_chain']),
-      contains('CERTIFICATE_VERIFY_FAILED'),
-    );
+  test('校园网探测器模式覆盖（直连 / WebVPN）生效', () async {
+    final detector = CampusNetDetector(probe: () async => false);
+    expect(await detector.shouldUseWebVpn(), isTrue);
+    detector.mode.value = CampusNetworkMode.directOnly;
+    expect(await detector.shouldUseWebVpn(), isFalse);
+    detector.mode.value = CampusNetworkMode.webVpnOnly;
+    expect(await detector.shouldUseWebVpn(), isTrue);
   });
 
   test('TLS 在发送正文前失败仍保留请求输入和底层原因', () async {
@@ -406,11 +387,11 @@ void main() {
       'failed',
       error: StateError('可定位的原始错误'),
       stackTrace: StackTrace.fromString(
-        '#0 connect (https://service.example/path?ticket=synthetic-ticket:1:2)\n#1 main (package:nuist_sta_app/main.dart:9:2)',
+        '#0 connect (https://service.example/path?ticket=synthetic-ticket:1:2)\n#1 main (package:ahpu_campus_app/main.dart:9:2)',
       ),
     );
     final stack = (records.single['attrs'] as Map)['stack_trace'] as String;
-    expect(stack, contains('#1 main (package:nuist_sta_app/main.dart:9:2)'));
+    expect(stack, contains('#1 main (package:ahpu_campus_app/main.dart:9:2)'));
     expect(stack, isNot(contains('synthetic-ticket')));
     expect(AppLog.formatDetails(records.single), contains('可定位的原始错误'));
   });

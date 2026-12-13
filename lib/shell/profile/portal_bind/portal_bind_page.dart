@@ -10,10 +10,13 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../../core/navigation/app_navigation.dart';
 import '../../../core/app_info.dart';
 import '../../../core/auth/passkey_bundle.dart';
+import '../../../core/auth/portal_exceptions.dart';
+import '../../../core/auth/portal_session.dart';
 import '../../../core/config/campus_config.dart';
 import '../../../core/colors.dart';
 import '../../../core/logging/app_log.dart';
 import '../../../core/logging/diagnostic_error.dart';
+import '../../../core/network/campus_net_detector.dart';
 import '../../../core/network/campus_web_vpn.dart';
 import '../../../core/network/web_diagnostics.dart';
 import '../../../core/ui/miuix_dialog.dart';
@@ -54,9 +57,14 @@ class _PortalBindPageState extends State<PortalBindPage> {
   final _vpn = CampusWebVpn.instance.register(useCampusVpn: false);
   int _progress = 0;
   bool _finished = false;
+  bool _useWebViewTab = false;
+  bool _submittingPassword = false;
+  bool _obscurePassword = true;
+  final _studentIdController = TextEditingController();
+  final _passwordController = TextEditingController();
 
   String _hint =
-      '请登录统一门户\n\n无需点击信任此设备，正常登录后，会再次验证密码。\n\n软件通过通行密钥实现自动登录，不保存统一门户密码、不受密码更改影响。\n若后续不使用了，可在「统一门户-账户安全-生物识别」页面彻底删除。';
+      '如触发图形/滑块验证码或更偏好扫码登录，可在此通过安工程统一身份认证官网完成登录。';
   String? _error;
 
   @override
@@ -141,6 +149,8 @@ class _PortalBindPageState extends State<PortalBindPage> {
 
   @override
   void dispose() {
+    _studentIdController.dispose();
+    _passwordController.dispose();
     unawaited(_vpn.release());
     _diagnostics.dispose();
     super.dispose();
@@ -345,6 +355,189 @@ class _PortalBindPageState extends State<PortalBindPage> {
     _controller.reload();
   }
 
+  Future<void> _submitPasswordBind({required bool verifyOnline}) async {
+    final studentId = _studentIdController.text.trim();
+    final password = _passwordController.text;
+    if (!RegExp(r'^\d{6,20}$').hasMatch(studentId)) {
+      setState(() => _error = '请输入正确的学号（6-20 位数字）');
+      return;
+    }
+    if (password.isEmpty) {
+      setState(() => _error = '请输入统一身份认证密码');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _submittingPassword = true;
+    });
+    final bundle = PasskeyBundle.password(
+      studentId: studentId,
+      password: password,
+      rpId: PortalBindPage.portalHost,
+    );
+    try {
+      await PortalBindingActions.instance.bind(bundle);
+      if (verifyOnline) {
+        await PortalSession.instance.verifyCredential(
+          service: PortalServices.ehall,
+        );
+      }
+      if (!mounted) return;
+      await showMiuixInfoDialog(
+        context,
+        title: '绑定成功',
+        message: verifyOnline
+            ? '已完成安工程统一身份认证校验，凭据仅保存在本机系统安全存储中。'
+            : '已将凭据保存在本机系统安全存储中，将在首次同步数据时自动认证。',
+        confirmLabel: '完成',
+        dismissible: false,
+      );
+      if (mounted) AppNavigation.pop(context, true);
+    } on PortalLoginError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        if (e.code == 'captcha_required') _useWebViewTab = true;
+      });
+    } on PortalException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = '绑定未完成，请检查网络后重试');
+    } finally {
+      if (mounted) setState(() => _submittingPassword = false);
+    }
+  }
+
+  Widget _buildPasswordForm(BuildContext context, AppPalette palette) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Card(
+          elevation: 0,
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '安徽工程大学统一身份认证',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: palette.titleText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '凭据仅通过 Android Keystore / iOS Keychain 加密保存在本机，应用不设云端账号，绝不上传学号与密码。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: palette.hint,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _studentIdController,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: '学号',
+                    prefixIcon: Icon(Icons.badge_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _passwordController,
+                  obscureText: _obscurePassword,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) {
+                    if (!_submittingPassword) {
+                      _submitPasswordBind(verifyOnline: true);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: '统一身份认证密码',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                ValueListenableBuilder<CampusNetworkMode>(
+                  valueListenable: CampusNetDetector.instance.mode,
+                  builder: (context, mode, _) => SegmentedButton<CampusNetworkMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: CampusNetworkMode.auto,
+                        label: Text('自动选路'),
+                      ),
+                      ButtonSegment(
+                        value: CampusNetworkMode.directOnly,
+                        label: Text('校内直连'),
+                      ),
+                      ButtonSegment(
+                        value: CampusNetworkMode.webVpnOnly,
+                        label: Text('WebVPN'),
+                      ),
+                    ],
+                    selected: {mode},
+                    onSelectionChanged: (next) {
+                      CampusNetDetector.instance.mode.value = next.first;
+                      CampusNetDetector.instance.invalidate();
+                    },
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                FilledButton(
+                  onPressed: _submittingPassword
+                      ? null
+                      : () => _submitPasswordBind(verifyOnline: true),
+                  child: _submittingPassword
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('验证并绑定'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: _submittingPassword
+                      ? null
+                      : () => _submitPasswordBind(verifyOnline: false),
+                  child: const Text('仅离线保存凭据（稍后联调验证）'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -352,11 +545,10 @@ class _PortalBindPageState extends State<PortalBindPage> {
     // WebView 里是门户自己的页面，不注入任何样式脚本，只适配容器层。
     return Scaffold(
       appBar: AppBar(
-        title: const Text('绑定统一门户'),
+        title: const Text('绑定安工程统一门户'),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(2),
-          // 加载完成后隐藏；value 传 null 会变成无限循环的不确定进度动画。
-          child: _progress < 100
+          child: _useWebViewTab && _progress < 100
               ? LinearProgressIndicator(
                   minHeight: 2,
                   value: _progress / 100,
@@ -368,40 +560,66 @@ class _PortalBindPageState extends State<PortalBindPage> {
       ),
       body: Column(
         children: [
-          Material(
-            color: error == null
-                ? Theme.of(context).colorScheme.primaryContainer
-                : Theme.of(context).colorScheme.errorContainer,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-              child: Row(
-                children: [
-                  Icon(
-                    error == null ? Icons.info_outline : Icons.error_outline,
-                    size: 18,
-                    color: error == null
-                        ? Theme.of(context).colorScheme.onPrimaryContainer
-                        : Theme.of(context).colorScheme.onErrorContainer,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      error ?? _hint,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                  if (error != null)
-                    TextButton(onPressed: _retry, child: const Text('重试'))
-                  else if (!_finished)
-                    TextButton(
-                      onPressed: _switchAccount,
-                      child: const Text('换个账号'),
-                    ),
-                ],
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.password_outlined),
+                  label: Text('学号密码绑定'),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.language_outlined),
+                  label: Text('网页登录/补签'),
+                ),
+              ],
+              selected: {_useWebViewTab},
+              onSelectionChanged: (next) => setState(() {
+                _useWebViewTab = next.first;
+                _error = null;
+              }),
             ),
           ),
-          Expanded(child: WebViewWidget(controller: _controller)),
+          if (!_useWebViewTab)
+            Expanded(child: _buildPasswordForm(context, palette))
+          else ...[
+            Material(
+              color: error == null
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      error == null ? Icons.info_outline : Icons.error_outline,
+                      size: 18,
+                      color: error == null
+                          ? Theme.of(context).colorScheme.onPrimaryContainer
+                          : Theme.of(context).colorScheme.onErrorContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        error ?? _hint,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    if (error != null)
+                      TextButton(onPressed: _retry, child: const Text('重试'))
+                    else if (!_finished)
+                      TextButton(
+                        onPressed: _switchAccount,
+                        child: const Text('换个账号'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: WebViewWidget(controller: _controller)),
+          ],
         ],
       ),
     );

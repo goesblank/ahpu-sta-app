@@ -1,21 +1,44 @@
-/// 自有公网服务（非校内地址），按普通常量明文存放，不做 hex 编码。
+/// 自有公网服务配置（零服务器默认策略）。
+///
+/// 已彻底移除原南信大社团域名；默认不请求任何外部社区后端。
+/// 若部署了自托管后端（例如 Cloudflare Workers / GitHub Pages），可在构建时通过
+/// `--dart-define=AHPU_API_BASE=https://your-worker.example/api/v1` 注入。
 library;
 
-/// 自有服务的接口根路径。
-const String kApiBase = 'https://app.duohuo.org.cn/api/v1';
+/// 自有服务接口根路径；默认为空串（关闭社区后端请求）。
+const String kApiBase = String.fromEnvironment(
+  'AHPU_API_BASE',
+  defaultValue: '',
+);
+
+/// 是否配置了自有公网服务。
+bool get kHasOwnedApi => kApiBase.isNotEmpty;
+
+/// GitHub Releases 仓库配置（用于零服务器直连检查更新，可按实际发布仓库覆写）。
+const String kGithubReleaseOwner = String.fromEnvironment(
+  'AHPU_GH_OWNER',
+  defaultValue: '',
+);
+const String kGithubReleaseRepo = String.fromEnvironment(
+  'AHPU_GH_REPO',
+  defaultValue: 'ahpu-sta-app',
+);
 
 /// 贡献者名单接口。
-const String kContributorsEndpoint = '$kApiBase/contributors';
+String get kContributorsEndpoint =>
+    kHasOwnedApi ? '$kApiBase/contributors' : '';
 
 /// 公告接口。
-const String kAnnouncementEndpoint = '$kApiBase/announcement';
+String get kAnnouncementEndpoint =>
+    kHasOwnedApi ? '$kApiBase/announcement' : '';
 
 /// 课表 WakeUp 分享口令生成接口。
-const String kTimetableWakeupEndpoint = '$kApiBase/timetable/wakeup-share';
+String get kTimetableWakeupEndpoint =>
+    kHasOwnedApi ? '$kApiBase/timetable/wakeup-share' : '';
 
 /// 课表 WakeUp 分享口令导入解析接口。
-const String kTimetableWakeupImportEndpoint =
-    '$kApiBase/timetable/wakeup-import';
+String get kTimetableWakeupImportEndpoint =>
+    kHasOwnedApi ? '$kApiBase/timetable/wakeup-import' : '';
 
-/// 应用更新缓存接口，不由客户端直接访问 GitHub。
-const String kUpdateEndpoint = '$kApiBase/updates';
+/// 应用更新接口。
+String get kUpdateEndpoint => kHasOwnedApi ? '$kApiBase/updates' : '';

@@ -1,0 +1,107 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../config/campus_config.dart';
+import '../logging/app_log.dart';
+import 'vpn_http_adapter.dart' show CampusNetworkState;
+
+/// 校园网络访问模式：支持自动探测、强制校内直连、强制校外 WebVPN。
+enum CampusNetworkMode {
+  /// 自动探测校园网可达性：在校直连，校外走 WebVPN。
+  auto,
+
+  /// 始终直连校园内网（不经过 WebVPN）。
+  directOnly,
+
+  /// 始终通过 WebVPN 网关访问校内服务。
+  webVpnOnly,
+}
+
+/// 校园网环境探测器：单飞探测、短 TTL 缓存，并在网络切换时立即失效。
+class CampusNetDetector {
+  CampusNetDetector({
+    Future<bool> Function()? probe,
+    this.cacheTtl = const Duration(seconds: 60),
+  }) : _probe = probe ?? _defaultProbe;
+
+  static final instance = CampusNetDetector();
+  static final _log = AppLog.logger('core.network.detector');
+
+  /// 用户可在设置页切换访问模式。
+  final mode = ValueNotifier<CampusNetworkMode>(CampusNetworkMode.auto);
+
+  final Future<bool> Function() _probe;
+  final Duration cacheTtl;
+
+  CampusNetworkState? _cached;
+  DateTime? _cachedAt;
+  Future<CampusNetworkState>? _inflight;
+
+  /// 返回当前校园网状态。
+  Future<CampusNetworkState> detect({bool forceRefresh = false}) {
+    switch (mode.value) {
+      case CampusNetworkMode.directOnly:
+        return Future.value(CampusNetworkState.onCampus);
+      case CampusNetworkMode.webVpnOnly:
+        return Future.value(CampusNetworkState.offCampus);
+      case CampusNetworkMode.auto:
+        break;
+    }
+    final cached = _cached;
+    final at = _cachedAt;
+    if (!forceRefresh &&
+        cached != null &&
+        at != null &&
+        DateTime.now().difference(at) < cacheTtl) {
+      return Future.value(cached);
+    }
+    return _inflight ??= _runProbe().whenComplete(() => _inflight = null);
+  }
+
+  /// 当前是否应走 WebVPN（校外或用户强制开启时为 true）。
+  Future<bool> shouldUseWebVpn({bool forceRefresh = false}) async =>
+      await detect(forceRefresh: forceRefresh) != CampusNetworkState.onCampus;
+
+  /// 网络切换或用户修改模式时清空探测缓存。
+  void invalidate() {
+    _cached = null;
+    _cachedAt = null;
+  }
+
+  Future<CampusNetworkState> _runProbe() async {
+    try {
+      final reachable = await _probe();
+      final state = reachable
+          ? CampusNetworkState.onCampus
+          : CampusNetworkState.offCampus;
+      _cached = state;
+      _cachedAt = DateTime.now();
+      _log.debug('probe.completed', fields: {'state': state.name});
+      return state;
+    } catch (error) {
+      _log.debug('probe.failed', fields: {'error_kind': error.runtimeType.toString()});
+      _cached = CampusNetworkState.offCampus;
+      _cachedAt = DateTime.now();
+      return CampusNetworkState.offCampus;
+    }
+  }
+
+  /// 默认探测策略：向校内教务主机发起 2 秒短超时 TCP 握手，不泄露任何用户凭据。
+  static Future<bool> _defaultProbe() async {
+    Socket? socket;
+    try {
+      socket = await Socket.connect(
+        CampusHosts.jwxt,
+        443,
+        timeout: const Duration(seconds: 2),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      socket?.destroy();
+    }
+  }
+}

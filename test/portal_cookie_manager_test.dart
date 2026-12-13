@@ -4,14 +4,14 @@ import 'dart:typed_data';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/nuist_login.dart';
-import 'package:nuist_sta_app/core/auth/portal_cookie_manager.dart';
-import 'package:nuist_sta_app/core/auth/portal_cookie_store.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/auth/portal_http.dart';
-import 'package:nuist_sta_app/core/auth/safe_message.dart';
-import 'package:nuist_sta_app/core/auth/student_id_mask.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_error.dart';
+import 'package:ahpu_campus_app/core/auth/nuist_login.dart';
+import 'package:ahpu_campus_app/core/auth/portal_cookie_manager.dart';
+import 'package:ahpu_campus_app/core/auth/portal_cookie_store.dart';
+import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
+import 'package:ahpu_campus_app/core/auth/portal_http.dart';
+import 'package:ahpu_campus_app/core/auth/safe_message.dart';
+import 'package:ahpu_campus_app/core/auth/student_id_mask.dart';
+import 'package:ahpu_campus_app/core/logging/diagnostic_error.dart';
 
 class _CookieAdapter implements HttpClientAdapter {
   _CookieAdapter(this.respond);

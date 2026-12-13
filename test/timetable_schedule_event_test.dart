@@ -4,29 +4,29 @@
 // 全部为虚构数据（「测试课甲」「张老师」「测试楼 A101」），不读真实样例。
 import 'dart:io';
 
-import 'package:nuist_sta_app/core/schedule/pu_calendar.dart';
+import 'package:ahpu_campus_app/core/schedule/pu_calendar.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_entry_add_pages.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_entry_edit_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_entry_form_widgets.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exams_card.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exams_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event_detail_sheet.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event_layout.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_home_card.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event_cell.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_week_grid.dart';
-import 'package:nuist_sta_app/router.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_entry_add_pages.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_entry_edit_page.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_entry_form_widgets.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_exams_card.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_exams_page.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event_detail_sheet.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event_layout.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_store.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_home_card.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_models.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_page.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_store.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event_cell.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_week_grid.dart';
+import 'package:ahpu_campus_app/router.dart';
 
 final _c = TimetableController.instance;
 

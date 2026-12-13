@@ -4,15 +4,15 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/config/api_endpoints.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/network/client_metadata.dart';
-import 'package:nuist_sta_app/core/network/owned_api_client.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_export_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_export_models.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_api.dart';
-import 'package:nuist_sta_app/shell/profile/about/contributor_api.dart';
-import 'package:nuist_sta_app/shell/profile/about/contributor_avatar.dart';
+import 'package:ahpu_campus_app/core/config/api_endpoints.dart';
+import 'package:ahpu_campus_app/core/logging/app_log.dart';
+import 'package:ahpu_campus_app/core/network/client_metadata.dart';
+import 'package:ahpu_campus_app/core/network/owned_api_client.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_export_api.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_export_models.dart';
+import 'package:ahpu_campus_app/shell/announcement/announcement_api.dart';
+import 'package:ahpu_campus_app/shell/profile/about/contributor_api.dart';
+import 'package:ahpu_campus_app/shell/profile/about/contributor_avatar.dart';
 
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.respond);
