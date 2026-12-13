@@ -227,7 +227,12 @@ List<GoRoute> _detailRoutes({
       routes: [
         GoRoute(
           path: 'register',
-          pageBuilder: (_, state) => page(state, const PortalBindPage()),
+          pageBuilder: (_, state) => page(
+            state,
+            PortalBindPage(
+              initialWebViewTab: state.uri.queryParameters['tab'] == 'web',
+            ),
+          ),
         ),
         GoRoute(
           path: 'export',

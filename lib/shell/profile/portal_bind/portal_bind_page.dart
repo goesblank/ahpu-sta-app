@@ -9,6 +9,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../core/navigation/app_navigation.dart';
 import '../../../core/app_info.dart';
+import '../../../core/auth/ahpu_cas_login.dart';
 import '../../../core/auth/passkey_bundle.dart';
 import '../../../core/auth/passkey_store.dart';
 import '../../../core/auth/portal_exceptions.dart';
@@ -29,11 +30,16 @@ import 'portal_binding_actions.dart';
 /// 注入 assets/js/portal_passkey.js 完成软件 Passkey 注册，私钥包经
 /// JavaScriptChannel 回传后存入安全存储。
 class PortalBindPage extends StatefulWidget {
-  const PortalBindPage({super.key});
+  const PortalBindPage({super.key, this.initialWebViewTab = false});
 
-  // 网页登录统一从 Enlink WebVPN 入口进入，校内外均可自动跳至统一身份认证页。
+  final bool initialWebViewTab;
+
+  // 网页补签直达官方 CAS 登录并回调 Enlink WebVPN，校内外均可完成验证码验证。
   static final portalHost = CampusHosts.authserver;
-  static final portalUrl = 'https://${CampusHosts.webvpn}';
+  static final portalUrl = AhpuCasLogin.buildLoginUrl(
+    'https://${CampusHosts.authserver}',
+    PortalServices.webvpn,
+  );
 
   @override
   State<PortalBindPage> createState() => _PortalBindPageState();
@@ -72,6 +78,8 @@ class _PortalBindPageState extends State<PortalBindPage> {
   @override
   void initState() {
     super.initState();
+    _useWebViewTab = widget.initialWebViewTab;
+    unawaited(_prefillStudentId());
     _bindingFlow = _log.startSpan();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -129,6 +137,15 @@ class _PortalBindPageState extends State<PortalBindPage> {
     if (uri == null || uri.scheme != 'http') return null;
     if (uri.host != PortalBindPage.portalHost) return null;
     return uri.replace(scheme: 'https').toString();
+  }
+
+  Future<void> _prefillStudentId() async {
+    final existing = await PasskeyStore.read();
+    if (!mounted) return;
+    final id = existing?.studentId;
+    if (_studentIdController.text.isEmpty && id != null && id.isNotEmpty) {
+      _studentIdController.text = id;
+    }
   }
 
   Future<void> _start() async {
@@ -197,9 +214,16 @@ class _PortalBindPageState extends State<PortalBindPage> {
     if (uri == null) return false;
     final host = uri.host.toLowerCase();
     final path = uri.path.toLowerCase();
+    if (path.contains('/authserver/login')) return false;
     if (host == CampusHosts.webvpn.toLowerCase()) {
-      return path.contains('/enclient/start.html') ||
-          AhpuWebVpnSpec.extractAccessToken(uri) != null;
+      if (AhpuWebVpnSpec.extractAccessToken(uri) != null) return true;
+      if (path.contains('/enclient/start.html')) {
+        final frag = uri.fragment.toLowerCase();
+        if (frag.isEmpty || frag.contains('/login')) return false;
+        return true;
+      }
+      return uri.port == kWebVpnProxyPort ||
+          (!path.contains('/enclient/') && path.isNotEmpty && path != '/');
     }
     if (host == CampusHosts.ehall.toLowerCase()) {
       return !path.contains('/authserver/');
@@ -289,14 +313,49 @@ class _PortalBindPageState extends State<PortalBindPage> {
       _hint = '正在同步网页登录会话…';
     });
     try {
-      final synced = await WebViewCookieBridge.syncUrlsToPortalStore([
+      final landedUri = landedUrl == null ? null : Uri.tryParse(landedUrl);
+      final token = landedUri == null
+          ? null
+          : AhpuWebVpnSpec.extractAccessToken(landedUri);
+      final hasCastgc = await WebViewCookieBridge.hasCookie(
         'https://${CampusHosts.authserver}/authserver/login',
-        'https://${CampusHosts.authserver}/',
-        'https://${CampusHosts.webvpn}/',
-        'https://${CampusHosts.webvpn}:$kWebVpnProxyPort/',
-      ]);
+        'CASTGC',
+      );
+      final hasWebVpn =
+          await WebViewCookieBridge.hasCookie(
+            'https://${CampusHosts.webvpn}:$kWebVpnProxyPort/',
+            'access_token',
+          ) ||
+          await WebViewCookieBridge.hasCookie(
+            'https://${CampusHosts.webvpn}/',
+            'access_token',
+          );
       if (!mounted) return;
-      if (synced == 0) {
+      if (!hasCastgc && !hasWebVpn && (token == null || token.isEmpty)) {
+        if (manual) {
+          setState(() {
+            _error = '尚未检测到统一身份认证登录状态，请先在下方网页完成账号与验证码登录';
+          });
+        } else {
+          setState(() {
+            _hint =
+                '如触发图形/滑块验证码或更偏好扫码登录，可在此通过安工程统一身份认证官网完成登录。';
+          });
+        }
+        return;
+      }
+
+      final synced = await WebViewCookieBridge.syncUrlsToPortalStore(
+        [
+          'https://${CampusHosts.authserver}/authserver/login',
+          'https://${CampusHosts.authserver}/',
+          'https://${CampusHosts.webvpn}/',
+          'https://${CampusHosts.webvpn}:$kWebVpnProxyPort/',
+        ],
+        pathOverrides: const {'CASTGC': '/authserver', 'access_token': '/'},
+      );
+      if (!mounted) return;
+      if (synced == 0 && (token == null || token.isEmpty)) {
         if (manual) {
           setState(() {
             _error = '尚未检测到登录会话，请先在下方网页完成统一身份认证登录';
@@ -310,23 +369,30 @@ class _PortalBindPageState extends State<PortalBindPage> {
         return;
       }
 
-      if (landedUrl != null) {
-        final landedUri = Uri.tryParse(landedUrl);
-        final token = landedUri == null
-            ? null
-            : AhpuWebVpnSpec.extractAccessToken(landedUri);
-        if (token != null && token.isNotEmpty) {
+      if (token != null && token.isNotEmpty && !hasWebVpn) {
+        final decoded = AhpuWebVpnSpec.decodeEnToken(token);
+        final candidates = [
+          token.trim(),
+          if (decoded.isNotEmpty && decoded != token.trim()) decoded,
+        ];
+        for (final candidate in candidates) {
           try {
-            await PortalSession.instance.http.get(
+            final res = await PortalSession.instance.http.get(
               Uri.https(
                 CampusHosts.webvpn,
                 '/enclient/api/users/url/open',
                 {
                   'url': 'http://${CampusHosts.jwxt}/ahpu/login.action',
-                  'entoken': AhpuWebVpnSpec.decodeEnToken(token),
+                  'entoken': candidate,
                 },
               ),
             );
+            if ((res.statusCode ?? 0) < 400 &&
+                !res.realUri.path.toLowerCase().contains(
+                  '/enclient/start.html',
+                )) {
+              break;
+            }
           } catch (_) {
             // 后续业务访问时仍可按 CASTGC 自动完成换票，此处不阻塞绑定完成。
           }
@@ -365,6 +431,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
         targetBundle,
         clearSession: false,
       );
+      PortalSession.instance.credentialError.value = null;
       _finished = true;
       if (!mounted) return;
       await showMiuixInfoDialog(

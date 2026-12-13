@@ -4,9 +4,17 @@ import 'dart:typed_data';
 
 import 'package:ahpu_campus_app/core/auth/ahpu_cas_login.dart';
 import 'package:ahpu_campus_app/core/auth/campus_transport.dart';
+import 'package:ahpu_campus_app/core/auth/cas_session.dart';
+import 'package:ahpu_campus_app/core/auth/passkey_bundle.dart';
+import 'package:ahpu_campus_app/core/auth/portal_cookie_manager.dart';
+import 'package:ahpu_campus_app/core/auth/portal_cookie_store.dart';
+import 'package:ahpu_campus_app/core/auth/portal_http.dart';
 import 'package:ahpu_campus_app/core/auth/service_auth_spec.dart';
+import 'package:ahpu_campus_app/core/auth/webview_cookie_bridge.dart';
 import 'package:ahpu_campus_app/core/config/campus_config.dart';
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeHttpAdapter implements HttpClientAdapter {
@@ -25,7 +33,35 @@ class _FakeHttpAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _MemoryStorage implements Storage {
+  final Map<String, String> _values = {};
+
+  @override
+  Future<void> init(bool persistSession, bool ignoreExpires) async {}
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    _values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _values.remove(key);
+  }
+
+  @override
+  Future<void> deleteAll(List<String> keys) async {
+    for (final k in keys) {
+      _values.remove(k);
+    }
+  }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('AhpuCasLogin', () {
     test('parses execution and pwdEncryptSalt regardless of HTML attribute order', () {
       const html = '''
@@ -133,16 +169,20 @@ void main() {
       expect(AhpuWebVpnSpec.decodeEnToken('  '), '');
     });
 
-    test('landWithEnlinkFallback exchanges decoded entoken even after CAS SSO hop', () async {
+    test('landWithEnlinkFallback tries raw accessToken first then falls back to decoded entoken', () async {
       final rawToken = 'ENLINK_RAW_ABC_987';
       final encodedToken = base64.encode(utf8.encode(rawToken));
-      final requested = <Uri>[];
+      final entokensTried = <String>[];
       final dio = Dio()
         ..httpClientAdapter = _FakeHttpAdapter((options) {
-          requested.add(options.uri);
           if (options.uri.path == '/enclient/api/users/url/open') {
             expect(options.uri.host, CampusHosts.webvpn);
-            expect(options.uri.queryParameters['entoken'], rawToken);
+            final entoken = options.uri.queryParameters['entoken'] ?? '';
+            entokensTried.add(entoken);
+            if (entoken == encodedToken) {
+              return ResponseBody.fromString('bad token', 403);
+            }
+            expect(entoken, rawToken);
             return ResponseBody.fromString(
               '',
               302,
@@ -192,10 +232,93 @@ void main() {
 
       expect(response.statusCode, 200);
       expect(response.data, '<html>课程表主页</html>');
+      expect(entokensTried, [encodedToken, rawToken]);
+    });
+
+    test('WebViewCookieBridge applies pathOverrides for CASTGC and access_token', () async {
+      const channel = MethodChannel('ahpu/webview_cookies');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'getCookies') return null;
+        final url = (call.arguments as Map)['url'] as String;
+        if (url.contains(CampusHosts.authserver)) {
+          return 'CASTGC=TGT-999-XYZ; route=r1';
+        }
+        if (url.contains(CampusHosts.webvpn)) {
+          return 'access_token=vpn_tok_1';
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final store = PortalCookieStore(storage: _MemoryStorage());
+      final authUrl = 'https://${CampusHosts.authserver}/authserver/login';
+      final vpnUrl = 'https://${CampusHosts.webvpn}:$kWebVpnProxyPort/';
+      expect(await WebViewCookieBridge.hasCookie(authUrl, 'CASTGC'), isTrue);
+      expect(await WebViewCookieBridge.hasCookie(authUrl, 'MISSING'), isFalse);
+
+      final count = await WebViewCookieBridge.syncUrlsToPortalStore(
+        [authUrl, vpnUrl],
+        store: store,
+        pathOverrides: const {'CASTGC': '/authserver', 'access_token': '/'},
+      );
+      expect(count, 3);
+
+      final jar = store.openJar();
+      final authCookies = await jar.loadForRequest(Uri.parse(authUrl));
       expect(
-        requested.any((u) => u.path == '/enclient/api/users/url/open'),
+        authCookies.any((c) => c.name == 'CASTGC' && c.value == 'TGT-999-XYZ'),
         isTrue,
       );
+      final vpnCookies = await jar.loadForRequest(Uri.parse(vpnUrl));
+      expect(
+        vpnCookies.any((c) => c.name == 'access_token' && c.value == 'vpn_tok_1'),
+        isTrue,
+      );
+    });
+
+    test('CasSession preserves CASTGC in webSession mode when forceFreshWebAuthn is true', () async {
+      final store = PortalCookieStore(storage: _MemoryStorage());
+      final authUri = Uri.parse('https://${CampusHosts.authserver}/authserver/login');
+      await store.openJar().saveFromResponse(authUri, [
+        Cookie('CASTGC', 'KEEP-THIS-TGT')..path = '/authserver',
+      ]);
+
+      String? seenCookieHeader;
+      final session = CasSession(
+        cookies: store,
+        readCredential: () async => PasskeyBundle.webSession(
+          studentId: '202512340001',
+          rpId: CampusHosts.authserver,
+        ),
+        createHttp: (jar) {
+          final dio = Dio()
+            ..httpClientAdapter = _FakeHttpAdapter((options) {
+              seenCookieHeader = options.headers['cookie']?.toString();
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  HttpHeaders.locationHeader: [
+                    'http://${CampusHosts.jwxt}/ahpu/login.action?ticket=ST-1',
+                  ],
+                },
+              );
+            })
+            ..interceptors.add(PortalCookieManager(jar, store: store));
+          addTearDown(() => dio.close(force: true));
+          return PortalHttp(dio);
+        },
+      );
+
+      final result = await session.authenticateResult(
+        'http://${CampusHosts.jwxt}/ahpu/login.action',
+        forceFreshWebAuthn: true,
+      );
+      expect(result.ssoReused, isTrue);
+      expect(result.landingUri.queryParameters['ticket'], 'ST-1');
+      expect(seenCookieHeader, contains('CASTGC=KEEP-THIS-TGT'));
     });
 
     test('AhpuJwxtSpec detects localLogin.action and /enclient/ as expired', () {

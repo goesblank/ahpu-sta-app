@@ -43,12 +43,30 @@ class WebViewCookieBridge {
     return result;
   }
 
+  /// 检查指定 [url] 在系统 WebView 中是否存在非空的同名 Cookie（大小写不敏感）。
+  static Future<bool> hasCookie(String url, String name) async {
+    final header = await getCookieHeader(url);
+    if (header == null || header.trim().isEmpty) return false;
+    final target = name.trim().toLowerCase();
+    return parseCookieHeader(header).any(
+      (c) => c.name.toLowerCase() == target && c.value.trim().isNotEmpty,
+    );
+  }
+
   /// 将若干目标 URL 下的 WebView 会话 Cookie 批量写入 [PortalCookieStore]，返回写入条数。
+  ///
+  /// [pathOverrides] 可按 Cookie 名称（大小写不敏感）显式覆写存储 `path`
+  /// （例如将 `CASTGC` 规范为 `/authserver`、`JSESSIONID` 规范为 `/`）。
   static Future<int> syncUrlsToPortalStore(
     Iterable<String> urls, {
     PortalCookieStore? store,
+    Map<String, String> pathOverrides = const {},
   }) async {
     final jar = (store ?? PortalCookieStore.instance).openJar();
+    final lowerOverrides = {
+      for (final entry in pathOverrides.entries)
+        entry.key.trim().toLowerCase(): entry.value,
+    };
     var total = 0;
     for (final url in urls) {
       final uri = Uri.tryParse(url);
@@ -57,6 +75,14 @@ class WebViewCookieBridge {
       if (header == null || header.isEmpty) continue;
       final cookies = parseCookieHeader(header);
       if (cookies.isEmpty) continue;
+      if (lowerOverrides.isNotEmpty) {
+        for (final cookie in cookies) {
+          final overridePath = lowerOverrides[cookie.name.toLowerCase()];
+          if (overridePath != null && overridePath.isNotEmpty) {
+            cookie.path = overridePath;
+          }
+        }
+      }
       await jar.saveFromResponse(uri, cookies);
       total += cookies.length;
     }

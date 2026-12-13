@@ -69,6 +69,11 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
     if (mounted) _load();
   }
 
+  Future<void> _openWebResign() async {
+    await AppNavigation.push<bool>(context, '/portal-bind/register?tab=web');
+    if (mounted) _load();
+  }
+
   Future<void> _rebind() async {
     final confirmed = await _confirm(
       title: '重新绑定',
@@ -156,8 +161,6 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
     destructive: destructive,
   );
 
-  /// 跑一次真实登录。走 verifyCredential 而不是普通登录，否则 CAS 票根还在时
-  /// 会直接走 SSO 快路径，根本验不到 Passkey 本身。
   Future<void> _testLogin() async {
     setState(() {
       _testing = true;
@@ -169,7 +172,9 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
     try {
       final landing = await _log.operation(
         'credential.verify',
-        () => PortalSession.instance.verifyCredential(
+        () => PortalSession.instance.ensureLoggedIn(
+          PortalServices.jwxt,
+          force: true,
           onStage: (stage) {
             if (mounted) setState(() => _testStage = _stageText(stage));
           },
@@ -203,6 +208,8 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
             PortalLoginError() => '登录失败（${stopwatch.elapsedMilliseconds} ms）',
           },
           details: [e.message],
+          suggestWebResign:
+              e.message.contains('验证码') || e.message.contains('网页补签'),
         );
       });
     } catch (_) {
@@ -226,6 +233,7 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
 
   static String _stageText(String stage) => switch (stage) {
     'opening' => '正在打开登录页…',
+    'checking_captcha' => '正在检查验证策略…',
     'sso_reused' => '复用已有登录票根…',
     'asserting' => '正在请求断言参数…',
     'submitting' => '正在提交签名…',
@@ -308,6 +316,13 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
     return PortalCard(
       child: Column(
         children: [
+          PortalActionRow(
+            icon: Icons.verified_user_outlined,
+            label: '网页补签 / 过验证码',
+            hint: '触发安全验证码或登录失效时完成一次网页验证',
+            onTap: _openWebResign,
+            showDivider: true,
+          ),
           PortalActionRow(
             icon: Icons.refresh,
             label: '重新绑定',
@@ -392,7 +407,10 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
             ),
             if (result != null) ...[
               const SizedBox(height: 12),
-              _TestResultView(result: result),
+              _TestResultView(
+                result: result,
+                onWebResign: _testing ? null : _openWebResign,
+              ),
             ],
           ],
         ),
@@ -582,17 +600,20 @@ class _TestResult {
     required this.ok,
     required this.title,
     required this.details,
+    this.suggestWebResign = false,
   });
 
   final bool ok;
   final String title;
   final List<String> details;
+  final bool suggestWebResign;
 }
 
 class _TestResultView extends StatelessWidget {
-  const _TestResultView({required this.result});
+  const _TestResultView({required this.result, this.onWebResign});
 
   final _TestResult result;
+  final VoidCallback? onWebResign;
 
   @override
   Widget build(BuildContext context) {
@@ -639,6 +660,17 @@ class _TestResultView extends StatelessWidget {
                 fontSize: 11,
                 color: palette.labelText,
                 height: 1.5,
+              ),
+            ),
+          ],
+          if (result.suggestWebResign && onWebResign != null) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onWebResign,
+                icon: const Icon(Icons.verified_user_outlined, size: 16),
+                label: const Text('去网页补签'),
               ),
             ),
           ],

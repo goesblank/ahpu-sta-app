@@ -140,7 +140,17 @@ class CasSession {
             throw error;
           }
         }
-        if (forceFreshWebAuthn) {
+        stage = 'cas.credential';
+        final bundle = await _readCredential();
+        check();
+        if (bundle == null) {
+          throw const PortalCredentialError(
+            '尚未绑定统一门户，请先完成绑定',
+            code: 'credential_unavailable',
+            stage: 'cas.credential',
+          );
+        }
+        if (forceFreshWebAuthn && !bundle.isWebSessionMode) {
           await cookies.clearHost(
             Uri(scheme: 'https', host: CampusHosts.authserver),
             names: {'CASTGC'},
@@ -155,16 +165,6 @@ class CasSession {
         stage = 'cas.preload';
         if (createHttp == null) await AiaTrust.shared.preload();
         check();
-        stage = 'cas.credential';
-        final bundle = await _readCredential();
-        check();
-        if (bundle == null) {
-          throw const PortalCredentialError(
-            '尚未绑定统一门户，请先完成绑定',
-            code: 'credential_unavailable',
-            stage: 'cas.credential',
-          );
-        }
         var ssoReused = false;
         try {
           stage = 'cas.login';
