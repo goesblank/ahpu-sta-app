@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_navigation.dart';
+import '../../core/navigation/app_page.dart';
 import '../../core/colors.dart';
 import 'electricity_auth_page.dart';
 import 'electricity_controller.dart';
@@ -55,7 +56,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
 
   Future<void> _openCardAuth() async {
     final authorized = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const ElectricityAuthPage()),
+      AppPageRoute<bool>(builder: (_) => const ElectricityAuthPage()),
     );
     if (authorized == true && mounted) {
       await _controller.refresh();

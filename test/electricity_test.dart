@@ -4,6 +4,7 @@ import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
 import 'package:ahpu_campus_app/core/auth/webview_cookie_bridge.dart';
 import 'package:ahpu_campus_app/core/logging/diagnostic_error.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_api.dart';
+import 'package:ahpu_campus_app/mini_apps/electricity/electricity_auth_page.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -131,6 +132,16 @@ void main() {
       expect(cookies[1].value, 'ABC123');
       expect(cookies[2].name, 'route');
       expect(cookies[2].value, 'xyz');
+    });
+
+    test('validates non-empty JSESSIONID for :8063 electricity auth', () {
+      expect(ElectricityAuthPage.hasElecJsessionId(null), isFalse);
+      expect(ElectricityAuthPage.hasElecJsessionId('ASP.NET_SessionId=abc'), isFalse);
+      expect(ElectricityAuthPage.hasElecJsessionId('JSESSIONID= ; route=1'), isFalse);
+      expect(
+        ElectricityAuthPage.hasElecJsessionId('ASP.NET_SessionId=abc; JSESSIONID=xyz123'),
+        isTrue,
+      );
     });
   });
 }
