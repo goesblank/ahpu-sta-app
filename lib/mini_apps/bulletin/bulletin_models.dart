@@ -53,32 +53,30 @@ extension BulletinTopicLabel on BulletinTopic {
 /// 学校公告栏提供的官方分类。
 class BulletinCategory {
   /// 创建一个公告分类。
-  const BulletinCategory({required this.name, required this.path});
+  const BulletinCategory({
+    required this.name,
+    required this.path,
+    this.useMainSite = false,
+  });
 
   final String name;
   final String path;
+  final bool useMainSite;
 
   /// 分类页对应的官网地址。
-  Uri get uri => Uri.parse('https://${CampusHosts.bulletin}/$path');
+  Uri get uri {
+    final host = useMainSite ? CampusHosts.www : CampusHosts.bulletin;
+    final cleanPath = path.startsWith('/') ? path.substring(1) : path;
+    return Uri.parse('https://$host/$cleanPath');
+  }
 
-  /// 公告栏支持的全部官方分类。
+  /// 公告栏支持的安工程官方分类（教务处通知与学校新闻网公开栏目）。
   static const all = [
-    BulletinCategory(name: '全部公告', path: ''),
-    BulletinCategory(name: '文件公告', path: 'wjgg.htm'),
-    BulletinCategory(name: '学术报告', path: 'xsbg.htm'),
-    BulletinCategory(name: '招标信息', path: 'zbxx.htm'),
-    BulletinCategory(name: '会议通知', path: 'hytz2.htm'),
-    BulletinCategory(name: '党政事务', path: 'dzsw.htm'),
-    BulletinCategory(name: '组织人事', path: 'zzrs.htm'),
-    BulletinCategory(name: '科研信息', path: 'kyxx.htm'),
-    BulletinCategory(name: '招生就业', path: 'zsjy.htm'),
-    BulletinCategory(name: '教学考试', path: 'jxks.htm'),
-    BulletinCategory(name: '创新创业', path: 'cxcy.htm'),
-    BulletinCategory(name: '学术研讨', path: 'xsyt.htm'),
-    BulletinCategory(name: '专题讲座', path: 'ztjz.htm'),
-    BulletinCategory(name: '校园活动', path: 'xyhd.htm'),
-    BulletinCategory(name: '学院动态', path: 'xydt.htm'),
-    BulletinCategory(name: '其他', path: 'qt.htm'),
+    BulletinCategory(name: '教务通知', path: '574/list.htm'),
+    BulletinCategory(name: '学校新闻', path: 'xwzx/3391/list.htm', useMainSite: true),
+    BulletinCategory(name: '学术论坛', path: 'xwzx/3403/list.htm', useMainSite: true),
+    BulletinCategory(name: '院部动态', path: 'xwzx/3406/list.htm', useMainSite: true),
+    BulletinCategory(name: '媒体聚焦', path: 'xwzx/3402/list.htm', useMainSite: true),
   ];
 }
 

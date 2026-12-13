@@ -4,7 +4,7 @@
 
 ## 网络连接与校外代理
 
-后端地址默认从 `lib/core/config/campus_config.dart` 的 hex 配置解码得到（`duohuo.org.cn` 的 HTTPS 地图子域），API 根路径为 `{地图后端地址}/api/v1`。瓦片、样式、字形和精灵资源统一走 API 同源的 `/martin/*` 代理，避免真机网络拦截 Martin 独立端口；客户端会把旧式 `localhost:3000` 或独立端口地址自动归一到 `{API}/martin/*`。
+后端地址可从 `lib/core/config/campus_config.dart` 的 `_mapBaseUrlHex` 配置解码得到（默认留空，采用离线内置数据）；配置后 API 根路径为 `{地图后端地址}/api/v1`。瓦片、样式、字形和精灵资源统一走 API 同源的 `/martin/*` 代理，避免真机网络拦截 Martin 独立端口；客户端会把旧式 `localhost:3000` 或独立端口地址自动归一到 `{API}/martin/*`。
 
 校外访问靠 `campus_map_proxy.dart` 的 `CampusMapProxy`：在本机 `127.0.0.1` 随机端口起一个环回代理，通过 `CampusTransport` 和内置 Rust VPN 转发地图资源与 API 请求。代理做了路径白名单（只放行 `/martin/`、`/glyphs/`、`/admin/`、`/photos/`、`/models/`、`/api/v1/`）防 SSRF，并带 32 MiB 磁盘缓存。Android release NSC 也已同步放行 `127.0.0.1`，见 [校园地址与密钥](../../../docs/configuration.md)。
 

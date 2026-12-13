@@ -8,18 +8,18 @@
 
 ```text
 lib/
-├── app.dart                 # NuistApp：MaterialApp.router、主题监听、VPN 网络切换与生命周期
+├── app.dart                 # AhpuApp：MaterialApp.router、主题监听、网络切换与生命周期
 ├── router.dart              # go_router 路由表与深链入口
 ├── core/                    # 壳与所有小程序共用（尽量少放，控制准入）
-│   ├── auth/                # 统一门户登录（CAS、声明式鉴权、会话复用），见 portal-auth.md
-│   ├── config/              # campus_config.dart（校内地址与密钥 hex）、api_endpoints.dart（社团自有接口）
+│   ├── auth/                # 统一门户登录（金智 CAS、Enlink WebVPN 换票、会话复用），见 portal-auth.md
+│   ├── config/              # campus_config.dart（校内地址与密钥 hex）、api_endpoints.dart（可选自有接口）
 │   ├── layout/              # 宽屏/折叠屏双栏计算、安全区与自适应卡片网格
 │   ├── logging/             # 结构化日志、Trace/Span、脱敏与本地轮转，见 logging.md
 │   ├── navigation/          # 固定分支导航器、所属栏跳转与预测性返回协调
-│   ├── network/             # 社团自有接口客户端、校园 VPN 状态机与 Rust FFI 封装
+│   ├── network/             # 校内直连 / Enlink WebVPN 编解码与透明路由拦截器
 │   ├── privacy/             # 隐私政策同意状态、匿名标识与同意/撤回弹窗
 │   ├── refresh/             # silent_refresh.dart：静默自动刷新、失败重试与防重提示
-│   ├── schedule/            # WeeklyClasses：跨小程序「本周课程」接口（课表提供，地图读取）
+│   ├── schedule/            # WeeklyClasses：跨小程序「本周课程」接口
 │   ├── ui/                  # miuix_dialog.dart（Miuix 弹窗）、app_bottom_sheet.dart（统一底部弹层）
 │   ├── app_manifest.dart    # AppManifest 与 StudyCardContribution 定义
 │   ├── app_registry.dart    # 注册校验、宫格/学习卡片/入口索引
@@ -30,7 +30,7 @@ lib/
 │   ├── colors.dart          # AppPalette 主题扩展与明暗基准色板
 │   ├── theme.dart           # appLightTheme() / appDarkTheme()
 │   ├── theme_mode.dart      # 明暗模式选择与持久化
-│   ├── html_table.dart      # 教务 HTML 表格解析
+│   ├── html_table.dart      # 教务 HTML 表格与键值对表解析
 │   ├── pull_to_refresh.dart # 可取消的下拉刷新
 │   ├── time_format.dart     # 时间格式化
 │   └── wip.dart             # 「开发中」占位提示
@@ -38,13 +38,13 @@ lib/
 │   ├── root_page.dart       # 固定三分支容器、宽窄布局与底栏
 │   ├── deferred_while_hidden.dart # 隐藏分支的卡片延迟构建，避免抢占首帧
 │   ├── announcement/        # 应用公告
-│   ├── update/              # 应用内检查、下载与安装更新
+│   ├── update/              # 应用内检查、下载与安装更新（GitHub Releases）
 │   ├── home/                # 首页宫格与首页卡片
 │   ├── study/               # 学习页卡片容器
 │   ├── privacy/             # 隐私政策页（渲染内置 PRIVACY.md）
 │   └── profile/             # 我的页（portal_bind/ 统一门户、settings/ 设置与多图标、about/ 关于与开源许可）
 └── mini_apps/               # 所有业务小程序，每个一个目录
-    ├── registry.dart        # 全量注册表（当前 13 个模块）
+    ├── registry.dart        # 全量注册表（当前 11 个模块）
     └── …
 ```
 
@@ -146,9 +146,9 @@ Android 预测性返回由 `AndroidManifest.xml`（`enableOnBackInvokedCallback=
 
 应用版本、包名和渠道（`APP_CHANNEL`，本地默认为 `dev`）在三种状态下都会发送，用于公告按 `versionCode` 筛选。具体说明见 [隐私说明](../PRIVACY.md)。
 
-## 校园 VPN
+## 校内直连与 WebVPN
 
-访问校内接口统一用 `lib/core/network/vpn_dio.dart` 的 `vpnDio()`（或通过门户模块的 `CampusTransport`），不要自己管理隧道或改全局 Dio：
+访问校内接口统一用 `lib/core/network/vpn_dio.dart` 的 `vpnDio()`（或通过门户模块的 `CampusTransport`），不要自己拼代理地址或改全局 Dio：
 
 ```dart
 final client = vpnDio(
@@ -158,28 +158,25 @@ final client = vpnDio(
   ),
 );
 try {
-  final response = await client.get<Map<String, dynamic>>(url);
+  final response = await client.get<String>(url);
 } finally {
   client.close(force: true);
 }
 ```
 
-当前未启用全局校内直连探测，默认走 VPN；单次请求也可在 `Options.extra` 里设 `forceVpnKey: true`。自己创建的 `vpnDio` 用完要 `close()`，外部注入的不要在内部关闭。
+底层采用纯 Dart **校内直连 / Enlink WebVPN** 双模传输，不依赖原生代理隧道：
 
-底层由 `VpnGateway`（`vpn_gateway.dart`）维护连接状态机（`VpnDisconnected` / `VpnConnecting` / `VpnReady` / `VpnDraining`），`app.dart` 监听网络切换（400ms 防抖）和前后台切换自动探活恢复。首次真正发起 VPN 请求时才加载 Rust 动态库并用本机 Passkey 认证，因此前提是已绑定统一门户；VPN 失败不会自动降级为直连，也不会重放请求体。
+- `CampusNetDetector`（`campus_net_detector.dart`）单飞探测校内教务主机可达性并缓存 60 秒，支持用户在设置中切换「自动探测 / 仅校内直连 / 仅走 WebVPN」；网络切换时由 `VpnGateway.networkChanged()` 立即失效缓存。
+- `WebVpnUrlCodec`（`webvpn_url_codec.dart`）实现安工程 Enlink WebVPN 的 AES-128-CBC + PKCS7 双向 URL 编解码（`https://<webvpn>:10443/<协议>/webvpn<hex><路径>`）。
+- `WebVpnRoutingInterceptor`（`webvpn_routing_interceptor.dart`）在校外自动重写请求 URL、`Referer` 与 `Origin`；校内直连时原样放行。
 
-Rust 引擎每次建立隧道时在 `127.0.0.1` 随机端口开一个本机代理，同一端口按首字节区分协议：`0x05` 走 SOCKS5（无认证、仅 CONNECT，支持域名和 IPv4，域名经隧道内 DNS 解析），其余按 HTTP CONNECT。代理不设口令，完全信任本机。隧道内最多同时 128 条目标连接，名额用尽时按各自协议答复（HTTP 503 / SOCKS5 REP 0x01）；尚未发出请求的握手连接另限 32 条、5 秒超时。
+### WebView 与校园 WebVPN
 
-### WebView 与校园 VPN
+H5 小程序通过 `lib/core/network/campus_web_vpn.dart` 的 `CampusWebVpn` 登记并调用 `lease.resolveUrl(url)`：
 
-WebView 不经过 Dio，要走 VPN 需由 `lib/core/network/campus_web_vpn.dart` 的 `CampusWebVpn` 把 Android WebView 代理（`ProxyController`，由 `WebProxyPlugin.kt` 桥接）指向上述本机 SOCKS5 端口。该代理对整个进程生效，因此按栈顶为准：
-
-- 每个 WebView 页面打开时 `register`，加载前 `await prepare()`，销毁时 `release()`。栈顶页面要求走 VPN 时下发代理，否则清除，出栈后恢复下层页面的设置。
-- 不走 VPN 的页面也必须登记，否则会沿用下层页面的代理。门户绑定页固定直连：VPN 认证依赖门户绑定，绑定页走 VPN 会互相卡死。
-- 当前登记：H5 小程序按 `useCampusVpn`，公告详情的 WebView 兜底走 VPN，公告外链页和门户绑定页直连；校园地图三维模型页只访问本机回环代理，不登记。
-- 代理设置在单条队列中串行执行；隧道重建后端口变化会自动重新下发。前台的可恢复失效（引擎退出、探活失败、网络恢复、回到前台）由协调器以遵守后台退避的方式重连；断网和解绑等主动停止不重连，页面显示错误页和「重试」。
-- 走 VPN 时页面内全部请求（含第三方资源）都经隧道发出；隧道失效期间保留旧代理设置，请求直接失败，不会悄悄改走直连。直连页出栈恢复下层 VPN 页时若隧道已失效，前台自动重连，处于后台或此前主动停止时显示错误页；VPN 页不在栈顶时调用 `prepare()` 会报错而不是按直连加载。
-- 上层直连页位于栈顶期间，下层未销毁的 VPN 页的后台请求会临时走直连（Android 进程级代理的固有限制）。系统 WebView 不支持代理覆盖时显示错误页；iOS 尚未实现原生桥接，同样按不支持处理。
+- `useCampusVpn: true` 且位于校外网络时，自动将目标 URL 改写为 Enlink WebVPN 代理地址后加载；
+- 位于校园网内或 `useCampusVpn: false`（如公网直连可达的页面）时直接按原始地址加载；
+- 无需 Android 系统进程级代理权限，天然兼容全版本 Android 与 iOS。
 
 ## 日志与诊断
 
@@ -189,15 +186,14 @@ debug 和 release 构建都在本机留存完整脱敏诊断日志，不自动�
 
 项目按 AGPL-3.0 发布，不能打包闭源的 Google Play Services（`com.google.android.gms`）和 ML Kit（`com.google.mlkit`）：扫码用 `flutter_zxing`，定位用原生 `LocationManager`（`DeviceLocationPlugin.kt`），`android/gradle.properties` 关闭了 `maplibre_gl.playServicesLocation`，`android/app/build.gradle.kts` 全局排除了上述两个 group。
 
-「开源许可」页由 Flutter 自动汇总 Dart 依赖的 LICENSE；Rust（`native/vpn`）、Android Gradle 依赖以及 Flutter 插件内置原生库的许可证在 Android 构建期由 Gradle 自动生成到 APK 的 `assets/native_licenses.txt`，无需手工维护。
+「开源许可」页由 Flutter 自动汇总 Dart 依赖的 LICENSE；Android Gradle 依赖以及 Flutter 插件内置原生库的许可证在 Android 构建期由 Gradle 自动生成到 APK 的 `assets/native_licenses.txt`，无需手工维护。
 
 ## 测试
 
-`test/` 下现有 60 多个测试文件，主要分三类：
+`test/` 下现有 60 多个测试文件，主要分两类：
 
-- 纯单元测试（`test()`）：覆盖课表解析/合并/diff/调课/提醒、统一门户登录与会话复用（`portal_session_test.dart`、`portal_cookie_manager_test.dart`、`portal_binding_test.dart`、`mini_apps_auth_recovery_test.dart`）、宽屏布局计算（`wide_layout_test.dart`）、学习卡片注册与刷新分发（`study_models_test.dart`）、校园地图代理与逻辑、日志脱敏与轮转等。
+- 纯单元测试（`test()`）：覆盖 Enlink WebVPN 编解码与路由（`webvpn_url_codec_test.dart`、`vpn_dio_test.dart`、`campus_web_vpn_test.dart`）、金智 CAS 与树维 EAMS 课表/考试/成绩/学籍/学业解析（`wisedu_aes_test.dart`、`ahpu_cas_login_test.dart`、`ahpu_timetable_source_test.dart`）、公告栏 Webplus 与图书馆超星 OPAC 解析、统一门户会话复用与异常恢复（`portal_session_test.dart`、`mini_apps_auth_recovery_test.dart`）、宽屏布局与脱敏日志等。
 - Widget 测试（`testWidgets()`）：覆盖核心交互、状态流转、隐私与权限门禁、主题对比度以及窄屏溢出（如 `widget_test.dart`、`dark_theme_test.dart`、`study_pages_test.dart`）。
-- Rust 与 FFI 测试：`native/vpn` 下的 `cargo test` 以及加载宿主机 `libnuist_vpn` 动态库的 `vpn_dio_test.dart` 等。
 
 注意 `test/widget_test.dart` 用 `findsOneWidget` 断言了页面上的模块名称，新增小程序时 `label` 不要和已有模块重名。
 

@@ -1,6 +1,6 @@
 /// 自有公网服务配置（零服务器默认策略）。
 ///
-/// 已彻底移除原南信大社团域名；默认不请求任何外部社区后端。
+/// 自有服务后端配置（默认留空，不主动请求任何第三方社区后端）。
 /// 若部署了自托管后端（例如 Cloudflare Workers / GitHub Pages），可在构建时通过
 /// `--dart-define=AHPU_API_BASE=https://your-worker.example/api/v1` 注入。
 library;

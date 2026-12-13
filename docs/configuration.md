@@ -1,28 +1,27 @@
 # 校园地址与密钥的存储方式
 
-仓库源码和文档里不能出现校内域名、校园 IP 和内置密钥的明文。目前的做法是把真实值 hex 编码后集中放在一个文件里，运行时再解码；`flutter run` 和 `flutter build` 都不需要额外参数。
+仓库源码和文档里不能出现校内域名、校园 IP 和内置密钥的明文。真实值统一 hex 编码后集中存放在 `lib/core/config/campus_config.dart` 中，运行时解码；`flutter run` 和 `flutter build` 都不需要额外参数。
 
-> 这是编码，不是加密。拿到源码或 APK 都能直接还原，所以这些值按公开处理，不要用来存真正的机密，目的只是让仓库里不出现明文字面量。
+> 这是编码，不是加密。拿到源码或 APK 都能直接还原，目的在于避免仓库中出现校内地址明文字面量。
 
 ## 唯一配置入口
 
-`lib/core/config/campus_config.dart` 存放 7 个 hex 常量：
+`lib/core/config/campus_config.dart` 集中维护以下 hex 常量：
 
-| 常量（hex） | 解码后 |
+| 常量（hex） | 解码后用途 |
 |---|---|
-| `_rootHex` | 校园根域名，所有校内子域由它派生 |
-| `_mapBaseUrlHex` | 校园地图后端地址（`duohuo.org.cn` 的 HTTPS 地图子域） |
-| `_shuttlePageUrlHex` | 校园小公交公开页面地址（第三方 HTTP 页面） |
-| `_shuttleApiHostHex` | 校园小公交实时状态服务主机（第三方公网 IP） |
-| `_physicalTestHostHex` | 体测成绩查询系统主机（校内 IP，仅 HTTP，经校园 VPN 访问） |
-| `_passkeyExportKeyHex` | 通行密钥导出用的内置 AES 密钥（16 个 ASCII 字符） |
-| `_vpnSpaKeyHex` | Enlink SSL VPN 的 SPA 敲门密钥 |
+| `_rootHex` | 安徽工程大学校园根域，所有校内子域由它派生 |
+| `_webVpnKeyHex` | Enlink WebVPN AES-128-CBC 主机加密密钥（16 字节 ASCII） |
+| `_webVpnIvHex` | Enlink WebVPN AES-128-CBC 初始向量（16 字节 ASCII） |
+| `_mapBaseUrlHex` | 可选校园地图后端地址（默认留空，使用离线内置数据） |
+| `_cleartextHostsHex` | 校园网直连时仅支持 HTTP 的校内主机列表（逗号分隔） |
+| `_passkeyExportKeyHex` | 凭据导出使用的内置 AES 密钥（16 字节 ASCII） |
 
-导出的 `CampusHosts` 中，`authserver`、`jwxt`、`icard`、`iportal`、`bulletin`、`labor`（CAS 要求首字母大写）、`cxcyjy`、`cxxf`、`library`、`vpnController` 由根域派生，`shuttleApi` 直接解码自 `_shuttleApiHostHex`，`physicalTest` 直接解码自 `_physicalTestHostHex`。业务代码只引用 `CampusHosts`。
+导出的 `CampusHosts` 统一从根域派生 `authserver`（`ids`）、`webvpn`（`webvpn`，代理端口 `10443`）、`ehall`/`iportal`（`i`）、`jwxt`（`xjwxt`）、`jwc`、`www`、`cwpt`、`library`（`lib`）、`opac`（`opac`）、`secondClass`（`2ndc`）等主机名。业务代码只引用 `CampusHosts`。
 
-社团自有服务（应用公告、应用更新 `kUpdateEndpoint`、贡献者名单、课表 WakeUp 分享与导入）不属于校内地址，以明文常量放在 `lib/core/config/api_endpoints.dart`。
+可选自有服务配置位于 `lib/core/config/api_endpoints.dart`，默认留空（零第三方社区请求）；应用更新仅允许从 GitHub Releases 下载。
 
-需要修改地址或密钥时，只改 `campus_config.dart` 一处即可（仅支持 ASCII）：
+修改地址或密钥时只需更新 `campus_config.dart` 中的 hex 常量：
 
 ```bash
 python3 -c "print('your-host.example'.encode().hex())"
@@ -33,14 +32,12 @@ python3 -c "print('your-host.example'.encode().hex())"
 
 ## Android 明文放行清单（NSC）
 
-Android 的网络安全配置是原生 XML，无法执行 Dart。`android/app/build.gradle.kts` 在构建时会用正则读取 `campus_config.dart` 里的 `_mapBaseUrlHex`、`_shuttlePageUrlHex`、`_shuttleApiHostHex` 和 `_physicalTestHostHex`，解码后动态生成 NSC 到 `build/app/generated/nsc/`（不入库）：
+Android 的网络安全配置是原生 XML，`android/app/build.gradle.kts` 在构建期直接读取 `campus_config.dart` 的 `_mapBaseUrlHex` 与 `_cleartextHostsHex`，动态生成 `network_security_config.xml` 到 `build/app/generated/nsc/`（不入库）：
 
-- `release`：放行地图主机、两个小公交主机、体测成绩主机、`duohuo.org.cn` 和 `127.0.0.1`。小公交和体测成绩系统只有 HTTP，必须放行；`127.0.0.1` 供校园地图本地环回代理（`CampusMapProxy`）使用，让 MapLibre 原生层在校外经内置 VPN 加载资源；地图后端已切 HTTPS，保留放行只是方便本地联调临时切 HTTP。
-- `debug`：在 `release` 基础上额外放行 `localhost` 和 `10.0.2.2`，并信任用户 CA 证书（抓包用）。
+- `release`：放行 `_cleartextHostsHex` 中列出的校内 HTTP 主机（供校园网直连）及 `127.0.0.1`；
+- `debug`：在 `release` 基础上额外放行 `localhost`、`10.0.2.2`，并信任用户安装的 CA 证书以便抓包联调。
 
 ## 代码约定与检查
 
-- 校内主机名一律从 `CampusHosts` 派生，不要硬编码；只模板化主机名，路径、大小写和尾斜杠保持服务端原样（CAS 精确匹配 `service`）。
-- 配置值在运行时解码，类型是 `final` 不是 `const`；需要默认参数的接口用可空参数加 `??` 兜底。
-- CI 的 `Check for sensitive literals` 会扫描源码、原生目录和文档，拦截校内域名后缀、校园网段 IP、明文私钥、硬编码导出密钥，以及白名单 `202512340001` 以外的 12 位学号。
-- 如果误提交了明文，只改文件盖掉不够，需要重写 Git 历史清除。
+- 校内主机名一律从 `CampusHosts` 派生，严禁硬编码；路径、大小写与尾斜杠保持与学校服务端一致（CAS 精确匹配 `service`）。
+- CI 的 `Check for sensitive literals` 会扫描源码、原生目录和文档，拦截 `*.edu.cn` 域名、校园网 IP、明文私钥及白名单 `202512340001` 以外的 12 位学号。

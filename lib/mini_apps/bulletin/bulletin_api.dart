@@ -33,9 +33,25 @@ final _anchorPattern = RegExp(
   r'<a\b([^>]*)>([\s\S]*?)</a>',
   caseSensitive: false,
 );
-final _articlePathPattern = RegExp(r'/info/[^/]+/(\d+)\.htm');
+final _articlePathPattern = RegExp(
+  r'(?:/info/[^/]+/(\d+)\.htm|/\d{4}/\d{4}/(c\d+a\d+)/page\.htm)',
+  caseSensitive: false,
+);
 final _pagingDivPattern = RegExp(
-  r'''<div\b[^>]*class=["'][^"']*\bwp_paging\b[^"']*["'][^>]*>([\s\S]*?)</div>''',
+  r'''<(?:div|ul)\b[^>]*class=["'][^"']*\bwp_paging\b[^"']*["'][^>]*>([\s\S]*?)</(?:div|ul)>''',
+  caseSensitive: false,
+);
+final _webplusItemPattern = RegExp(
+  r'''<(?:li|tr|div)\b[^>]*>([\s\S]*?<a\b[^>]*href=["'][^"']*?/c\d+a\d+/page\.htm[^"']*["'][^>]*>[\s\S]*?</a>[\s\S]*?)</(?:li|tr|div)>''',
+  caseSensitive: false,
+);
+final _datePattern = RegExp(r'\b(20\d{2}-\d{2}-\d{2})\b');
+final _wzlyPattern = RegExp(
+  r'''<td\b[^>]*class=["'][^"']*\bwzly\b[^"']*["'][^>]*>([\s\S]*?)</td>''',
+  caseSensitive: false,
+);
+final _artDatePattern = RegExp(
+  r'''<[^>]+\bclass=["'][^"']*\bart_date\b[^"']*["'][^>]*>([\s\S]*?)</[^>]+>''',
   caseSensitive: false,
 );
 final _totalCountPattern = RegExp(r'总共\s*(?:&nbsp;\s*)?(\d+)');
@@ -63,10 +79,12 @@ RegExp _buildSpanPattern(String className) => RegExp(
 /// 信息公告栏官网首页地址（主机名由 `campus_config.dart` 的校园根域派生）。
 final bulletinHomeUri = 'https://${CampusHosts.bulletin}/';
 
-/// 可在后台预读和落盘的官网 HTTPS 地址。
+/// 可在后台预读和落盘的官网 HTTPS 地址（支持教务处与学校主站）。
 bool isOfficialBulletinUri(Uri uri) =>
     uri.scheme == 'https' &&
-    uri.host == CampusHosts.bulletin &&
+    (uri.host == CampusHosts.bulletin ||
+        uri.host == CampusHosts.jwc ||
+        uri.host == CampusHosts.www) &&
     uri.port == 443 &&
     uri.userInfo.isEmpty;
 
@@ -189,7 +207,7 @@ class BulletinApi {
           name += '.$extension';
         }
         name = name.replaceAll(_invalidFileNameCharsPattern, '_');
-        file = File('${target.path}${separator}nuist-announcement-$name');
+        file = File('${target.path}${separator}ahpu-announcement-$name');
         return file.path;
       }, deleteOnError: true);
     } catch (_) {
@@ -400,12 +418,69 @@ BulletinListPage parseBulletinPage(
     items.add(tagBulletin(bulletin));
   }
 
+  // 安工程 Webplus CMS 列表兜底解析（兼容 jwc `.art_title/.art_date` 与 www/xwzx `#newslist`）。
+  if (items.isEmpty) {
+    final defaultPublisher =
+        currentUri.host == CampusHosts.jwc ? '教务处' : '安徽工程大学';
+    for (final rowMatch in _webplusItemPattern.allMatches(html)) {
+      final row = rowMatch.group(1) ?? '';
+      RegExpMatch? articleAnchor;
+      for (final anchor in _anchorPattern.allMatches(row)) {
+        final attrs = _attributes(anchor.group(1) ?? '');
+        final href = _decodeHtml(attrs['href'] ?? '');
+        if (_articlePathPattern.hasMatch(href)) {
+          articleAnchor = anchor;
+          break;
+        }
+      }
+      if (articleAnchor == null) continue;
+      final attrs = _attributes(articleAnchor.group(1) ?? '');
+      final href = _decodeHtml(attrs['href'] ?? '');
+      final url = currentUri.resolve(href);
+      final id = _articleId(url);
+      if (id.isEmpty || !seenIds.add(id)) continue;
+
+      final title = _decodeHtml(
+        attrs['title'] ?? _plainText(articleAnchor.group(2) ?? ''),
+      ).trim();
+      if (title.isEmpty) continue;
+
+      final publisher = _plainText(
+        _wzlyPattern.firstMatch(row)?.group(1) ?? '',
+      ).trim();
+      final artDateText = _plainText(
+        _artDatePattern.firstMatch(row)?.group(1) ?? '',
+      ).trim();
+      final date =
+          _datePattern.firstMatch(artDateText)?.group(1) ??
+          _datePattern.firstMatch(row)?.group(1) ??
+          '';
+
+      items.add(
+        tagBulletin(
+          Bulletin(
+            id: id,
+            title: title,
+            url: url.toString(),
+            officialCategory: currentUri.host == CampusHosts.jwc
+                ? '教务通知'
+                : '校内动态',
+            publisher: publisher.isNotEmpty ? publisher : defaultPublisher,
+            publishedAt: date,
+          ),
+        ),
+      );
+    }
+  }
+
   final paging = _pagingDivPattern.firstMatch(html)?.group(1) ?? '';
   String? nextUrl;
   for (final anchor in _anchorPattern.allMatches(paging)) {
+    final attrs = _attributes(anchor.group(1) ?? '');
     final label = _plainText(anchor.group(2) ?? '').trim();
-    final href = _attributes(anchor.group(1) ?? '')['href'] ?? '';
-    if (label.contains('下页') &&
+    final href = attrs['href'] ?? '';
+    final cls = (attrs['class'] ?? '').toLowerCase();
+    if ((label.contains('下页') || cls.split(' ').contains('next')) &&
         href.isNotEmpty &&
         !href.startsWith('javascript:')) {
       nextUrl = currentUri.resolve(_decodeHtml(href)).toString();
@@ -425,7 +500,8 @@ BulletinListPage parseBulletinPage(
 String _articleId(Uri uri) {
   final queryId = uri.queryParameters['wbnewsid'];
   if (queryId != null && queryId.isNotEmpty) return queryId;
-  return _articlePathPattern.firstMatch(uri.path)?.group(1) ?? uri.toString();
+  final match = _articlePathPattern.firstMatch(uri.path);
+  return match?.group(1) ?? match?.group(2) ?? uri.toString();
 }
 
 String _spanText(String html, String className) {

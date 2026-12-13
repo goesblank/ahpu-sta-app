@@ -34,6 +34,33 @@ class LibraryBook {
       copyCount = _integer(json['itemCount']),
       availableCount = _integer(json['circCount']);
 
+  /// 解析安工程图书馆超星/图星 OPAC `/find/unify/search` 返回的单条书目。
+  factory LibraryBook.fromChaoxingJson(Map<String, dynamic> json) {
+    final callNoOne = _text(json['callNoOne']);
+    final callNo = callNoOne.isNotEmpty ? callNoOne : _text(json['callNo']);
+    return LibraryBook._(
+      id: _text(json['recordId']),
+      title: _text(json['title']),
+      author: _text(json['author']),
+      publisher: _text(json['publisher']),
+      publicationYear: _text(json['publishYear']),
+      callNumber: callNo,
+      copyCount: _integer(json['physicalCount']),
+      availableCount: _integer(json['onShelfCountI']),
+    );
+  }
+
+  const LibraryBook._({
+    required this.id,
+    required this.title,
+    required this.author,
+    required this.publisher,
+    required this.publicationYear,
+    required this.callNumber,
+    required this.copyCount,
+    required this.availableCount,
+  });
+
   final String id;
   final String title;
   final String author;

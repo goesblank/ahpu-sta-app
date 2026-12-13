@@ -45,8 +45,9 @@ abstract final class PortalServices {
   /// 图书馆读者认证回调。
   static final library = 'https://${CampusHosts.library}/';
 
-  /// 安工程第二课堂系统。
-  static final secondClass = 'http://${CampusHosts.secondClass}/';
+  /// 安工程第二课堂系统（精确 CAS 回调地址）。
+  static final secondClass =
+      'http://${CampusHosts.secondClass}/login_ahpu.jsp';
 
   // 兼容旧模块引用的只读别名
   static final cxcyjy = secondClass;

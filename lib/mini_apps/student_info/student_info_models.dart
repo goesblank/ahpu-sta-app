@@ -19,10 +19,10 @@ class PortalUser {
   /// 用户类别路径，如「学生/本科生」（categoryName）。
   final String categoryName;
 
-  /// 组织路径，如「学生/本科生/长望学院/25国科大计科1班」（deptName）。
+  /// 组织路径，如「本科生/本科/计算机与信息学院/软件工程/软件251」（deptName）。
   final String deptName;
 
-  /// 「长望学院 · 25国科大计科1班」：去掉与 [categoryName] 重复的前缀后，
+  /// 「计算机与信息学院 · 软件工程 · 软件251」：去掉与 [categoryName] 重复的前缀后，
   /// 把剩余层级用「·」连起来。
   String get orgLine {
     var rest = deptName;

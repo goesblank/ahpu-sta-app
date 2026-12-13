@@ -8,8 +8,7 @@ import 'web_proxy_bridge.dart';
 
 /// 决定应用内 WebView 的校内访问方式（安工程纯 Dart WebVPN 版本）。
 ///
-/// 相比原南信大依赖 Android 进程级 SOCKS5 ProxyController 的实现，
-/// 安工程版通过 [CampusWebVpnLease.resolveUrl] 直接改写 WebVPN URL，
+/// 安工程纯 Dart WebVPN 方案通过 [CampusWebVpnLease.resolveUrl] 直接改写代理 URL，
 /// 无需系统 WebView 代理权限，天然支持全版本 Android 与 iOS。
 class CampusWebVpn {
   CampusWebVpn({

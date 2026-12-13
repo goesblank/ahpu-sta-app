@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../core/auth/passkey_store.dart';
 import '../../core/auth/portal_session.dart';
@@ -19,14 +20,18 @@ class LibraryApi {
     Dio? coverImages,
     this._portal,
     SessionExecutor? executor,
+    bool? useChaoxingOpac,
   }) : _catalogue = catalogue ?? _publicClient,
        _coverImages = coverImages ?? _coverClient,
-       _suppliedExecutor = executor {
+       _suppliedExecutor = executor,
+       _useChaoxingOpac = useChaoxingOpac ?? (catalogue == null) {
     installHttpDiagnostics(_catalogue);
   }
 
   static final _log = AppLog.logger('mini_apps.library');
   static const _opac = '/meta-local/opac';
+  static const _chaoxingSearchPath = '/find/unify/search';
+  static const _chaoxingGroupCode = '800604';
   static const _pageSize = 20;
   static const _maxCoverBytes = 2 * 1024 * 1024;
   static final _publicClient = Dio(
@@ -56,19 +61,28 @@ class LibraryApi {
   final Dio _coverImages;
   final PortalSession? _portal;
   final SessionExecutor? _suppliedExecutor;
+  final bool _useChaoxingOpac;
   SessionExecutor get _executor =>
       _suppliedExecutor ?? (_portal ?? PortalSession.instance).executor;
 
   /// 检查本机是否已绑定统一门户。
   Future<bool> hasPortalBinding() async => await PasskeyStore.read() != null;
 
-  /// 查询公开馆藏的一页结果。
+  /// 查询公开馆藏的一页结果（生产默认走安工程超星图星 OPAC `opac`）。
   Future<LibraryResultPage<LibraryBook>> search(
     String keyword,
     LibrarySearchField field,
     int page, {
     CancelToken? cancelToken,
   }) => _log.operation('catalogue.search', () async {
+    if (_useChaoxingOpac) {
+      return _searchChaoxingOpac(
+        keyword,
+        field,
+        page,
+        cancelToken: cancelToken,
+      );
+    }
     final response = await _catalogue.postUri<String>(
       _uri('$_opac/search/'),
       data: {
@@ -101,6 +115,71 @@ class LibraryApi {
       LibraryBook.fromJson,
     );
   });
+
+  Future<LibraryResultPage<LibraryBook>> _searchChaoxingOpac(
+    String keyword,
+    LibrarySearchField field,
+    int page, {
+    CancelToken? cancelToken,
+  }) async {
+    final searchField = switch (field) {
+      LibrarySearchField.keyword => 'keyWord',
+      LibrarySearchField.title => 'title',
+      LibrarySearchField.author => 'author',
+      LibrarySearchField.isbn => 'isbn',
+    };
+    final response = await _catalogue.postUri<String>(
+      Uri.https(CampusHosts.opac, _chaoxingSearchPath),
+      data: {
+        'searchField': searchField,
+        'searchFieldContent': keyword,
+        'keyWord': keyword,
+        'page': page,
+        'rows': _pageSize,
+        'sortField': 'relevance',
+        'sortClause': 'asc',
+        'matchMode': '2',
+      },
+      options: Options(
+        headers: const {
+          'Accept': 'application/json, text/plain, */*',
+          'groupcode': _chaoxingGroupCode,
+          'x-lang': 'CHI',
+        },
+        contentType: Headers.jsonContentType,
+        responseType: ResponseType.plain,
+      ),
+      cancelToken: cancelToken,
+    );
+    return parseChaoxingSearchResponse(response.data);
+  }
+
+  /// 解析安工程图书馆超星图星 OPAC `/find/unify/search` JSON 响应。
+  @visibleForTesting
+  static LibraryResultPage<LibraryBook> parseChaoxingSearchResponse(
+    Object? raw,
+  ) {
+    final decoded = raw is String ? jsonDecode(raw) : raw;
+    if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
+      throw const FormatException('图书馆馆藏检索返回异常响应');
+    }
+    final data = decoded['data'];
+    if (data is! Map<String, dynamic>) {
+      return const LibraryResultPage(items: [], total: 0);
+    }
+    final rows = data['searchResult'];
+    final total = data['numFound'] is num
+        ? (data['numFound'] as num).toInt()
+        : 0;
+    final items = rows is List
+        ? [
+            for (final item in rows)
+              if (item is Map)
+                LibraryBook.fromChaoxingJson(Map<String, dynamic>.from(item)),
+          ]
+        : const <LibraryBook>[];
+    return LibraryResultPage(items: items, total: total);
+  }
 
   /// 读取某一书目的出版与编目信息。
   Future<LibraryBookInfo> fetchBookInfo(String id, CancelToken cancelToken) =>

@@ -480,4 +480,40 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  test('解析安工程图书馆超星图星 OPAC 检索响应', () {
+    final page = LibraryApi.parseChaoxingSearchResponse(
+      jsonEncode({
+        'success': true,
+        'errCode': 200,
+        'data': {
+          'numFound': 53,
+          'searchResult': [
+            {
+              'recordId': 685189,
+              'title': 'Flutter入门经典',
+              'author': '测试作者',
+              'publisher': '清华大学出版社',
+              'publishYear': '2021',
+              'callNoOne': 'TN929.5/654',
+              'physicalCount': 5,
+              'onShelfCountI': 3,
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(page.total, 53);
+    expect(page.items, hasLength(1));
+    final book = page.items.single;
+    expect(book.id, '685189');
+    expect(book.title, 'Flutter入门经典');
+    expect(book.author, '测试作者');
+    expect(book.publisher, '清华大学出版社');
+    expect(book.publicationYear, '2021');
+    expect(book.callNumber, 'TN929.5/654');
+    expect(book.copyCount, 5);
+    expect(book.availableCount, 3);
+  });
 }

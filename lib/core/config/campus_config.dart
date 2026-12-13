@@ -91,8 +91,11 @@ abstract final class CampusHosts {
   /// 信息门户别名（指向融合门户）。
   static final iportal = ehall;
 
-  /// 图书馆主页与馆藏检索服务。
+  /// 图书馆主页。
   static final library = 'lib.$kCampusRootDomain';
+
+  /// 图书馆超星/图星 OPAC 书目检索服务。
+  static final opac = 'opac.$kCampusRootDomain';
 
   /// 校园公告栏默认来源主机。
   static final bulletin = jwc;

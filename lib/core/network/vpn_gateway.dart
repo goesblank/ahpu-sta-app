@@ -69,10 +69,10 @@ class VpnDraining extends VpnState {
   final VpnSession session;
 }
 
-/// 安徽工程大学纯 Dart 校园网关（校内直连 ↔ 校外 WebVPN 双模调度器）。
+/// 安徽工程大学纯 Dart 校园网关（校内直连 ↔ 校外 Enlink WebVPN 双模调度器）。
 ///
-/// 替代原南信大 Rust Enlink SSL VPN：无需本机 SOCKS5/CONNECT 隧道或动态库，
-/// 统一由 [CampusNetDetector] 判断网络位置，并由 [WebVpnUrlCodec] 透明完成 URL 改写。
+/// 无需本机代理隧道或原生动态库，统一由 [CampusNetDetector] 判断网络位置，
+/// 并由 [WebVpnUrlCodec] 透明完成 URL 改写。
 class VpnGateway implements VpnRecoverableConnector, VpnSessionSource {
   VpnGateway({
     CampusNetDetector? detector,

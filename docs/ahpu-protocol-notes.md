@@ -1,27 +1,29 @@
-# 安徽工程大学（AHPU）校内接口抓包与联调手册
+# 安徽工程大学（AHPU）校内接口协议核验记录
 
-> 注意：为满足仓库 CI 的敏感字面量守卫，本文档及源码中均不出现校内真实根域明文，统一以 `<校园根域>` 代指（真实值以 hex 编码存于 `lib/core/config/campus_config.dart`）。
+> 注意：为满足仓库 CI 敏感字面量守卫，本文档及源码不出现校内真实根域明文，统一以 `<根域>` 代指（真实值以 hex 编码集中存于 `lib/core/config/campus_config.dart`）。
 
-## 1. 前置抓包环境
+## 1. 已核实并接实的校内协议
 
-1. 编译安装 `debug` 构建（`android/app/build.gradle.kts` 在 `debug` 变体下已自动信任用户安装的 CA 证书）。
-2. 在手机或 PC 上配合 Reqable / Charles / mitmproxy，分别在**校园网 Wi-Fi**与**蜂窝网络（校外）**采集脱敏 HAR 样本。
-
-## 2. 必核 6 项协议清单
-
-| 序号 | 子系统 | 需核对字段 | 对应代码落点 |
+| 序号 | 子系统 | 核实结论 | 代码落点 |
 |---|---|---|---|
-| 1 | 统一身份认证 (`authserver`) | `/authserver/login` 隐藏字段（`execution` / `pwdEncryptSalt`）、`checkNeedCaptcha.htl` 返回体、错误提示文案 | `lib/core/auth/ahpu_cas_login.dart` |
-| 2 | 校外 WebVPN (`webvpn`) | CAS 回调 `service` 字符串、AES-128-CFB 密钥/IV（若非默认 Wengine 值需更新 `_webVpnKeyHex`/`_webVpnIvHex`） | `lib/core/config/campus_config.dart`、`lib/core/network/webvpn_url_codec.dart` |
-| 3 | 教务系统 (`jwxt`) | 确认厂商（新正方 `jwglxt` vs 金智 `jwapp`）、课表/成绩/空教室/考试接口路径及 CAS `service` | `lib/core/auth/portal_session.dart`、`lib/mini_apps/timetable/timetable_remote_source.dart`、`lib/mini_apps/score/`、`lib/mini_apps/free_classroom/` |
-| 4 | 信息公告 (`jwc` / `www` / `ehall`) | 公告列表页 URL、条目选择器、正文与附件下载地址 | `lib/mini_apps/bulletin/bulletin_api.dart` |
-| 5 | 宿舍电费 / 一卡通 | 确认是否走校园一卡通页面或第三方小程序/企业微信 H5，核实查询接口或先切换为 H5 小程序 | `lib/mini_apps/electricity/electricity_api.dart` |
-| 6 | 第二课堂 | 确认当前安工程自主二课系统的实际主机与接口路径（首期已通过 H5 入口接入） | `lib/mini_apps/second_class/second_class_manifest.dart` |
+| 1 | 统一身份认证 (`ids`) | 金智 `authserver`（`/authserver/login`），密码采用 AES-128-CBC + PKCS7（64 位随机前缀 + 16 位 IV + `#pwdEncryptSalt`），支持 `checkNeedCaptcha.htl` 与滑块验证码 | `lib/core/auth/ahpu_cas_login.dart`、`lib/core/auth/wisedu_aes.dart` |
+| 2 | 校外 WebVPN (`webvpn`) | Enlink WebVPN（门户 443 / 代理 `10443`），主机段采用 AES-128-CBC + PKCS7 编码为 `/<协议>/webvpn<hex><路径>`；CAS `service` 为 `:443/enclient/api/users/auth/cas/callback` | `lib/core/config/campus_config.dart`、`lib/core/network/webvpn_url_codec.dart`、`lib/core/auth/service_auth_spec.dart` |
+| 3 | 教务系统 (`xjwxt`) | 树维 EAMS（`/ahpu/*.action`）：课表 `courseTableForStd!courseTable.action`（12 节次、`TaskActivity` + 53 位周次掩码）、学期日历 `dataQuery.action`、考试 `stdExamTable!examTable.action`、成绩 `person!historyCourseGrade.action`、学籍 `stdDetail.action`、学业 `myPlanCompl.action` | `lib/mini_apps/timetable/timetable_remote_source.dart`、`lib/mini_apps/score/score_api.dart`、`lib/mini_apps/student_info/student_info_api.dart`、`lib/mini_apps/academic/academic_api.dart` |
+| 4 | 信息公告 (`jwc` / `www`) | Webplus CMS：教务处 `/574/list.htm`（详情校外自动经 WebVPN 代理）与学校新闻网 `/xwzx/3391|3403|3406|3402/list.htm` | `lib/mini_apps/bulletin/bulletin_api.dart`、`lib/mini_apps/bulletin/bulletin_models.dart` |
+| 5 | 第二课堂 (`2ndc`) | 公网直连可达，CAS `service` 为 `http://2ndc.<根域>/login_ahpu.jsp` | `lib/mini_apps/second_class/second_class_manifest.dart`、`lib/core/auth/portal_session.dart` |
+| 6 | 图书馆 (`opac` / `lib`) | 超星/图星 OPAC 公网直连，`POST /find/unify/search`（`groupcode: 800604`） | `lib/mini_apps/library/library_api.dart`、`lib/mini_apps/library/library_models.dart` |
 
-## 3. 本地验证命令（安装 Flutter 3.47+ 与 JDK 21 后）
+## 2. 后续二期联调项
+
+| 子系统 | 待核实内容 | 对应模块 |
+|---|---|---|
+| 融合门户 (`i`) | 登录后内部服务卡片中的空教室查询与宿舍电费/一卡通接口 | `lib/mini_apps/free_classroom/`、`lib/mini_apps/electricity/` |
+| 图书馆借阅 | 超星统一认证 SSO 后的个人借阅查询与续借接口 | `lib/mini_apps/library/library_api.dart` |
+| 第二课堂原生化 | `2ndc` 登录后学分统计与活动列表 JSON 接口 | `lib/mini_apps/second_class/` |
+
+## 3. 本地验证命令
 
 ```powershell
-Set-Location d:\geminiwork\ahpu-sta-app
 flutter pub get
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze

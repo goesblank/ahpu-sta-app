@@ -251,7 +251,7 @@ void main() {
 
         expect(
           file.uri.pathSegments.last,
-          'nuist-announcement-${sample.expected}',
+          'ahpu-announcement-${sample.expected}',
         );
         expect(await file.readAsString(), payload);
       });
@@ -274,8 +274,54 @@ void main() {
           url: 'https://bulletin.campus.invalid/system/download.jsp?id=1',
         ),
       );
-      expect(file.uri.pathSegments.last, 'nuist-announcement-报名表.docx');
+      expect(file.uri.pathSegments.last, 'ahpu-announcement-报名表.docx');
       expect(await file.readAsString(), 'synthetic attachment bytes');
+    });
+
+    test('解析安工程 Webplus 教务处与学校新闻网列表与分页', () {
+      const jwcHtml = '''
+      <ul>
+        <li>
+          <span class="art_date">2026-12-09</span>
+          <div class="art_main">
+            <span class="art_title">
+              <a href="/2026/1209/c574a284369/page.htm" title="关于选课安排的通知">关于选课安排的通知</a>
+            </span>
+          </div>
+        </li>
+      </ul>
+      <ul class="wp_paging"><li><a class="next" href="/574/list2.htm">下一页</a></li></ul>
+      ''';
+      final jwcPage = parseBulletinPage(
+        jwcHtml,
+        currentUri: Uri.parse('https://${CampusHosts.jwc}/574/list.htm'),
+        pageNumber: 1,
+      );
+      expect(jwcPage.items, hasLength(1));
+      expect(jwcPage.items.single.id, 'c574a284369');
+      expect(jwcPage.items.single.title, '关于选课安排的通知');
+      expect(jwcPage.items.single.publisher, '教务处');
+      expect(jwcPage.items.single.publishedAt, '2026-12-09');
+      expect(jwcPage.nextUrl, 'https://${CampusHosts.jwc}/574/list2.htm');
+
+      const xwzxHtml = '''
+      <table id="newslist">
+        <tr>
+          <td class="wzly">科技处</td>
+          <td><a href="/xwzx/2026/1211/c3403a284563/page.htm">学术报告预告</a></td>
+          <td><span>2026-12-11</span></td>
+        </tr>
+      </table>
+      ''';
+      final xwzxPage = parseBulletinPage(
+        xwzxHtml,
+        currentUri: Uri.parse('https://${CampusHosts.www}/xwzx/3403/list.htm'),
+        pageNumber: 1,
+      );
+      expect(xwzxPage.items, hasLength(1));
+      expect(xwzxPage.items.single.id, 'c3403a284563');
+      expect(xwzxPage.items.single.publisher, '科技处');
+      expect(xwzxPage.items.single.publishedAt, '2026-12-11');
     });
   });
 
