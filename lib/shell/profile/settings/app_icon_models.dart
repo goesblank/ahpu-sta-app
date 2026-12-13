@@ -6,6 +6,7 @@ abstract final class AppIconIds {
   static const alt = 'alt';
   static const mascot = 'mascot';
   static const mascotColor = 'mascot_color';
+  static const starry = 'starry';
 }
 
 /// 一个内置图标的展示信息。
@@ -30,18 +31,23 @@ const appIconChoices = <AppIconChoice>[
   ),
   AppIconChoice(
     id: AppIconIds.mascot,
-    label: '信小龙',
+    label: '星芒',
     assetPath: 'assets/images/app_icon_mascot.png',
   ),
   AppIconChoice(
     id: AppIconIds.mascotColor,
-    label: '派龙',
+    label: '学霸',
     assetPath: 'assets/images/app_icon_mascot_color.png',
   ),
   AppIconChoice(
     id: AppIconIds.alt,
-    label: '海海',
+    label: '齿轮',
     assetPath: 'assets/images/app_icon_alt.png',
+  ),
+  AppIconChoice(
+    id: AppIconIds.starry,
+    label: '星空',
+    assetPath: 'assets/images/app_icon_starry.png',
   ),
 ];
 
@@ -79,6 +85,7 @@ class AppIconState {
     AppIconIds.alt,
     AppIconIds.mascot,
     AppIconIds.mascotColor,
+    AppIconIds.starry,
   };
 
   /// 不支持平台时的保守状态。

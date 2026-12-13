@@ -129,6 +129,20 @@
             </intent-filter>
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity-alias>
+        <activity-alias
+            android:name="cn.ahpu.campus_app.StarryIcon"
+            android:targetActivity="cn.ahpu.campus_app.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            launcher:icon="@mipmap/ic_launcher_starry"
+            android:roundIcon="@mipmap/ic_launcher_starry"
+            android:label="AHPU++">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity-alias>
         <!-- 自定义桌面快捷方式的固定回调；只由应用自身 PendingIntent 触发。 -->
         <receiver android:name=".AppIconShortcutReceiver" android:exported="false"/>
         <!-- 课表上课提醒 -->

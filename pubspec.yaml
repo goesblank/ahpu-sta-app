@@ -96,6 +96,7 @@ flutter:
     - assets/images/app_icon_alt.png
     - assets/images/app_icon_mascot.png
     - assets/images/app_icon_mascot_color.png
+    - assets/images/app_icon_starry.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

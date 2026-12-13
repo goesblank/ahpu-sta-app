@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_alt_background">#B7BDCB</color>
+    <color name="ic_launcher_alt_background">#FFFFFF</color>
     <color name="ic_launcher_mascot_background">#FFFFFF</color>
-    <color name="ic_launcher_mascot_color_background">#FCFCFC</color>
+    <color name="ic_launcher_mascot_color_background">#FFFFFF</color>
+    <color name="ic_launcher_starry_background">#FFFFFF</color>
 </resources>

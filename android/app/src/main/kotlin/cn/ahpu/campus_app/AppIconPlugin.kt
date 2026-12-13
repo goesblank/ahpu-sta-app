@@ -397,6 +397,7 @@ internal object AppIconStore {
         "alt" to "AltIcon",
         "mascot" to "MascotIcon",
         "mascot_color" to "MascotColorIcon",
+        "starry" to "StarryIcon",
     )
 
     fun isBuiltin(id: String): Boolean = aliases.containsKey(id)
@@ -414,6 +415,7 @@ internal object AppIconStore {
         "alt" -> R.mipmap.ic_launcher_alt
         "mascot" -> R.mipmap.ic_launcher_mascot
         "mascot_color" -> R.mipmap.ic_launcher_mascot_color
+        "starry" -> R.mipmap.ic_launcher_starry
         else -> R.mipmap.ic_launcher
     }
 

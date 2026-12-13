@@ -161,6 +161,7 @@ void main() {
       AppIconIds.mascot,
       AppIconIds.mascotColor,
       AppIconIds.alt,
+      AppIconIds.starry,
     ]);
     for (final choice in appIconChoices) {
       final state = AppIconState.fromPlatform({
@@ -175,7 +176,7 @@ void main() {
     );
   });
 
-  testWidgets('窄屏大字号仍能一排显示四款图标并切换新图标', (tester) async {
+  testWidgets('窄屏大字号内置五款图标自动换行不溢出并支持切换', (tester) async {
     tester.view.physicalSize = const Size(640, 1280);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -194,19 +195,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final cards = [
-      for (final choice in appIconChoices)
+    for (final choice in appIconChoices) {
+      final rect = tester.getRect(
         find.byKey(ValueKey('app_icon_choice_${choice.id}')),
-    ];
-    final first = tester.getRect(cards.first);
-    var previousRight = 0.0;
-    for (final card in cards) {
-      final rect = tester.getRect(card);
-      expect(rect.top, first.top);
-      expect(rect.bottom, first.bottom);
-      expect(rect.left, greaterThan(previousRight));
+      );
+      expect(rect.left, greaterThanOrEqualTo(0));
       expect(rect.right, lessThanOrEqualTo(320));
-      previousRight = rect.right;
     }
     expect(tester.takeException(), isNull);
 
@@ -214,7 +208,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(bridge.builtinIds, [AppIconIds.alt]);
     expect(controller.state.builtinId, AppIconIds.alt);
-    expect(find.text('已切换为「海海」图标'), findsOneWidget);
+    expect(find.text('已切换为「齿轮」图标'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('app_icon_choice_starry')));
+    await tester.pumpAndSettle();
+    expect(bridge.builtinIds, [AppIconIds.alt, AppIconIds.starry]);
+    expect(controller.state.builtinId, AppIconIds.starry);
+    expect(find.text('已切换为「星空」图标'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

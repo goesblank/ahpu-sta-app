@@ -323,31 +323,65 @@ class _BuiltinGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const gap = 8.0;
+    const minCardWidth = 76.0;
     const maxCardWidth = 116.0;
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: maxCardWidth * 4 + gap * 3),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (index, choice) in appIconChoices.indexed) ...[
-                if (index > 0) const SizedBox(width: gap),
-                Expanded(
-                  child: _BuiltinCard(
-                    key: Key('app_icon_choice_${choice.id}'),
-                    choice: choice,
-                    selected: state.builtinId == choice.id,
-                    enabled: state.supported && !busy,
-                    onTap: () => onSelected(choice.id),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxColumns = constraints.maxWidth.isFinite
+            ? math.max(
+                1,
+                ((constraints.maxWidth + gap) / (minCardWidth + gap)).floor(),
+              )
+            : appIconChoices.length;
+        final columns = math.min(appIconChoices.length, maxColumns);
+        final rows = <List<AppIconChoice>>[];
+        for (var i = 0; i < appIconChoices.length; i += columns) {
+          rows.add(
+            appIconChoices.sublist(
+              i,
+              math.min(i + columns, appIconChoices.length),
+            ),
+          );
+        }
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxCardWidth * columns + gap * (columns - 1),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (rowIndex, row) in rows.indexed) ...[
+                  if (rowIndex > 0) const SizedBox(height: gap),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < columns; i++) ...[
+                          if (i > 0) const SizedBox(width: gap),
+                          if (i < row.length)
+                            Expanded(
+                              child: _BuiltinCard(
+                                key: Key('app_icon_choice_${row[i].id}'),
+                                choice: row[i],
+                                selected: state.builtinId == row[i].id,
+                                enabled: state.supported && !busy,
+                                onTap: () => onSelected(row[i].id),
+                              ),
+                            )
+                          else
+                            const Expanded(child: SizedBox.shrink()),
+                        ],
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
