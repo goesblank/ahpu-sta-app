@@ -19,11 +19,16 @@ class WebVpnUrlCodec {
     String? key,
     String? iv,
     String? campusRootDomain,
+    Set<String>? directHosts,
   }) : webVpnHost = (webVpnHost ?? CampusHosts.webvpn).toLowerCase(),
        webVpnProxyPort = webVpnProxyPort ?? kWebVpnProxyPort,
        _key = Uint8List.fromList(utf8.encode(key ?? kWebVpnKey)),
        _iv = Uint8List.fromList(utf8.encode(iv ?? kWebVpnIv)),
-       _campusRoot = (campusRootDomain ?? kCampusRootDomain).toLowerCase() {
+       _campusRoot = (campusRootDomain ?? kCampusRootDomain).toLowerCase(),
+       _directHosts = _resolveDirectHosts(
+         (campusRootDomain ?? kCampusRootDomain).toLowerCase(),
+         directHosts,
+       ) {
     if (_key.length != 16) {
       throw ArgumentError.value(_key.length, 'key', 'AES-128 密钥长度必须为 16 字节');
     }
@@ -42,6 +47,25 @@ class WebVpnUrlCodec {
   final Uint8List _key;
   final Uint8List _iv;
   final String _campusRoot;
+  final Set<String> _directHosts;
+
+  static Set<String> _resolveDirectHosts(
+    String campusRoot,
+    Set<String>? directHosts,
+  ) {
+    if (directHosts != null) {
+      return {for (final host in directHosts) host.toLowerCase()};
+    }
+    if (campusRoot.isEmpty) return const {};
+    return {
+      'ids.$campusRoot',
+      'www.$campusRoot',
+      'opac.$campusRoot',
+      'lib.$campusRoot',
+      '2ndc.$campusRoot',
+      'tysf.$campusRoot',
+    };
+  }
 
   static final _proxiedPathPattern = RegExp(
     r'^/(https?)/(webvpn[0-9a-fA-F]{32,})(/.*)?$',
@@ -62,6 +86,9 @@ class WebVpnUrlCodec {
         lower == webVpnHost ||
         lower == 'localhost' ||
         lower == '127.0.0.1') {
+      return false;
+    }
+    if (_directHosts.contains(lower)) {
       return false;
     }
     if (_campusRoot.isNotEmpty &&

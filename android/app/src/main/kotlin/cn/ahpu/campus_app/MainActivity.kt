@@ -226,6 +226,26 @@ class MainActivity : FlutterActivity() {
         if (!flutterEngine.plugins.has(WebProxyPlugin::class.java)) {
             flutterEngine.plugins.add(WebProxyPlugin())
         }
+        MethodChannel(messenger, "ahpu/webview_cookies")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getCookies" -> {
+                        val url = call.argument<String>("url")
+                        if (url.isNullOrBlank()) {
+                            result.error("arguments", "缺少 Cookie URL", null)
+                        } else {
+                            try {
+                                val cm = android.webkit.CookieManager.getInstance()
+                                cm.flush()
+                                result.success(cm.getCookie(url))
+                            } catch (error: Exception) {
+                                result.error("cookie_read_failed", error.message, null)
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // Flutter 全面屏模式只在 API 29+ 生效，Dart 侧据此决定导航栏透明还是实心。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nuist/system_bars")
             .setMethodCallHandler { call, result ->

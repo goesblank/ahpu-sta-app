@@ -27,7 +27,7 @@ const String _webVpnIvHex = '4341534232303231456e4c696e6b2121';
 const String _mapBaseUrlHex = '';
 
 // 仅支持明文 HTTP 的校内固定主机列表（逗号分隔后整体 hex 编码；Gradle 构建期同步写入 NSC）
-const String _cleartextHostsHex = '6964732e616870752e6564752e636e2c786a7778742e616870752e6564752e636e2c692e616870752e6564752e636e2c326e64632e616870752e6564752e636e';
+const String _cleartextHostsHex = '6964732e616870752e6564752e636e2c786a7778742e616870752e6564752e636e2c692e616870752e6564752e636e2c326e64632e616870752e6564752e636e2c747973662e616870752e6564752e636e';
 
 // 通行凭据导出用的内置 AES 密钥（16 个 ASCII 字符）
 const String _passkeyExportKeyHex = '41485055323032364b65795661756c74';
@@ -84,6 +84,9 @@ abstract final class CampusHosts {
 
   /// 财务网上综合服务平台。
   static final cwpt = 'cwpt.$kCampusRootDomain';
+
+  /// 校园一卡通网上服务大厅（8053）与宿舍智能控电查询接口（8063）。
+  static final tysf = 'tysf.$kCampusRootDomain';
 
   /// 校园一卡通 / 智能控电服务主机（按后续实测核定）。
   static final icard = 'icard.$kCampusRootDomain';

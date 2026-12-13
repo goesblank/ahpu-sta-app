@@ -10,8 +10,11 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../../core/navigation/app_navigation.dart';
 import '../../../core/app_info.dart';
 import '../../../core/auth/passkey_bundle.dart';
+import '../../../core/auth/passkey_store.dart';
 import '../../../core/auth/portal_exceptions.dart';
 import '../../../core/auth/portal_session.dart';
+import '../../../core/auth/service_auth_spec.dart';
+import '../../../core/auth/webview_cookie_bridge.dart';
 import '../../../core/config/campus_config.dart';
 import '../../../core/colors.dart';
 import '../../../core/logging/app_log.dart';
@@ -57,6 +60,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
   bool _finished = false;
   bool _useWebViewTab = false;
   bool _submittingPassword = false;
+  bool _syncingWebView = false;
   bool _obscurePassword = true;
   final _studentIdController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -98,13 +102,17 @@ class _PortalBindPageState extends State<PortalBindPage> {
           // 登录后落到个人中心（URL 含 personCenter）就注入；跳到通行密钥页、
           // polyfill、等按钮都由脚本自己完成。URL 变化时也注入一次，尽量赶在
           // SPA 组件挂载前把 polyfill 装上；脚本自身幂等。
-          onUrlChange: (change) => _injectIfPersonCenter(change.url),
+          onUrlChange: (change) {
+            _injectIfPersonCenter(change.url);
+            _maybeHandleAhpuWebLogin(change.url);
+          },
           onPageFinished: (url) {
             _diagnostics.pageFinished(url);
             // 先装 vConsole 再跑注册脚本：让我们的 XHR/fetch 钩子留在最外层，
             // 拦截不被 vConsole 的网络面板挡在里面。
             _injectVConsole();
             _injectIfPersonCenter(url);
+            _maybeHandleAhpuWebLogin(url);
           },
         ),
       );
@@ -182,6 +190,202 @@ class _PortalBindPageState extends State<PortalBindPage> {
   void _injectIfPersonCenter(String? url) {
     if (url == null || _finished) return;
     if (url.toLowerCase().contains('personcenter')) _inject();
+  }
+
+  bool _isAhpuLoginCompletedUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    final path = uri.path.toLowerCase();
+    if (host == CampusHosts.webvpn.toLowerCase()) {
+      return path.contains('/enclient/start.html') ||
+          AhpuWebVpnSpec.extractAccessToken(uri) != null;
+    }
+    if (host == CampusHosts.ehall.toLowerCase()) {
+      return !path.contains('/authserver/');
+    }
+    if (host == CampusHosts.jwxt.toLowerCase()) {
+      return !path.endsWith('/login.action') && !path.contains('/authserver/');
+    }
+    return false;
+  }
+
+  void _maybeHandleAhpuWebLogin(String? url) {
+    if (url == null ||
+        !_useWebViewTab ||
+        _finished ||
+        _syncingWebView ||
+        !_isAhpuLoginCompletedUrl(url)) {
+      return;
+    }
+    unawaited(_completeWebViewBind(landedUrl: url));
+  }
+
+  Future<String?> _promptStudentIdForWebSession() async {
+    final controller = TextEditingController(
+      text: _studentIdController.text.trim(),
+    );
+    String? errorText;
+    final result = await showDialog<String>(
+      context: context,
+      useRootNavigator: false,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('确认学号'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '已完成网页登录，请输入你的 6-20 位学号以关联本机会话：',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: '学号',
+                  errorText: errorText,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final id = controller.text.trim();
+                if (!RegExp(r'^\d{6,20}$').hasMatch(id)) {
+                  setDialogState(() => errorText = '请输入正确的学号（6-20 位数字）');
+                  return;
+                }
+                Navigator.of(dialogContext).pop(id);
+              },
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<void> _completeWebViewBind({
+    String? landedUrl,
+    bool manual = false,
+  }) async {
+    if (_finished || _syncingWebView) return;
+    setState(() {
+      _syncingWebView = true;
+      _error = null;
+      _hint = '正在同步网页登录会话…';
+    });
+    try {
+      final synced = await WebViewCookieBridge.syncUrlsToPortalStore([
+        'https://${CampusHosts.authserver}/authserver/login',
+        'https://${CampusHosts.authserver}/',
+        'https://${CampusHosts.webvpn}/',
+        'https://${CampusHosts.webvpn}:$kWebVpnProxyPort/',
+      ]);
+      if (!mounted) return;
+      if (synced == 0) {
+        if (manual) {
+          setState(() {
+            _error = '尚未检测到登录会话，请先在下方网页完成统一身份认证登录';
+          });
+        } else {
+          setState(() {
+            _hint =
+                '如触发图形/滑块验证码或更偏好扫码登录，可在此通过安工程统一身份认证官网完成登录。';
+          });
+        }
+        return;
+      }
+
+      if (landedUrl != null) {
+        final landedUri = Uri.tryParse(landedUrl);
+        final token = landedUri == null
+            ? null
+            : AhpuWebVpnSpec.extractAccessToken(landedUri);
+        if (token != null && token.isNotEmpty) {
+          try {
+            await PortalSession.instance.http.get(
+              Uri.https(
+                CampusHosts.webvpn,
+                '/enclient/api/users/url/open',
+                {
+                  'url': 'http://${CampusHosts.jwxt}/ahpu/login.action',
+                  'entoken': token,
+                },
+              ),
+            );
+          } catch (_) {
+            // 后续业务访问时仍可按 CASTGC 自动完成换票，此处不阻塞绑定完成。
+          }
+        }
+      }
+
+      final typedId = _studentIdController.text.trim();
+      final typedPwd = _passwordController.text;
+      final validTypedId = RegExp(r'^\d{6,20}$').hasMatch(typedId);
+      final existing = await PasskeyStore.read();
+      final PasskeyBundle targetBundle;
+      if (validTypedId && typedPwd.isNotEmpty) {
+        targetBundle = PasskeyBundle.password(
+          studentId: typedId,
+          password: typedPwd,
+          rpId: PortalBindPage.portalHost,
+        );
+      } else if (existing != null) {
+        targetBundle = existing;
+      } else if (validTypedId) {
+        targetBundle = PasskeyBundle.webSession(
+          studentId: typedId,
+          rpId: PortalBindPage.portalHost,
+        );
+      } else {
+        if (!mounted) return;
+        final promptedId = await _promptStudentIdForWebSession();
+        if (promptedId == null || !mounted) return;
+        targetBundle = PasskeyBundle.webSession(
+          studentId: promptedId,
+          rpId: PortalBindPage.portalHost,
+        );
+      }
+
+      await PortalBindingActions.instance.bind(
+        targetBundle,
+        clearSession: false,
+      );
+      _finished = true;
+      if (!mounted) return;
+      await showMiuixInfoDialog(
+        context,
+        title: '绑定成功',
+        message: '已完成网页登录并将会话同步到本机安全存储。',
+        confirmLabel: '完成',
+        dismissible: false,
+      );
+      if (mounted) AppNavigation.pop(context, true);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = '同步网页会话失败，请点击重试或完成同步');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _syncingWebView = false);
+      } else {
+        _syncingWebView = false;
+      }
+    }
   }
 
   /// debug 构建解锁日志入口后往页面装一个 vConsole：手机右下角会出现绿色按钮，
@@ -373,12 +577,20 @@ class _PortalBindPageState extends State<PortalBindPage> {
       password: password,
       rpId: PortalBindPage.portalHost,
     );
+    PasskeyBundle? previous;
+    var swappedForVerify = false;
     try {
-      await PortalBindingActions.instance.bind(bundle);
-      if (verifyOnline) {
+      if (!verifyOnline) {
+        await PortalBindingActions.instance.bind(bundle);
+      } else {
+        previous = await PasskeyStore.read();
+        await PasskeyStore.save(bundle);
+        await PortalSession.instance.clear(includeWebView: false);
+        swappedForVerify = true;
         await PortalSession.instance.verifyCredential(
           service: PortalServices.webvpn,
         );
+        await PortalBindingActions.instance.bind(bundle, clearSession: false);
       }
       if (!mounted) return;
       await showMiuixInfoDialog(
@@ -392,15 +604,39 @@ class _PortalBindPageState extends State<PortalBindPage> {
       );
       if (mounted) AppNavigation.pop(context, true);
     } on PortalLoginError catch (e) {
+      if (swappedForVerify) {
+        if (previous != null) {
+          await PasskeyStore.save(previous);
+        } else {
+          await PasskeyStore.delete();
+        }
+        await PortalSession.instance.clear(includeWebView: false);
+      }
       if (!mounted) return;
       setState(() {
         _error = e.message;
         if (e.code == 'captcha_required') _useWebViewTab = true;
       });
     } on PortalException catch (e) {
+      if (swappedForVerify) {
+        if (previous != null) {
+          await PasskeyStore.save(previous);
+        } else {
+          await PasskeyStore.delete();
+        }
+        await PortalSession.instance.clear(includeWebView: false);
+      }
       if (!mounted) return;
       setState(() => _error = e.message);
     } catch (_) {
+      if (swappedForVerify) {
+        if (previous != null) {
+          await PasskeyStore.save(previous);
+        } else {
+          await PasskeyStore.delete();
+        }
+        await PortalSession.instance.clear(includeWebView: false);
+      }
       if (!mounted) return;
       setState(() => _error = '绑定未完成，请检查网络后重试');
     } finally {
@@ -607,11 +843,18 @@ class _PortalBindPageState extends State<PortalBindPage> {
                     ),
                     if (error != null)
                       TextButton(onPressed: _retry, child: const Text('重试'))
-                    else if (!_finished)
+                    else if (!_finished) ...[
+                      TextButton(
+                        onPressed: _syncingWebView
+                            ? null
+                            : () => _completeWebViewBind(manual: true),
+                        child: const Text('完成同步'),
+                      ),
                       TextButton(
                         onPressed: _switchAccount,
                         child: const Text('换个账号'),
                       ),
+                    ],
                   ],
                 ),
               ),

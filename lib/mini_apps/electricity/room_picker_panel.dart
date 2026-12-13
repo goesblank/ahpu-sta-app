@@ -33,6 +33,8 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
   ElecOption? _building;
   ElecOption? _room;
 
+  final TextEditingController _roomTextController = TextEditingController();
+
   /// 正在加载的那一级（0/1/2），null 表示空闲。
   int? _loadingLevel;
   String? _error;
@@ -42,6 +44,12 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
   void initState() {
     super.initState();
     _loadCampuses();
+  }
+
+  @override
+  void dispose() {
+    _roomTextController.dispose();
+    super.dispose();
   }
 
   Future<void> _guard(int level, Future<void> Function() task) async {
@@ -66,13 +74,15 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
     if (!mounted) return;
     setState(() => _campuses = list);
     final preset = widget.initial;
-    if (preset == null) return;
-    final campus = _match(list, preset.campus);
+    final campus = preset != null
+        ? _match(list, preset.campus)
+        : (list.length == 1 ? list.first : null);
     if (campus == null) return;
     setState(() => _campus = campus);
     final buildings = await ElectricityApi.listBuildings(campus);
     if (!mounted) return;
     setState(() => _buildings = buildings);
+    if (preset == null) return;
     final building = _match(buildings, preset.building);
     if (building == null) return;
     setState(() => _building = building);
@@ -80,7 +90,12 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
     if (!mounted) return;
     setState(() {
       _rooms = rooms;
-      _room = _match(rooms, preset.room);
+      if (rooms.isEmpty) {
+        _room = preset.room;
+        _roomTextController.text = preset.room.name;
+      } else {
+        _room = _match(rooms, preset.room);
+      }
     });
   });
 
@@ -97,6 +112,7 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
       _campus = campus;
       _building = null;
       _room = null;
+      _roomTextController.clear();
       _buildings = null;
       _rooms = null;
     });
@@ -112,6 +128,7 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
     setState(() {
       _building = building;
       _room = null;
+      _roomTextController.clear();
       _rooms = null;
     });
     _guard(2, () async {
@@ -160,14 +177,27 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
             onChanged: _selectBuilding,
           ),
           const SizedBox(height: 10),
-          _Dropdown(
-            label: '房间',
-            items: _rooms,
-            value: _room,
-            loading: _loadingLevel == 2,
-            enabled: _building != null,
-            onChanged: (v) => setState(() => _room = v),
-          ),
+          if (_rooms != null && _rooms!.isEmpty && _building != null)
+            _RoomInput(
+              controller: _roomTextController,
+              onChanged: (raw) {
+                final trimmed = raw.trim();
+                setState(() {
+                  _room = trimmed.isEmpty
+                      ? null
+                      : ElecOption(name: trimmed, value: trimmed);
+                });
+              },
+            )
+          else
+            _Dropdown(
+              label: '房间',
+              items: _rooms,
+              value: _room,
+              loading: _loadingLevel == 2,
+              enabled: _building != null,
+              onChanged: (v) => setState(() => _room = v),
+            ),
           if (_error != null) ...[
             const SizedBox(height: 10),
             Text(
@@ -206,6 +236,41 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RoomInput extends StatelessWidget {
+  const _RoomInput({required this.controller, required this.onChanged});
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Row(
+      children: [
+        Text('房间', style: TextStyle(fontSize: 14, color: palette.labelText)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: TextField(
+            controller: controller,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.done,
+            onChanged: onChanged,
+            decoration: const InputDecoration(
+              hintText: '请输入房间号，如 312',
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

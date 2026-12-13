@@ -135,6 +135,20 @@ class ElectricityStore {
     await _writeJson(_syncStateFile, state);
   }
 
+  /// 读取或保存一卡通电控会话关联的卡账号（无则回退空串查询）。
+  static Future<String?> readCardAccount() async {
+    final value = (await _readJson(_syncStateFile))['cardAccount'];
+    return value is String && value.trim().isNotEmpty ? value.trim() : null;
+  }
+
+  static Future<void> saveCardAccount(String account) async {
+    final trimmed = account.trim();
+    if (trimmed.isEmpty) return;
+    final state = await _readJson(_syncStateFile);
+    state['cardAccount'] = trimmed;
+    await _writeJson(_syncStateFile, state);
+  }
+
   // ==================== 历史 ====================
 
   static const _historyFile = 'history.json';

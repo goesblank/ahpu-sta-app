@@ -58,5 +58,40 @@ void main() {
       );
       expect(AhpuWebVpnSpec.extractAccessToken(queryUri), 'DIRECT_456');
     });
+
+    test('prefers #pwdFromId form over preceding qrLogin/fidoLogin/dynamicLogin forms', () {
+      const html = '''
+      <form id="qrFormId" action="/authserver/login">
+        <input type="hidden" name="cllt" value="qrLogin" />
+        <input type="hidden" name="dllt" value="generalLogin" />
+        <input type="hidden" name="execution" value="e1s1" />
+      </form>
+      <form id="fidoFormId">
+        <input type="hidden" name="cllt" value="fidoLogin" />
+        <input type="hidden" name="execution" value="e1s1" />
+      </form>
+      <form class="loginFromClass" method="post" id="pwdFromId" action="/authserver/login">
+        <input type="hidden" id="cllt" name="cllt" value="userNameLogin" />
+        <input type="hidden" id="dllt" name="dllt" value="generalLogin" />
+        <input type="hidden" id="lt" name="lt" value="" />
+        <input type="hidden" id="pwdEncryptSalt" value="LiveSalt12345678" />
+        <input type="hidden" id="execution" name="execution" value="e1s2" />
+      </form>
+      ''';
+
+      final params = AhpuCasLogin.parseLoginForm(html);
+      expect(params, isNotNull);
+      expect(params!.execution, 'e1s2');
+      expect(params.salt, 'LiveSalt12345678');
+      expect(params.cllt, 'userNameLogin');
+      expect(params.dllt, 'generalLogin');
+    });
+
+    test('detects CAS unauthorized service error page', () {
+      const unauthorizedHtml =
+          '<html><title>统一身份认证</title><body>未认证服务</body></html>';
+      expect(AhpuCasLogin.isUnauthorizedServicePage(unauthorizedHtml), isTrue);
+      expect(AhpuCasLogin.isUnauthorizedServicePage('<form id="pwdFromId">'), isFalse);
+    });
   });
 }

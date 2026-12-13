@@ -243,6 +243,9 @@ class ElectricityController extends ChangeNotifier {
       SilentRefresh.failCurrent();
       // 凭据失效必须让用户重新绑定：这条提示不能跟着其他失败一起静默掉。
       if (revision == _bindingRevision) _error = e.message;
+    } on PortalLoginError catch (e) {
+      SilentRefresh.failCurrent();
+      if (userInitiated && revision == _bindingRevision) _error = e.message;
     } catch (_) {
       SilentRefresh.failCurrent();
       // 其余失败（网络、登录跳转、解析）已由 SilentRefresh 重试并写日志。

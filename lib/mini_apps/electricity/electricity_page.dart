@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_navigation.dart';
 import '../../core/colors.dart';
+import 'electricity_auth_page.dart';
 import 'electricity_controller.dart';
 import 'electricity_format.dart';
 import 'electricity_history_chart.dart';
@@ -52,6 +53,15 @@ class _ElectricityPageState extends State<ElectricityPage> {
     setState(() => _pickerOpen = false);
   }
 
+  Future<void> _openCardAuth() async {
+    final authorized = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const ElectricityAuthPage()),
+    );
+    if (authorized == true && mounted) {
+      await _controller.refresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -78,7 +88,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
                     _ActionRow(
                       icon: Icons.home_outlined,
                       label: c.room == null ? '绑定宿舍' : '更换宿舍',
-                      hint: '从区域、楼栋、房间列表中选择',
+                      hint: '选择楼栋并输入房间号',
                       expanded: _pickerOpen,
                       onTap: () => setState(() => _pickerOpen = !_pickerOpen),
                     ),
@@ -102,6 +112,17 @@ class _ElectricityPageState extends State<ElectricityPage> {
                           ),
                         ],
                       ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: Divider(height: 1, color: palette.rowDivider),
+                    ),
+                    _ActionRow(
+                      icon: Icons.credit_card_outlined,
+                      label: '一卡通电控授权',
+                      hint: '登录一卡通服务大厅并同步电控会话',
+                      expanded: false,
+                      onTap: _openCardAuth,
                     ),
                   ],
                 ),

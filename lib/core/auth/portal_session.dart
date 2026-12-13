@@ -927,6 +927,9 @@ class _PortalLandingSpec extends ServiceAuthSpec<Response<dynamic>> {
         context: {'status_code': response.statusCode},
       );
     }
+    if (casServiceUrl == PortalServices.webvpn) {
+      await AhpuWebVpnSpec.completeEnlinkExchange(transport, response);
+    }
     return response;
   }
 }

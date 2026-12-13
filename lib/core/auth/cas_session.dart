@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 
 import '../config/campus_config.dart';
 import '../network/vpn_log.dart';
-import '../network/webvpn_routing_interceptor.dart';
 import 'aia_trust.dart';
 import 'ahpu_cas_login.dart';
 import 'nuist_login.dart';
@@ -75,7 +74,7 @@ class CasSession {
             BaseOptions(
               connectTimeout: const Duration(seconds: 10),
               headers: {
-                'User-Agent': NuistLogin.userAgent,
+                'User-Agent': AhpuCasLogin.userAgent,
                 'Accept-Language': 'zh-CN,en;q=0.9,en-US;q=0.8',
               },
             ),
@@ -83,7 +82,6 @@ class CasSession {
           ..httpClientAdapter = IOHttpClientAdapter(
             createHttpClient: trust.createHttpClient,
           )
-          ..interceptors.add(WebVpnRoutingInterceptor())
           ..interceptors.add(
             PortalCookieManager(
               jar,

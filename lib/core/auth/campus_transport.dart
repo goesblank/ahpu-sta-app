@@ -520,7 +520,7 @@ class CampusTransport {
     final redirects = <RedirectRecord>[...response.redirects];
     final original = response.requestOptions;
     final origin = original.uri;
-    final max = original.extra['maxRedirects'] as int? ?? 10;
+    final max = original.extra['maxRedirects'] as int? ?? 15;
     final sameHost = original.extra['sameHostOnly'] == true;
     var hop = 0;
     while (isRedirect(current.statusCode)) {
@@ -545,7 +545,20 @@ class CampusTransport {
       }
       final Uri target;
       try {
-        target = current.realUri.resolve(location);
+        final resolved = current.realUri.resolve(location);
+        target =
+            resolved.scheme == 'http' &&
+                resolved.host.toLowerCase() ==
+                    CampusHosts.authserver.toLowerCase() &&
+                resolved.path.startsWith('/authserver/')
+            ? Uri(
+                scheme: 'https',
+                host: resolved.host,
+                path: resolved.path,
+                query: resolved.hasQuery ? resolved.query : null,
+                fragment: resolved.hasFragment ? resolved.fragment : null,
+              )
+            : resolved;
       } on FormatException catch (error, stack) {
         Error.throwWithStackTrace(
           PortalLoginError(

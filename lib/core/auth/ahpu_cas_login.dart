@@ -130,12 +130,13 @@ class AhpuCasLogin {
     final form = <String, String>{
       'username': studentId,
       'password': encryptedPwd,
+      'captcha': '',
       'execution': params.execution,
       '_eventId': params.eventId,
       'cllt': params.cllt,
       'dllt': params.dllt,
       'rmShown': params.rmShown,
-      if (params.lt != null && params.lt!.isNotEmpty) 'lt': params.lt!,
+      'lt': params.lt ?? '',
     };
 
     final response = await http.post(
@@ -180,6 +181,27 @@ class AhpuCasLogin {
     return '$base$loginPath?service=$encoded';
   }
 
+  static final _pwdFormPattern = RegExp(
+    r'''<form\b[^>]*\bid\s*=\s*["']pwdFromId["'][^>]*>[\s\S]*?</form>''',
+    caseSensitive: false,
+  );
+  static const _nonPasswordClltValues = {
+    'qrLogin',
+    'fidoLogin',
+    'dynamicLogin',
+  };
+
+  /// 判断页面是否为金智 CAS「未认证服务 / 未获授权」错误页。
+  @visibleForTesting
+  static bool isUnauthorizedServicePage(String html) {
+    final lower = html.toLowerCase();
+    return html.contains('未认证服务') ||
+        html.contains('未获授权') ||
+        html.contains('应用程序未获授权') ||
+        html.contains('不允许使用') ||
+        lower.contains('not authorized to use cas');
+  }
+
   /// 从金智 CAS 登录页 HTML 中提取隐藏表单字段与 AES 加密盐。
   @visibleForTesting
   static CasLoginFormParams? parseLoginForm(String html) {
@@ -188,20 +210,31 @@ class AhpuCasLogin {
         .replaceAll('&#39;', "'")
         .replaceAll('&#x2F;', '/')
         .replaceAll('&amp;', '&');
-    final execution = _extractInputValue(unescaped, 'execution');
+    final scope = _pwdFormPattern.firstMatch(unescaped)?.group(0) ?? unescaped;
+    final execution =
+        _extractInputValue(scope, 'execution') ??
+        _extractInputValue(unescaped, 'execution');
     if (execution == null || execution.isEmpty) return null;
 
     final salt =
+        _extractInputValue(scope, 'pwdEncryptSalt') ??
+        _extractInputValue(scope, 'pwdDefaultEncryptSalt') ??
         _extractInputValue(unescaped, 'pwdEncryptSalt') ??
         _extractInputValue(unescaped, 'pwdDefaultEncryptSalt') ??
         _extractJsVar(unescaped, 'pwdDefaultEncryptSalt') ??
         _extractJsVar(unescaped, 'pwdEncryptSalt') ??
         '';
-    final lt = _extractInputValue(unescaped, 'lt');
-    final dllt = _extractInputValue(unescaped, 'dllt') ?? 'userNamePasswordLogin';
-    final cllt = _extractInputValue(unescaped, 'cllt') ?? 'userNameLogin';
-    final eventId = _extractInputValue(unescaped, '_eventId') ?? 'submit';
-    final rmShown = _extractInputValue(unescaped, 'rmShown') ?? '1';
+    final lt = _extractInputValue(scope, 'lt');
+    final dllt = _extractInputValue(scope, 'dllt') ?? 'generalLogin';
+    final rawCllt = _extractInputValue(scope, 'cllt');
+    final cllt =
+        rawCllt == null ||
+            rawCllt.isEmpty ||
+            _nonPasswordClltValues.contains(rawCllt)
+        ? 'userNameLogin'
+        : rawCllt;
+    final eventId = _extractInputValue(scope, '_eventId') ?? 'submit';
+    final rmShown = _extractInputValue(scope, 'rmShown') ?? '1';
 
     return CasLoginFormParams(
       execution: execution,
@@ -256,7 +289,17 @@ class AhpuCasLogin {
     );
     if (!landed.contains(loginPath)) return (null, landed);
 
-    final params = parseLoginForm('${response.data}');
+    final body = '${response.data}';
+    if (isUnauthorizedServicePage(body)) {
+      throw PortalLoginError(
+        '该校园服务暂未接入统一身份认证或回调地址未授权',
+        code: 'service_not_authorized',
+        stage: 'cas.opening',
+        context: {'status_code': response.statusCode},
+      );
+    }
+
+    final params = parseLoginForm(body);
     if (response.statusCode != 200 || params == null) {
       throw PortalLoginError(
         '统一身份认证页面结构异常或正在维护，请稍后再试',

@@ -418,22 +418,56 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
     return null;
   }
 
+  /// 从落地响应或其重定向记录中提取 Enlink `accessToken`。
+  static String? extractAccessTokenFromResponse(Response<dynamic> response) {
+    final fromReal = extractAccessToken(response.realUri);
+    if (fromReal != null && fromReal.isNotEmpty) return fromReal;
+    for (final hop in response.redirects.reversed) {
+      final fromHop = extractAccessToken(hop.location);
+      if (fromHop != null && fromHop.isNotEmpty) return fromHop;
+    }
+    return null;
+  }
+
+  /// 用 Enlink 回调 `accessToken` 换取 `:10443` 代理会话 Cookie（仅跟随 webvpn 网关跳转）。
+  static Future<void> completeEnlinkExchange(
+    CampusTransport transport,
+    Response<dynamic> landed, {
+    String? targetUrl,
+  }) async {
+    final token = extractAccessTokenFromResponse(landed);
+    if (token == null || token.isEmpty) return;
+    final openUri = Uri.https(
+      CampusHosts.webvpn,
+      '/enclient/api/users/url/open',
+      {
+        'url': targetUrl ?? 'http://${CampusHosts.jwxt}/ahpu/login.action',
+        'entoken': token,
+      },
+    );
+    var res = await transport.get(openUri, followRedirects: false);
+    for (var hop = 0; hop < 4 && CampusTransport.isRedirect(res.statusCode); hop++) {
+      final location = res.headers.value('location');
+      if (location == null || location.isEmpty) break;
+      final next = res.realUri.resolve(location);
+      if (next.host.toLowerCase() != CampusHosts.webvpn.toLowerCase()) break;
+      res = await transport.get(next, followRedirects: false);
+    }
+    if ((res.statusCode ?? 0) >= 400) {
+      throw PortalLoginError(
+        'WebVPN 会话换票失败，请稍后重试',
+        code: 'webvpn_exchange_rejected',
+        stage: 'webvpn.exchange',
+        context: {'status_code': res.statusCode},
+      );
+    }
+  }
+
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
     final landed = await transport.get(casLandingUri);
     _validateLanding(landed);
-    final token = extractAccessToken(landed.realUri);
-    if (token != null && token.isNotEmpty) {
-      final openUri = Uri.https(
-        CampusHosts.webvpn,
-        '/enclient/api/users/url/open',
-        {
-          'url': 'http://${CampusHosts.jwxt}/ahpu/login.action',
-          'entoken': token,
-        },
-      );
-      _validateLanding(await transport.get(openUri));
-    }
+    await completeEnlinkExchange(transport, landed);
   }
 
   @override
@@ -551,7 +585,7 @@ Future<void> _landWithEnlinkFallback(
 ) async {
   final landed = await transport.get(casLandingUri);
   _validateLanding(landed);
-  final token = AhpuWebVpnSpec.extractAccessToken(landed.realUri);
+  final token = AhpuWebVpnSpec.extractAccessTokenFromResponse(landed);
   if (token == null || token.isEmpty) return;
   final openUri = Uri.https(
     CampusHosts.webvpn,
