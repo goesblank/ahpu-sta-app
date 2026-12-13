@@ -138,7 +138,7 @@ class WebVpnUrlCodec {
     Uint8List? ivOverride,
   }) {
     if (input.isEmpty) return Uint8List(0);
-    final cipher = CFBBlockCipher(AESEngine(), 128)
+    final cipher = CFBBlockCipher(AESEngine(), 16)
       ..init(
         encrypt,
         ParametersWithIV<KeyParameter>(KeyParameter(_key), ivOverride ?? _iv),

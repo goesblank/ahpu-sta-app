@@ -320,7 +320,7 @@ void main() {
     api.close();
     expect(adapter.closed, isFalse);
     dio.close();
-  });
+  }, skip: kCampusShuttlePageUrl.isEmpty ? '安工程版已停用原校小公交接口' : null);
 
   test('状态接口 401/403 重建独立jsession后只重试一次', () async {
     for (final status in [401, 403]) {
@@ -360,7 +360,7 @@ void main() {
         dio.close(force: true);
       }
     }
-  });
+  }, skip: kCampusShuttlePageUrl.isEmpty ? '安工程版已停用原校小公交接口' : null);
 
   test('批量查询全部一位两位NXD编号，筛选完整编号并按vid去重', () async {
     final dio = Dio();
@@ -429,7 +429,7 @@ void main() {
       api.close();
       dio.close();
     }
-  });
+  }, skip: kCampusShuttlePageUrl.isEmpty ? '安工程版已停用原校小公交接口' : null);
 
   test('网页不能引入新的接口主机', () async {
     final dio = Dio()
