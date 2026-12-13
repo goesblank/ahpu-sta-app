@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -100,27 +99,17 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
       _mockPrompt = false;
     });
     try {
-      final picked = await FilePicker.platform.pickFiles(
-        type: FileType.any,
-        withData: true,
+      final file = await FilePicker.pickFile(
+        dialogTitle: '选择 .wakeup_schedule 文件',
       );
       if (!mounted) return;
-      if (picked == null || picked.files.isEmpty) {
+      if (file == null) {
         setState(() => _parsing = false);
         return;
       }
-      final file = picked.files.single;
-      final String content;
-      if (file.bytes != null) {
-        content = utf8.decode(file.bytes!, allowMalformed: true);
-      } else if (file.path != null && file.path!.isNotEmpty) {
-        content = await File(file.path!).readAsString();
-      } else {
-        throw const TimetableImportException(
-          '无法读取所选文件内容，请重试',
-          code: 'import_file_unreadable',
-        );
-      }
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      final content = utf8.decode(bytes, allowMalformed: true);
       final result = await _log.operation(
         'parse_file',
         () async => TimetableImportApi.parseLocalScheduleText(content),
