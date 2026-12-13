@@ -149,6 +149,14 @@ class ElectricityStore {
     await _writeJson(_syncStateFile, state);
   }
 
+  /// 清除已失效的一卡通电控账号缓存。
+  static Future<void> clearCardAccount() async {
+    final state = await _readJson(_syncStateFile);
+    if (!state.containsKey('cardAccount')) return;
+    state.remove('cardAccount');
+    await _writeJson(_syncStateFile, state);
+  }
+
   // ==================== 历史 ====================
 
   static const _historyFile = 'history.json';

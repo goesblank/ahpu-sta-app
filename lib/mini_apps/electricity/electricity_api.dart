@@ -31,6 +31,10 @@ class ElectricityApi {
   static final Uri ahpuCardPortalUri = Uri.parse(
     'http://${CampusHosts.tysf}:8053/',
   );
+  /// 一卡通服务大厅（:8053）单点免登跳转至电控查询页（:8063）的入口。
+  static final Uri ahpuCardToElecUri = Uri.parse(
+    'http://${CampusHosts.tysf}:8053/PPage/ComePage?flowID=177',
+  );
   static const ahpuAid = '0030000000002501';
   static const ahpuDefaultArea = ElecOption(name: '安徽工程大学', value: '安徽工程大学');
 
@@ -174,6 +178,38 @@ class ElectricityApi {
     };
   }
 
+  /// 从 `Tsm.html` 请求/响应或已登录的 `checkEle.html` 源码中提取新中新内部 `account` 编号。
+  @visibleForTesting
+  static String? extractCardAccountFromText(String raw) {
+    if (raw.trim().isEmpty) return null;
+    final candidates = <String>[raw];
+    if (raw.contains('%22') || raw.contains('%7B') || raw.contains('%7b')) {
+      try {
+        candidates.add(Uri.decodeQueryComponent(raw));
+      } catch (_) {}
+    }
+    final patterns = <RegExp>[
+      RegExp(r'"account"\s*:\s*"(\d{4,12})"'),
+      RegExp(r"account\s*[:=]\s*['\x22](\d{4,12})['\x22]"),
+      RegExp(
+        r'''<(?:input|option)\b[^>]*(?:id|name)\s*=\s*["'][^"']*account[^"']*["'][^>]*value\s*=\s*["'](\d{4,12})["']''',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'''<(?:input|option)\b[^>]*value\s*=\s*["'](\d{4,12})["'][^>]*(?:id|name)\s*=\s*["'][^"']*account[^"']*["']''',
+        caseSensitive: false,
+      ),
+    ];
+    for (final text in candidates) {
+      for (final pattern in patterns) {
+        final match = pattern.firstMatch(text);
+        final value = match?.group(1)?.trim();
+        if (value != null && value.isNotEmpty) return value;
+      }
+    }
+    return null;
+  }
+
   /// 解析新中新 `query_elec_roominfo` 响应，未登录时抛出 [PortalLoginError]。
   @visibleForTesting
   static double parseAhpuRoomInfoResponse(Object? raw, {int? statusCode}) {
@@ -248,6 +284,15 @@ class ElectricityApi {
           stage: 'tysf.balance',
         );
       }
+      if (retcode == '60037' ||
+          errmsg.contains('帐户不存在') ||
+          errmsg.contains('账户不存在')) {
+        throw const PortalLoginError(
+          '一卡通电控账号未就绪或已失效，请重新点击「一卡通电控授权」并进入电控查询页后完成授权',
+          code: 'elec_account_invalid',
+          stage: 'tysf.balance',
+        );
+      }
       throw DiagnosticException(
         prefixedServerMessage(
           '电费查询失败：',
@@ -277,6 +322,71 @@ class ElectricityApi {
     return parsed;
   }
 
+  static Future<Response<dynamic>> _postAhpuTsm(
+    Map<String, String> form, {
+    PortalSession? session,
+  }) {
+    final headers = {
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Origin': 'http://${CampusHosts.tysf}:8063',
+      'Referer': ahpuReferer.toString(),
+    };
+    if (debugAhpuDio case final client?) {
+      return client.postUri<String>(
+        ahpuTsmApi,
+        data: form,
+        options: Options(
+          headers: headers,
+          contentType: Headers.formUrlEncodedContentType,
+          responseType: ResponseType.plain,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 600,
+        ),
+      );
+    }
+    final portal = session ?? PortalSession.instance;
+    return portal.http.post(
+      ahpuTsmApi,
+      data: form,
+      headers: headers,
+      contentType: Headers.formUrlEncodedContentType,
+      responseType: ResponseType.plain,
+    );
+  }
+
+  /// 利用已同步的 `:8063` 会话读取 `checkEle.html`，尝试恢复新中新内部 `account` 编号。
+  static Future<String?> _discoverAhpuCardAccount({
+    PortalSession? session,
+  }) async {
+    try {
+      final Response<dynamic> response;
+      if (debugAhpuDio case final client?) {
+        response = await client.getUri<String>(
+          ahpuReferer,
+          options: Options(
+            responseType: ResponseType.plain,
+            followRedirects: false,
+            validateStatus: (status) => status != null && status < 600,
+          ),
+        );
+      } else {
+        final portal = session ?? PortalSession.instance;
+        response = await portal.http.get(
+          ahpuReferer,
+          responseType: ResponseType.plain,
+        );
+      }
+      if ((response.statusCode ?? 0) >= 200 &&
+          (response.statusCode ?? 0) < 300) {
+        return extractCardAccountFromText('${response.data ?? ''}');
+      }
+    } catch (_) {
+      // 探测失败时交由上层按原异常引导重新授权。
+    }
+    return null;
+  }
+
   /// 查询剩余电量（度）。
   static Future<double> queryBalance(
     ElecRoom room, {
@@ -286,42 +396,49 @@ class ElectricityApi {
     'balance.query',
     () async {
       if (debugExecutor == null) {
-        final account =
+        var account =
             cardAccount ?? (await ElectricityStore.readCardAccount()) ?? '';
-        final form = buildAhpuRoomInfoForm(room, account: account);
-        final headers = {
-          'Accept': 'application/json, text/javascript, */*; q=0.01',
-          'X-Requested-With': 'XMLHttpRequest',
-          'Origin': 'http://${CampusHosts.tysf}:8063',
-          'Referer': ahpuReferer.toString(),
-        };
-        final Response<dynamic> response;
-        if (debugAhpuDio case final client?) {
-          response = await client.postUri<String>(
-            ahpuTsmApi,
-            data: form,
-            options: Options(
-              headers: headers,
-              contentType: Headers.formUrlEncodedContentType,
-              responseType: ResponseType.plain,
-              followRedirects: false,
-              validateStatus: (status) => status != null && status < 600,
-            ),
+        if (account.isEmpty) {
+          final discovered = await _discoverAhpuCardAccount(session: session);
+          if (discovered != null && discovered.isNotEmpty) {
+            account = discovered;
+            if (cardAccount == null) {
+              await ElectricityStore.saveCardAccount(discovered);
+            }
+          }
+        }
+        final response = await _postAhpuTsm(
+          buildAhpuRoomInfoForm(room, account: account),
+          session: session,
+        );
+        try {
+          return parseAhpuRoomInfoResponse(
+            response.data,
+            statusCode: response.statusCode,
           );
-        } else {
-          final portal = session ?? PortalSession.instance;
-          response = await portal.http.post(
-            ahpuTsmApi,
-            data: form,
-            headers: headers,
-            contentType: Headers.formUrlEncodedContentType,
-            responseType: ResponseType.plain,
+        } on PortalLoginError catch (error) {
+          if (error.code != 'elec_account_invalid') rethrow;
+          if (cardAccount == null) {
+            await ElectricityStore.clearCardAccount();
+          }
+          final discovered = await _discoverAhpuCardAccount(session: session);
+          if (discovered == null ||
+              discovered.isEmpty ||
+              discovered == account) {
+            rethrow;
+          }
+          if (cardAccount == null) {
+            await ElectricityStore.saveCardAccount(discovered);
+          }
+          final retried = await _postAhpuTsm(
+            buildAhpuRoomInfoForm(room, account: discovered),
+            session: session,
+          );
+          return parseAhpuRoomInfoResponse(
+            retried.data,
+            statusCode: retried.statusCode,
           );
         }
-        return parseAhpuRoomInfoResponse(
-          response.data,
-          statusCode: response.statusCode,
-        );
       }
 
       final data = await _post(

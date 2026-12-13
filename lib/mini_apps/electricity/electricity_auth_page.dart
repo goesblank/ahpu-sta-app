@@ -36,6 +36,7 @@ class ElectricityAuthPage extends StatefulWidget {
 class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
   static final _log = AppLog.logger('electricity.auth');
   static final _ipv4Pattern = RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}$');
+  static const _accountChannelName = 'AhpuElecBridge';
 
   late final WebViewController _controller;
   late final WebDiagnostics _diagnostics;
@@ -45,6 +46,7 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
   bool _syncing = false;
   bool _finished = false;
   bool _canGoBack = false;
+  String? _capturedCardAccount;
   String? _error;
 
   @override
@@ -52,6 +54,16 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel(
+        _accountChannelName,
+        onMessageReceived: (message) {
+          final acc = message.message.trim();
+          if (RegExp(r'^\d{4,12}$').hasMatch(acc)) {
+            _capturedCardAccount = acc;
+            unawaited(ElectricityStore.saveCardAccount(acc));
+          }
+        },
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (p) {
@@ -136,6 +148,53 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
               window.location.href = a.href;
             }
           }, true);
+          function reportAccount(raw) {
+            if (!raw || typeof raw !== 'string') return;
+            var text = raw;
+            try {
+              if (text.indexOf('%22') >= 0 || text.indexOf('%7B') >= 0 || text.indexOf('%7b') >= 0) {
+                text = decodeURIComponent(text.replace(/\\+/g, ' '));
+              }
+            } catch (_) {}
+            var m = text.match(/"account"\\s*:\\s*"(\\d{4,12})"/);
+            if (m && m[1]) {
+              window.__ahpuCardAccount = m[1];
+              if (window.$_accountChannelName && window.$_accountChannelName.postMessage) {
+                window.$_accountChannelName.postMessage(m[1]);
+              }
+            }
+          }
+          var origXhrOpen = XMLHttpRequest.prototype.open;
+          var origXhrSend = XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.open = function(method, url) {
+            this.__ahpuUrl = typeof url === 'string' ? url : '';
+            return origXhrOpen.apply(this, arguments);
+          };
+          XMLHttpRequest.prototype.send = function(body) {
+            var u = this.__ahpuUrl || '';
+            if (u.indexOf('Tsm.html') >= 0) {
+              if (typeof body === 'string') reportAccount(body);
+              this.addEventListener('load', function() {
+                try { reportAccount(this.responseText); } catch (_) {}
+              });
+            }
+            return origXhrSend.apply(this, arguments);
+          };
+          if (typeof window.fetch === 'function') {
+            var origFetch = window.fetch;
+            window.fetch = function(input, init) {
+              var u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+              if (u.indexOf('Tsm.html') >= 0 && init && typeof init.body === 'string') {
+                reportAccount(init.body);
+              }
+              return origFetch.apply(this, arguments).then(function(resp) {
+                if (u.indexOf('Tsm.html') >= 0 && resp && resp.clone) {
+                  resp.clone().text().then(reportAccount).catch(function() {});
+                }
+                return resp;
+              });
+            };
+          }
         })();
       ''');
     } catch (_) {
@@ -146,7 +205,13 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
   Future<void> _openElecPortal() async {
     if (!mounted) return;
     setState(() => _error = null);
-    await _controller.loadRequest(ElectricityApi.ahpuReferer);
+    final currentUrl = await _controller.currentUrl() ?? '';
+    if (!mounted) return;
+    final uri = Uri.tryParse(currentUrl);
+    final target = (uri != null && uri.port == 8053)
+        ? ElectricityApi.ahpuCardToElecUri
+        : ElectricityApi.ahpuReferer;
+    await _controller.loadRequest(target);
   }
 
   Future<void> _refreshCanGoBack() async {
@@ -168,24 +233,35 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
   }
 
   Future<void> _captureCardAccount() async {
+    if (_capturedCardAccount case final captured? when captured.isNotEmpty) {
+      await ElectricityStore.saveCardAccount(captured);
+      return;
+    }
     try {
       final raw = await _controller.runJavaScriptReturningResult('''
         (function() {
-          var el = document.querySelector('input[name="account"], #account');
-          if (el && el.value) return String(el.value);
-          var text = document.body ? document.body.innerText : '';
-          var m = text.match(/(?:账号|卡号)[：:\\s]*(\\d{4,12})/);
+          if (window.__ahpuCardAccount && /^\\d{4,12}\$/.test(String(window.__ahpuCardAccount))) {
+            return String(window.__ahpuCardAccount);
+          }
+          var el = document.querySelector('select[id*="acc"], select[name*="acc"], input[name="account"], #account');
+          if (el && el.value && /^\\d{4,12}\$/.test(String(el.value).trim())) {
+            return String(el.value).trim();
+          }
+          var html = document.documentElement ? document.documentElement.innerHTML : '';
+          var m = html.match(/"account"\\s*:\\s*"(\\d{4,12})"/) ||
+                  html.match(/account\\s*[:=]\\s*['"](\\d{4,12})['"]/);
           return m ? m[1] : '';
         })();
       ''');
       final decoded = raw is String && raw.startsWith('"')
           ? jsonDecode(raw)
           : raw;
-      if (decoded is String && decoded.trim().isNotEmpty) {
+      if (decoded is String && RegExp(r'^\d{4,12}$').hasMatch(decoded.trim())) {
+        _capturedCardAccount = decoded.trim();
         await ElectricityStore.saveCardAccount(decoded.trim());
       }
     } catch (_) {
-      // 无法提取卡号时保持默认空串，不影响 Tsm.html 查询。
+      // 无法提取卡号时由 ElectricityApi 在查询阶段再从 checkEle.html 兜底恢复。
     }
   }
 
@@ -211,7 +287,10 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
         final currentUrl = await _controller.currentUrl() ?? '';
         final uri = Uri.tryParse(currentUrl);
         if (uri == null || uri.port != 8063) {
-          await _controller.loadRequest(ElectricityApi.ahpuReferer);
+          final target = (uri != null && uri.port == 8053)
+              ? ElectricityApi.ahpuCardToElecUri
+              : ElectricityApi.ahpuReferer;
+          await _controller.loadRequest(target);
           if (!mounted) return;
           setState(() {
             _error = '正在为你打开电控查询页，待页面加载完成后请再次点击「完成授权」';

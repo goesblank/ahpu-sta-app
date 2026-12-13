@@ -9,8 +9,24 @@ import 'package:ahpu_campus_app/mini_apps/electricity/electricity_api.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_auth_page.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_models.dart';
 import 'package:cookie_jar/cookie_jar.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _StubElecAdapter implements HttpClientAdapter {
+  _StubElecAdapter(this.handler);
+  final ResponseBody Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
 
 class _MemoryStorage implements Storage {
   final Map<String, String> _values = {};
@@ -139,6 +155,99 @@ void main() {
           ),
         ),
       );
+
+      expect(
+        () => ElectricityApi.parseAhpuRoomInfoResponse(
+          jsonEncode({
+            'query_elec_roominfo': {'retcode': '60037', 'errmsg': '帐户不存在！'},
+          }),
+        ),
+        throwsA(
+          isA<PortalLoginError>().having(
+            (e) => e.code,
+            'code',
+            'elec_account_invalid',
+          ),
+        ),
+      );
+    });
+
+    test('extracts Synjones card account from Tsm payloads and checkEle HTML', () {
+      expect(
+        ElectricityApi.extractCardAccountFromText(
+          '{"query_accinfo":{"retcode":"0","account":"123456"}}',
+        ),
+        '123456',
+      );
+      expect(
+        ElectricityApi.extractCardAccountFromText(
+          'jsondata=%7B%22query_elec_area%22%3A%7B%22account%22%3A%22654321%22%7D%7D',
+        ),
+        '654321',
+      );
+      expect(
+        ElectricityApi.extractCardAccountFromText(
+          '<input type="hidden" id="account" value="98765" />',
+        ),
+        '98765',
+      );
+      expect(ElectricityApi.extractCardAccountFromText('no account'), isNull);
+    });
+
+    test('recovers from 60037 by discovering card account from checkEle.html and retrying', () async {
+      final queriedAccounts = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _StubElecAdapter((options) {
+          if (options.uri.path.endsWith('/checkEle.html')) {
+            return ResponseBody.fromString(
+              '<script>var account = "52885";</script>',
+              200,
+            );
+          }
+          final body = options.data;
+          final jsondata = body is Map ? '${body['jsondata'] ?? ''}' : '';
+          final decoded = jsonDecode(jsondata) as Map<String, dynamic>;
+          final acc =
+              '${(decoded['query_elec_roominfo'] as Map)['account'] ?? ''}';
+          queriedAccounts.add(acc);
+          if (acc != '52885') {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'query_elec_roominfo': {
+                  'retcode': '60037',
+                  'errmsg': '帐户不存在！',
+                },
+              }),
+              200,
+            );
+          }
+          return ResponseBody.fromString(
+            jsonEncode({
+              'query_elec_roominfo': {
+                'retcode': '0',
+                'errmsg': '剩余电量88.50度',
+              },
+            }),
+            200,
+          );
+        });
+      ElectricityApi.debugAhpuDio = dio;
+      addTearDown(() {
+        ElectricityApi.debugAhpuDio = null;
+        dio.close(force: true);
+      });
+
+      const room = ElecRoom(
+        campus: ElectricityApi.ahpuDefaultArea,
+        building: ElecOption(name: '梦溪7-5栋', value: '69'),
+        room: ElecOption(name: '312', value: '312'),
+      );
+      final kwh = await ElectricityApi.queryBalance(
+        room,
+        cardAccount: '999999999',
+      );
+      expect(kwh, 88.5);
+      expect(queriedAccounts, ['999999999', '52885']);
     });
   });
 
