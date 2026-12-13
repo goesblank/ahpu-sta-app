@@ -1,12 +1,34 @@
 import 'dart:convert';
 
+import 'package:ahpu_campus_app/core/auth/portal_cookie_store.dart';
 import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
 import 'package:ahpu_campus_app/core/auth/webview_cookie_bridge.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
 import 'package:ahpu_campus_app/core/logging/diagnostic_error.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_api.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_auth_page.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_models.dart';
+import 'package:cookie_jar/cookie_jar.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _MemoryStorage implements Storage {
+  final Map<String, String> _values = {};
+  @override
+  Future<void> init(bool persistSession, bool ignoreExpires) async {}
+  @override
+  Future<String?> read(String key) async => _values[key];
+  @override
+  Future<void> write(String key, String value) async => _values[key] = value;
+  @override
+  Future<void> delete(String key) async => _values.remove(key);
+  @override
+  Future<void> deleteAll(List<String> keys) async {
+    for (final k in keys) {
+      _values.remove(k);
+    }
+  }
+}
 
 void main() {
   group('AHPU Electricity API (Synjones TSM)', () {
@@ -140,6 +162,37 @@ void main() {
       expect(ElectricityAuthPage.hasElecJsessionId('JSESSIONID= ; route=1'), isFalse);
       expect(
         ElectricityAuthPage.hasElecJsessionId('ASP.NET_SessionId=abc; JSESSIONID=xyz123'),
+        isTrue,
+      );
+    });
+
+    test('syncs :8063 JSESSIONID with root path so Tsm.html receives it', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('ahpu/webview_cookies');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'getCookies') return null;
+        final url = (call.arguments as Map)['url'] as String;
+        if (url.contains(':8063')) return 'JSESSIONID=elec_8063_ok';
+        return 'ASP.NET_SessionId=portal_8053';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final store = PortalCookieStore(storage: _MemoryStorage());
+      final webUrl = 'http://${CampusHosts.tysf}:8063/web/';
+      final count = await WebViewCookieBridge.syncUrlsToPortalStore(
+        [ElectricityApi.ahpuTsmApi.toString(), webUrl],
+        store: store,
+        pathOverrides: const {'JSESSIONID': '/'},
+      );
+      expect(count, 2);
+
+      final cookies = await store.openJar().loadForRequest(
+        ElectricityApi.ahpuTsmApi,
+      );
+      expect(
+        cookies.any((c) => c.name == 'JSESSIONID' && c.value == 'elec_8063_ok'),
         isTrue,
       );
     });

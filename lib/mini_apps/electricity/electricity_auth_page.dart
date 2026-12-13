@@ -60,6 +60,10 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
             if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+              _log.debug(
+                'navigation.blocked_scheme',
+                fields: {'scheme': uri?.scheme ?? 'invalid'},
+              );
               return NavigationDecision.prevent;
             }
             if ((uri.port == 8053 || uri.port == 8063) &&
@@ -88,6 +92,7 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
           onPageFinished: (url) {
             _diagnostics.pageFinished(url);
             unawaited(_refreshCanGoBack());
+            unawaited(_installSameWindowBridge());
           },
         ),
       );
@@ -108,6 +113,40 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
     await _vpn.prepare();
     if (!mounted) return;
     await _controller.loadRequest(ElectricityApi.ahpuCardPortalUri);
+  }
+
+  Future<void> _installSameWindowBridge() async {
+    try {
+      await _controller.runJavaScript('''
+        (function() {
+          if (window.__ahpuSameWindowInstalled) return;
+          window.__ahpuSameWindowInstalled = true;
+          var origOpen = window.open;
+          window.open = function(url) {
+            if (url && typeof url === 'string') {
+              window.location.href = url;
+              return window;
+            }
+            return origOpen ? origOpen.apply(window, arguments) : window;
+          };
+          document.addEventListener('click', function(e) {
+            var a = e.target && e.target.closest ? e.target.closest('a[target="_blank"]') : null;
+            if (a && a.href) {
+              e.preventDefault();
+              window.location.href = a.href;
+            }
+          }, true);
+        })();
+      ''');
+    } catch (_) {
+      // 忽略页面跳转或销毁过程中的脚本注入失败。
+    }
+  }
+
+  Future<void> _openElecPortal() async {
+    if (!mounted) return;
+    setState(() => _error = null);
+    await _controller.loadRequest(ElectricityApi.ahpuReferer);
   }
 
   Future<void> _refreshCanGoBack() async {
@@ -157,28 +196,38 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
       _error = null;
     });
     try {
-      final tsmHeader = await WebViewCookieBridge.getCookieHeader(
-        ElectricityApi.ahpuTsmApi.toString(),
-      );
-      final webHeader = await WebViewCookieBridge.getCookieHeader(
-        'http://${CampusHosts.tysf}:8063/web/',
-      );
+      final tsmUrl = ElectricityApi.ahpuTsmApi.toString();
+      final webUrl = 'http://${CampusHosts.tysf}:8063/web/';
+      final rootElecUrl = 'http://${CampusHosts.tysf}:8063/';
+      final tsmHeader = await WebViewCookieBridge.getCookieHeader(tsmUrl);
+      final webHeader = await WebViewCookieBridge.getCookieHeader(webUrl);
+      final rootHeader = await WebViewCookieBridge.getCookieHeader(rootElecUrl);
       final hasElecSession =
           ElectricityAuthPage.hasElecJsessionId(tsmHeader) ||
-          ElectricityAuthPage.hasElecJsessionId(webHeader);
+          ElectricityAuthPage.hasElecJsessionId(webHeader) ||
+          ElectricityAuthPage.hasElecJsessionId(rootHeader);
       if (!mounted) return;
       if (!hasElecSession) {
+        final currentUrl = await _controller.currentUrl() ?? '';
+        final uri = Uri.tryParse(currentUrl);
+        if (uri == null || uri.port != 8063) {
+          await _controller.loadRequest(ElectricityApi.ahpuReferer);
+          if (!mounted) return;
+          setState(() {
+            _error = '正在为你打开电控查询页，待页面加载完成后请再次点击「完成授权」';
+          });
+          return;
+        }
         setState(() {
-          _error = '尚未获取到电控页面会话，请先点击进入「电控缴费 / 电费查询」页面后再点完成授权';
+          _error = '尚未检测到电控会话，请等待电控页面加载完成后再次点击「完成授权」';
         });
         return;
       }
       await _captureCardAccount();
-      final count = await WebViewCookieBridge.syncUrlsToPortalStore([
-        ElectricityApi.ahpuTsmApi.toString(),
-        'http://${CampusHosts.tysf}:8063/web/',
-        ElectricityApi.ahpuCardPortalUri.toString(),
-      ]);
+      final count = await WebViewCookieBridge.syncUrlsToPortalStore(
+        [tsmUrl, webUrl, rootElecUrl],
+        pathOverrides: const {'JSESSIONID': '/'},
+      );
       if (!mounted) return;
       if (count == 0) {
         setState(() {
@@ -221,6 +270,10 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
         appBar: AppBar(
           title: const Text('一卡通电控授权'),
           actions: [
+            TextButton(
+              onPressed: _syncing ? null : _openElecPortal,
+              child: const Text('电控页'),
+            ),
             TextButton(
               onPressed: _syncing ? null : _syncSession,
               child: const Text('完成授权'),
