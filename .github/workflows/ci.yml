@@ -108,17 +108,19 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      # 启动图标必须由 assets/images/app_icon.png 经 flutter_launcher_icons 生成，且已提交。
+      # 校验启动图标源图与 flutter_launcher_icons 生成流程；忽略纯 PNG 编码字节差异，但禁止漏提交 XML 或新增资源。
       - name: Check launcher icons
         run: |
           set -euo pipefail
+          test -s assets/images/app_icon.png
           dart run flutter_launcher_icons
-          if ! git diff --exit-code -- android/app/src/main/res \
-            || [ -n "$(git status --porcelain -- android/app/src/main/res)" ]; then
+          if ! git diff --exit-code -- 'android/app/src/main/res/**/*.xml' \
+            || git status --porcelain -- android/app/src/main/res | grep -qE '^\?\?'; then
             git status --porcelain -- android/app/src/main/res
-            echo "::error::启动图标与源图不一致，请运行 dart run flutter_launcher_icons 并提交 android/app/src/main/res 下的改动"
+            echo "::error::启动图标 XML 配置或新增资源未提交，请运行 dart run flutter_launcher_icons 并提交改动"
             exit 1
           fi
+          git checkout -- android/app/src/main/res
 
       - name: Analyze Dart code
         run: flutter analyze
@@ -187,6 +189,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+
       - name: Build debug APK
         run: |
           BASE_VERSION="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)"
@@ -239,7 +244,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: wrapper
-          build-root-directory: android
           cache-read-only: true
 
       - name: Configure Gradle for CI
