@@ -374,7 +374,33 @@ void main() {
           ),
         ),
       );
+
+      final offline = await api.fetchByShareText(shareData);
+      expect(offline.defaultName, '安工程分享课表');
+      expect(offline.snapshot.courses.single.name, '高等数学');
       api.close();
+
+      final retiredDio = Dio()
+        ..httpClientAdapter = _StubAdapter(
+          (_) async => _jsonResponse({
+            'status': 5000004,
+            'message': '当前版本过低，请升级',
+            'data': <String, dynamic>{},
+          }),
+        );
+      final retiredApi = TimetableImportApi(
+        dio: retiredDio,
+        forceDirectWakeup: true,
+      );
+      await expectLater(
+        () => retiredApi.fetchByShareText('1234567890abcdef1234567890abcdef'),
+        throwsA(
+          isA<TimetableImportException>()
+              .having((e) => e.code, 'code', 'import_wakeup_legacy_retired')
+              .having((e) => e.message, 'message', contains('.wakeup_schedule')),
+        ),
+      );
+      retiredApi.close();
     });
   });
 

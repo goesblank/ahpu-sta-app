@@ -1,9 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/app_snack_bar.dart';
 import '../../core/colors.dart';
+import '../../core/config/api_endpoints.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/privacy/privacy_consent_dialog.dart';
 import 'timetable_controller.dart';
@@ -86,16 +91,92 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
     });
   }
 
+  Future<void> _pickScheduleFile() async {
+    if (_parsing || _saving) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _parsing = true;
+      _error = null;
+      _mockPrompt = false;
+    });
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        withData: true,
+      );
+      if (!mounted) return;
+      if (picked == null || picked.files.isEmpty) {
+        setState(() => _parsing = false);
+        return;
+      }
+      final file = picked.files.single;
+      final String content;
+      if (file.bytes != null) {
+        content = utf8.decode(file.bytes!, allowMalformed: true);
+      } else if (file.path != null && file.path!.isNotEmpty) {
+        content = await File(file.path!).readAsString();
+      } else {
+        throw const TimetableImportException(
+          '无法读取所选文件内容，请重试',
+          code: 'import_file_unreadable',
+        );
+      }
+      final result = await _log.operation(
+        'parse_file',
+        () async => TimetableImportApi.parseLocalScheduleText(content),
+        resultFields: (r) => {
+          'course_count': r.courseCount,
+          'slot_count': r.slotCount,
+          'is_mock': r.isMock,
+        },
+        failureEvent: 'parse_file.failed',
+      );
+      if (!mounted) return;
+      setState(() {
+        _preview = result;
+        _nameController.text = result.defaultName;
+      });
+    } on TimetableImportException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _mockPrompt = error.mockSupported;
+        _preview = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = '读取或解析课表文件失败，请确认选择的是 .wakeup_schedule 文件';
+        _preview = null;
+      });
+    } finally {
+      if (mounted) setState(() => _parsing = false);
+    }
+  }
+
   Future<void> _parse() async {
     if (_parsing) return;
     FocusScope.of(context).unfocus();
-    // 真实口令要发到社团服务器解析，必须先同意隐私政策；内置演示口令只在本地解析，不拦截。
-    if (!TimetableImportApi.isMockShareKey(
-      extractWakeupShareKey(_inputController.text),
-    )) {
+    final rawInput = _inputController.text;
+    final isLocalContent = TimetableImportApi.looksLikeLocalScheduleData(
+      rawInput,
+    );
+    var isMock = false;
+    if (!isLocalContent) {
+      try {
+        isMock = TimetableImportApi.isMockShareKey(
+          extractWakeupShareKey(rawInput),
+        );
+      } catch (_) {}
+    }
+    // 本地导出文本与内置演示口令均完全离线解析；仅真实口令发网前征求隐私同意。
+    if (!isLocalContent && !isMock) {
+      final useDirect = kTimetableWakeupImportEndpoint.trim().isEmpty;
       final agreed = await ensurePrivacyConsent(
         context,
-        reason: '导入课表会把口令发送到社团服务器，再由其向 WakeUp 分享服务解析。需要先同意',
+        reason: useDirect
+            ? '导入分享口令会匿名向 WakeUp 分享接口查询课表（不携带学号与门户凭据）。需要先同意'
+            : '导入课表会把口令发送到社团服务器，再由其向 WakeUp 分享服务解析。需要先同意',
       );
       if (!agreed || !mounted) return;
     }
@@ -196,7 +277,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
               ),
               children: [
                 Text(
-                  '粘贴课表分享文案或 32 位口令（兼容 WakeUp 格式），解析后将保存为「导入的课表」，与你自己的教务课表分开管理。',
+                  '支持导入 WakeUp 导出的 .wakeup_schedule 文件（离线解析，推荐），或粘贴分享口令/导出文本。解析后将保存为「导入的课表」，与你自己的教务课表分开管理。',
                   style: TextStyle(
                     fontSize: 13,
                     color: palette.hint,
@@ -231,6 +312,14 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    ActionChip(
+                      key: const Key('tt_import_file_chip'),
+                      avatar: const Icon(Icons.upload_file_outlined, size: 16),
+                      label: const Text('导入 .wakeup_schedule 文件'),
+                      onPressed: _parsing || _saving
+                          ? null
+                          : _pickScheduleFile,
+                    ),
                     ActionChip(
                       key: const Key('tt_import_paste_chip'),
                       avatar: const Icon(Icons.content_paste, size: 16),

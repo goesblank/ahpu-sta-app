@@ -51,11 +51,76 @@ class TimetableImportApi {
   static bool isMockShareKey(String key) =>
       _mockKeys.contains(key.trim().toLowerCase());
 
-  /// 根据粘贴文本提取口令并拉取解析后的课表结构。
+  /// 判断输入是否为本地 WakeUp `.wakeup_schedule` 五行导出文本或 JSON 课表数据。
+  static bool looksLikeLocalScheduleData(String rawInput) {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return false;
+    final first = trimmed[0];
+    if (first != '{' && first != '[') return false;
+    final nonEmptyLines = trimmed
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    if (nonEmptyLines.length >= 4 &&
+        nonEmptyLines.every(
+          (line) =>
+              (line.startsWith('{') && line.endsWith('}')) ||
+              (line.startsWith('[') && line.endsWith(']')),
+        )) {
+      return true;
+    }
+    return trimmed.startsWith('{') && trimmed.endsWith('}');
+  }
+
+  /// 离线解析 WakeUp `.wakeup_schedule` 文件或粘贴的 JSON 课表内容（零网络请求）。
+  static WakeupImportResult parseLocalScheduleText(String rawInput) {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) {
+      throw const TimetableImportException(
+        '所选文件为空，请选择有效的 .wakeup_schedule 导出文件',
+        code: 'import_empty_input',
+      );
+    }
+    try {
+      final nonEmptyLines = trimmed
+          .split(RegExp(r'\r?\n'))
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      if (nonEmptyLines.length >= 4) {
+        return WakeupImportParser.parsePayload({'shareData': trimmed});
+      }
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map) {
+        return WakeupImportParser.parsePayload(
+          Map<String, dynamic>.from(decoded),
+        );
+      }
+      throw const TimetableImportException(
+        '文件格式无效，请选择 WakeUp 导出的 .wakeup_schedule 文件',
+        code: 'import_invalid_data',
+      );
+    } on TimetableImportException {
+      rethrow;
+    } on FormatException catch (error, stackTrace) {
+      throw TimetableImportException(
+        '无法解析该文件内容，请确认是由 WakeUp 导出的 .wakeup_schedule 文件',
+        code: 'import_invalid_data',
+        cause: error,
+        causeStackTrace: stackTrace,
+      );
+    }
+  }
+
+  /// 根据粘贴文本提取口令并拉取解析后的课表结构；若粘贴内容本身就是 `.wakeup_schedule` 文本则离线解析。
   Future<WakeupImportResult> fetchByShareText(
     String rawInput, {
     CancelToken? cancelToken,
   }) async {
+    if (looksLikeLocalScheduleData(rawInput)) {
+      return parseLocalScheduleText(rawInput);
+    }
     final shareKey = extractWakeupShareKey(rawInput);
     if (isMockShareKey(shareKey)) {
       return WakeupImportParser.parsePayload(
@@ -251,6 +316,12 @@ class TimetableImportApi {
               Map<String, dynamic>.from(payload),
             );
           }
+        }
+        if (status == 5000004 || message.contains('版本过低')) {
+          throw const TimetableImportException(
+            'WakeUp 已停用旧版口令直连接口。请在 WakeUp 中导出「.wakeup_schedule」文件后点击「导入文件」，或直接下拉同步教务课表。',
+            code: 'import_wakeup_legacy_retired',
+          );
         }
         if (message.isNotEmpty) {
           throw TimetableImportException(
