@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'portal_cookie_store.dart';
@@ -25,7 +24,6 @@ class WebViewCookieBridge {
   }
 
   /// 解析浏览器 `document.cookie` / `CookieManager.getCookie` 格式的分号分隔键值串。
-  @visibleForTesting
   static List<Cookie> parseCookieHeader(String raw) {
     final result = <Cookie>[];
     for (final part in raw.split(';')) {

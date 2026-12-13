@@ -205,13 +205,14 @@ class _ElectricityAuthPageState extends State<ElectricityAuthPage> {
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        final navigator = Navigator.of(context);
         unawaited(() async {
           if (await _controller.canGoBack()) {
             await _controller.goBack();
             await _refreshCanGoBack();
           } else if (mounted) {
             setState(() => _canGoBack = false);
-            Navigator.of(context).pop();
+            navigator.pop();
           }
         }());
       },
