@@ -308,6 +308,74 @@ void main() {
       );
       api.close();
     });
+
+    test('支持匿名直连 WakeUp 官方只读分享接口并解析 shareData（零门户 Cookie）', () async {
+      RequestOptions? captured;
+      final shareData = [
+        jsonEncode({'courseLen': 45}),
+        jsonEncode([
+          {'node': 1, 'startTime': '08:00', 'endTime': '08:45'},
+          {'node': 2, 'startTime': '08:55', 'endTime': '09:40'},
+        ]),
+        jsonEncode({
+          'tableName': '安工程分享课表',
+          'startDate': '2026-08-31',
+          'maxWeek': 18,
+          'nodes': 12,
+        }),
+        jsonEncode([
+          {'id': 1, 'courseName': '高等数学', 'color': '#2563EB', 'credit': 5.0},
+        ]),
+        jsonEncode([
+          {
+            'id': 1,
+            'day': 2,
+            'startNode': 1,
+            'step': 2,
+            'startWeek': 1,
+            'endWeek': 16,
+            'type': 0,
+            'room': '2J101',
+            'teacher': '李老师',
+          },
+        ]),
+      ].join('\n');
+
+      final dio = Dio()
+        ..httpClientAdapter = _StubAdapter((options) async {
+          captured = options;
+          if (options.uri.queryParameters['key'] ==
+              'eeeeeee1111111111111111111111111') {
+            return _jsonResponse({'status': 1, 'data': shareData});
+          }
+          return _jsonResponse({'status': 0, 'message': '分享口令不存在或已失效'});
+        });
+
+      final api = TimetableImportApi(dio: dio, forceDirectWakeup: true);
+      final parsed = await api.fetchByShareText(
+        '这是来自WakeUp的口令「eeeeeee1111111111111111111111111」',
+      );
+      expect(captured?.method, 'GET');
+      expect(captured?.uri.host, 'i.wakeup.fun');
+      expect(captured?.uri.path, '/share_schedule/get');
+      expect(captured?.headers['cookie'], isNull);
+      expect(captured?.headers['authorization'], isNull);
+      expect(parsed.defaultName, '安工程分享课表');
+      expect(parsed.snapshot.courses.single.name, '高等数学');
+      expect(parsed.snapshot.courses.single.slots.single.location, '2J101');
+
+      await expectLater(
+        () => api.fetchByShareText('ffffffffffffffffffffffffffffffff'),
+        throwsA(
+          isA<TimetableImportException>().having(
+            (e) => e.message,
+            'message',
+            '分享口令不存在或已失效',
+          ),
+        ),
+      );
+      api.close();
+    });
   });
 
   group('多课表切换、主课表、往年学期与 DIY 配置保留', () {

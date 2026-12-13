@@ -1,28 +1,38 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../core/config/api_endpoints.dart';
 import '../../core/network/owned_api_client.dart';
 import 'timetable_import_models.dart';
 
-/// 仅调用社团服务器解析 WakeUp 分享口令，独立客户端不携带门户 Cookie 或凭据。
-///
-/// 服务端未部署 `/timetable/wakeup-import` 前，内置示例口令可走本地 Mock 流程，
-/// 其余真实口令仍请求社团服务端接口并在未上线时给出明确提示。
+/// 解析 WakeUp 分享口令；未配置自有服务时可使用独立匿名客户端只读直连 WakeUp 官方分享接口，
+/// 绝不携带任何门户凭据、Cookie 或个人学号数据。
 class TimetableImportApi {
-  TimetableImportApi({Dio? dio})
-    : _ownsDio = dio == null,
-      _dio =
-          dio ??
-          createOwnedApiDio(
-            options: BaseOptions(
-              connectTimeout: const Duration(seconds: 10),
-              sendTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 30),
-            ),
-          );
+  TimetableImportApi({
+    Dio? dio,
+    @visibleForTesting bool? forceDirectWakeup,
+  }) : _ownsDio = dio == null,
+       _forceDirectWakeup = forceDirectWakeup,
+       _dio =
+           dio ??
+           createOwnedApiDio(
+             options: BaseOptions(
+               connectTimeout: const Duration(seconds: 10),
+               sendTimeout: const Duration(seconds: 20),
+               receiveTimeout: const Duration(seconds: 30),
+             ),
+           );
+
+  /// WakeUp 官方只读分享查询接口（独立匿名调用，不携带任何 Cookie/凭据）。
+  static const String directWakeupEndpoint =
+      'https://i.wakeup.fun/share_schedule/get';
 
   final Dio _dio;
   final bool _ownsDio;
+  final bool? _forceDirectWakeup;
+  Dio? _directDio;
 
   /// 内置演示用 Mock 口令（用于服务端接口未上线前验证完整导入流程）。
   static const String demoShareKey = '00000000000000000000000000000001';
@@ -51,12 +61,11 @@ class TimetableImportApi {
         isMock: true,
       );
     }
-    if (_ownsDio && kTimetableWakeupImportEndpoint.trim().isEmpty) {
-      throw const TimetableImportException(
-        '当前版本未配置口令解析服务，请使用「教务同步」或点击「填入示例口令」体验导入',
-        code: 'import_endpoint_not_configured',
-        mockSupported: true,
-      );
+    final useDirectWakeup =
+        _forceDirectWakeup ??
+        (_ownsDio && kTimetableWakeupImportEndpoint.trim().isEmpty);
+    if (useDirectWakeup) {
+      return _fetchDirectWakeup(shareKey, cancelToken: cancelToken);
     }
     try {
       final response = await _dio.post<Object?>(
@@ -197,8 +206,105 @@ class TimetableImportApi {
     };
   }
 
+  Future<WakeupImportResult> _fetchDirectWakeup(
+    String shareKey, {
+    CancelToken? cancelToken,
+  }) async {
+    final client = _ownsDio
+        ? (_directDio ??= Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 10),
+              sendTimeout: const Duration(seconds: 20),
+              receiveTimeout: const Duration(seconds: 30),
+            ),
+          ))
+        : _dio;
+    try {
+      final response = await client.get<Object?>(
+        directWakeupEndpoint,
+        queryParameters: {'key': shareKey},
+        options: Options(
+          headers: const {
+            'version': '248',
+            'Accept': 'application/json, text/plain, */*',
+          },
+          responseType: ResponseType.plain,
+        ),
+        cancelToken: cancelToken,
+      );
+      final raw = response.data;
+      final Object? body = raw is String && raw.trim().isNotEmpty
+          ? jsonDecode(raw)
+          : raw;
+      if (body is Map) {
+        final status = body['status'];
+        final message = '${body['message'] ?? ''}'.trim();
+        if (status == 1 || body['code'] == 0) {
+          final payload = body['data'];
+          if (payload is String && payload.trim().isNotEmpty) {
+            return WakeupImportParser.parsePayload({'shareData': payload});
+          }
+          if (payload is Map) {
+            return WakeupImportParser.parsePayload(
+              Map<String, dynamic>.from(payload),
+            );
+          }
+        }
+        if (message.isNotEmpty) {
+          throw TimetableImportException(
+            message,
+            code: 'import_server_rejected',
+          );
+        }
+      }
+      throw const TimetableImportException(
+        '解析口令失败，WakeUp 服务返回了无效数据',
+        code: 'import_invalid_response',
+      );
+    } on TimetableImportException {
+      rethrow;
+    } on FormatException catch (error, stackTrace) {
+      throw TimetableImportException(
+        '解析口令失败，WakeUp 返回格式异常',
+        code: 'import_invalid_response',
+        cause: error,
+        causeStackTrace: stackTrace,
+      );
+    } on DioException catch (error, stackTrace) {
+      if (CancelToken.isCancel(error)) rethrow;
+      final status = error.response?.statusCode;
+      final raw = error.response?.data;
+      if (raw is String && raw.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map && decoded['message'] is String) {
+            throw TimetableImportException(
+              decoded['message'] as String,
+              code: 'import_request_failed',
+              cause: error,
+              causeStackTrace: stackTrace,
+            );
+          }
+        } catch (e) {
+          if (e is TimetableImportException) rethrow;
+        }
+      }
+      throw TimetableImportException(
+        status == 404
+            ? '未找到对应分享口令的课表，请确认口令已分享且未过期'
+            : '无法连接 WakeUp 解析口令，请检查网络或稍后重试',
+        code: 'import_request_failed',
+        cause: error,
+        causeStackTrace: stackTrace,
+      );
+    }
+  }
+
   /// 释放本类创建的网络客户端。
   void close() {
-    if (_ownsDio) _dio.close(force: true);
+    if (_ownsDio) {
+      _dio.close(force: true);
+      _directDio?.close(force: true);
+    }
   }
 }

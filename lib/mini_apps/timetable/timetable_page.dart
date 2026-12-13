@@ -376,6 +376,13 @@ class _TimetablePageState extends State<TimetablePage> {
     await _host.refreshPortalBound();
   }
 
+  Future<void> _openWebResign() async {
+    await AppNavigation.push<bool>(context, '/portal-bind/register?tab=web');
+    if (!mounted) return;
+    await _host.refreshPortalBound();
+    if (mounted) unawaited(_manualSync());
+  }
+
   /// 顶栏同步图标：[TimetableController.manualSync]（不受节流）；未绑定门户时直接去登录，
   /// 不发请求也不弹网络失败。导入课表不支持教务同步。
   Future<void> _manualSync() async {
@@ -500,7 +507,23 @@ class _TimetablePageState extends State<TimetablePage> {
       case TimetableSyncFailure.sessionExpired:
       case TimetableSyncFailure.unknown:
       case TimetableSyncFailure.none:
-        text = '同步失败，请稍后再试';
+        final statusText = _controller.statusMessage ?? '';
+        if (statusText.contains('验证码') || statusText.contains('网页补签')) {
+          text = '触发安全验证码，需完成一次网页补签';
+          var fired = false;
+          action = SnackBarAction(
+            key: const Key('timetable_sync_web_resign'),
+            label: '去网页补签',
+            onPressed: () {
+              if (fired) return;
+              fired = true;
+              messenger.hideCurrentSnackBar();
+              if (mounted) unawaited(_openWebResign());
+            },
+          );
+        } else {
+          text = '同步失败，请稍后再试';
+        }
     }
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(

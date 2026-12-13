@@ -114,6 +114,14 @@ class _TimetableExamsPageState extends State<TimetableExamsPage>
     AppNavigation.push(context, '/apps/timetable', extra: event);
   }
 
+  bool _needsWebResign(String message) =>
+      message.contains('验证码') || message.contains('网页补签');
+
+  Future<void> _openWebResign() async {
+    await AppNavigation.push<bool>(context, '/portal-bind/register?tab=web');
+    if (mounted) unawaited(_controller.manualSync());
+  }
+
   Future<void> _addManualExam() async {
     _closeOverlays();
     await showAddExamPage(
@@ -370,10 +378,26 @@ class _TimetableExamsPageState extends State<TimetableExamsPage>
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              OutlinedButton.icon(
-                                onPressed: _controller.manualSync,
-                                icon: const Icon(Icons.refresh, size: 18),
-                                label: const Text('重新同步'),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: _controller.manualSync,
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    label: const Text('重新同步'),
+                                  ),
+                                  if (_needsWebResign(syncError))
+                                    FilledButton.icon(
+                                      onPressed: _openWebResign,
+                                      icon: const Icon(
+                                        Icons.verified_user_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text('去网页补签'),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
@@ -434,6 +458,9 @@ class _TimetableExamsPageState extends State<TimetableExamsPage>
                                 onRetry: syncing
                                     ? null
                                     : _controller.manualSync,
+                                onWebResign: _needsWebResign(syncError)
+                                    ? _openWebResign
+                                    : null,
                               ),
                             ),
                           ),
@@ -1181,10 +1208,15 @@ class _UnscheduledCourseRow extends StatelessWidget {
 }
 
 class _SyncErrorBanner extends StatelessWidget {
-  const _SyncErrorBanner({required this.message, required this.onRetry});
+  const _SyncErrorBanner({
+    required this.message,
+    required this.onRetry,
+    this.onWebResign,
+  });
 
   final String message;
   final VoidCallback? onRetry;
+  final VoidCallback? onWebResign;
 
   @override
   Widget build(BuildContext context) {
@@ -1206,6 +1238,8 @@ class _SyncErrorBanner extends StatelessWidget {
                 style: TextStyle(fontSize: 12, color: colors.labelText),
               ),
             ),
+            if (onWebResign != null)
+              TextButton(onPressed: onWebResign, child: const Text('去补签')),
             if (onRetry != null)
               TextButton(onPressed: onRetry, child: const Text('重试')),
           ],
