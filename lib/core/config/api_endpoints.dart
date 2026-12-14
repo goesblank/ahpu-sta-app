@@ -25,12 +25,16 @@ bool get kHasOwnedApi => kApiBase.isNotEmpty;
 /// GitHub Releases 仓库配置（用于零服务器直连检查更新，可按实际发布仓库覆写）。
 const String kGithubReleaseOwner = String.fromEnvironment(
   'AHPU_GH_OWNER',
-  defaultValue: '',
+  defaultValue: 'goesblank',
 );
 const String kGithubReleaseRepo = String.fromEnvironment(
   'AHPU_GH_REPO',
   defaultValue: 'ahpu-sta-app',
 );
+
+/// 是否配置了 GitHub Releases 零服务器更新仓库。
+bool get kHasGithubRelease =>
+    kGithubReleaseOwner.isNotEmpty && kGithubReleaseRepo.isNotEmpty;
 
 /// 贡献者名单接口。
 String get kContributorsEndpoint =>

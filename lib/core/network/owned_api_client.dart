@@ -17,6 +17,30 @@ bool isOwnedApiUri(Uri uri) {
       uri.userInfo.isEmpty;
 }
 
+/// 判断地址是否为允许的应用更新来源（自有服务原点或本仓库 GitHub Releases 路径）。
+bool isAllowedUpdateUri(Uri uri) {
+  if (isOwnedApiUri(uri)) return true;
+  if (!kHasGithubRelease) return false;
+  if (uri.scheme != 'https' ||
+      uri.port != 443 ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasFragment) {
+    return false;
+  }
+  final host = uri.host.toLowerCase();
+  final repoSlug = '$kGithubReleaseOwner/$kGithubReleaseRepo';
+  if (host == 'api.github.com') {
+    return uri.path.startsWith('/repos/$repoSlug/releases/');
+  }
+  if (host == 'github.com') {
+    return uri.path.startsWith('/$repoSlug/releases/download/') ||
+        uri.path.startsWith('/$repoSlug/releases/expanded_assets/') ||
+        uri.path.startsWith('/$repoSlug/releases/tag/') ||
+        uri.path == '/$repoSlug/releases/latest';
+  }
+  return false;
+}
+
 /// 创建自有服务专用客户端，不复用门户会话。
 ///
 /// 调用者负责关闭所创建的客户端。统一追加元数据，不清理调用方的其他请求头。

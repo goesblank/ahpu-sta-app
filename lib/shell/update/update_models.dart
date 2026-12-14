@@ -61,7 +61,7 @@ class UpdateRelease {
 
     Uri url(String key) {
       final uri = Uri.tryParse(text(key, 2048));
-      if (uri == null || !isOwnedApiUri(uri) || uri.hasFragment) {
+      if (uri == null || !isAllowedUpdateUri(uri) || uri.hasFragment) {
         throw const FormatException('更新地址无效');
       }
       return uri;

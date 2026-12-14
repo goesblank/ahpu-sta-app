@@ -168,13 +168,13 @@ class AppUpdateService : Service() {
                 throw AppUpdateFailure("insufficient_storage")
             }
             if (offset < item.size) {
-                val request = AppUpdateHttp.connect(item.downloadUrl, headers)
-                connection = request
-                if (offset > 0) {
-                    request.setRequestProperty("Range", "bytes=$offset-")
-                    request.setRequestProperty("If-Range", AppUpdateStore.etag)
-                }
-                diagnosticRequest = mapOf("url" to item.downloadUrl, "method" to "GET", "headers" to request.requestProperties.toMap())
+                val (request, requestHeaders) = AppUpdateHttp.openDownloadConnection(
+                    item.downloadUrl,
+                    headers,
+                    offset,
+                    AppUpdateStore.etag,
+                ) { connection = it }
+                diagnosticRequest = mapOf("url" to request.url.toString(), "method" to "GET", "headers" to requestHeaders)
                 val status = request.responseCode
                 diagnosticResponse = AppUpdateDiagnostics.response(status,
                     request.headerFields.entries.filter { it.key != null }.associate { it.key!! to it.value }, null, false)

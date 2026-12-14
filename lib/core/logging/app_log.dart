@@ -401,6 +401,10 @@ class AppLog {
     CampusHosts.www: 'portal',
     CampusHosts.icard: 'icard',
     CampusHosts.library: 'library',
+    'api.github.com': 'update',
+    'github.com': 'update',
+    'release-assets.githubusercontent.com': 'update',
+    'objects.githubusercontent.com': 'update',
     if (Uri.tryParse(kCampusMapBaseUrl)?.host case final String h
         when h.isNotEmpty)
       h: 'campus_map',

@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:ahpu_campus_app/app.dart';
 import 'package:ahpu_campus_app/core/config/api_endpoints.dart';
 import 'package:ahpu_campus_app/core/network/client_metadata.dart';
+import 'package:ahpu_campus_app/core/network/owned_api_client.dart';
 import 'package:ahpu_campus_app/core/logging/app_log.dart';
 import 'package:ahpu_campus_app/core/privacy/privacy_consent.dart';
 import 'package:ahpu_campus_app/core/theme.dart';
@@ -912,4 +916,265 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
   });
+
+  group('GitHub Releases 零服务器更新链路', () {
+    test('版本对比与更新地址白名单仅放行本仓库 GitHub Releases', () {
+      expect(
+        UpdateApi.isRemoteNewer(
+          'v2.0.0',
+          currentVersion: '0.1.0+182c9e1',
+          currentVersionCode: 1000,
+        ),
+        isTrue,
+      );
+      expect(
+        UpdateApi.isRemoteNewer(
+          'v2.0.0',
+          currentVersion: '2.0.0',
+          currentVersionCode: 200000,
+        ),
+        isFalse,
+      );
+      expect(
+        UpdateApi.isRemoteNewer(
+          'v2.0.1',
+          currentVersion: '2.0.0',
+          currentVersionCode: 200000,
+        ),
+        isTrue,
+      );
+
+      debugApiBaseOverride = null;
+      expect(
+        isAllowedUpdateUri(
+          Uri.parse(
+            'https://github.com/goesblank/ahpu-sta-app/releases/download/v2.0.0/AHPU%2B%2B-v2.0.0-android-arm64.apk',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isAllowedUpdateUri(
+          Uri.parse(
+            'https://github.com/goesblank/ahpu-sta-app/releases/expanded_assets/v2.0.0',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isAllowedUpdateUri(
+          Uri.parse(
+            'https://github.com/other/repo/releases/download/v2.0.0/app.apk',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isAllowedUpdateUri(Uri.parse('https://example.com/update.apk')),
+        isFalse,
+      );
+    });
+
+    test('未配置自有后端时直连 GitHub API 检查更新并支持 expanded_assets 撤包复核', () async {
+      debugApiBaseOverride = null;
+      final sha = '8' * 64;
+      final seenHeaders = <Map<String, dynamic>>[];
+      var expandedStatus = 200;
+      var expandedBody =
+          '<a href="/goesblank/ahpu-sta-app/releases/download/v2.0.0/AHPU++-v2.0.0-android-arm64.apk">apk</a>'
+          '<span>sha256:$sha</span>';
+
+      final githubDio = Dio()
+        ..httpClientAdapter = _FakeUpdateHttpAdapter((options) {
+          seenHeaders.add(Map<String, dynamic>.from(options.headers));
+          if (options.uri.host == 'api.github.com' &&
+              options.uri.path ==
+                  '/repos/goesblank/ahpu-sta-app/releases/latest') {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'tag_name': 'v2.0.0',
+                'name': 'v2.0.0',
+                'draft': false,
+                'prerelease': false,
+                'published_at': '2026-12-14T07:46:46Z',
+                'body': '## 更新内容\n- 全新版本发布',
+                'assets': [
+                  {
+                    'id': 878470072,
+                    'name': 'AHPU++-v2.0.0-android-arm64.apk',
+                    'size': 68029503,
+                    'digest': 'sha256:$sha',
+                    'browser_download_url':
+                        'https://github.com/goesblank/ahpu-sta-app/releases/download/v2.0.0/AHPU%2B%2B-v2.0.0-android-arm64.apk',
+                  },
+                ],
+              }),
+              200,
+              headers: {
+                HttpHeaders.contentTypeHeader: ['application/json'],
+              },
+            );
+          }
+          if (options.uri.host == 'github.com' &&
+              options.uri.path ==
+                  '/goesblank/ahpu-sta-app/releases/expanded_assets/v2.0.0') {
+            return ResponseBody.fromString(
+              expandedBody,
+              expandedStatus,
+              headers: {
+                HttpHeaders.contentTypeHeader: ['text/html'],
+              },
+            );
+          }
+          return ResponseBody.fromString('not found', 404);
+        });
+      addTearDown(() => githubDio.close(force: true));
+
+      final updateApi = UpdateApi(
+        githubDio: githubDio,
+        githubOwner: 'goesblank',
+        githubRepo: 'ahpu-sta-app',
+        metadataProvider: () async => const ClientMetadata(
+          platform: 'android',
+          appPackage: 'cn.ahpu.campus_app.debug',
+          appChannel: 'ci',
+          appVersion: '0.1.0+182c9e1',
+          appVersionCode: 1000,
+          androidSdk: 35,
+        ),
+      );
+      addTearDown(updateApi.close);
+
+      final found = await updateApi.check();
+      expect(found, isNotNull);
+      expect(found!.versionName, '2.0.0');
+      expect(found.versionCode, 200000);
+      expect(found.packageName, 'cn.ahpu.campus_app');
+      expect(found.size, 68029503);
+      expect(found.sha256, sha);
+      expect(
+        found.statusUrl.toString(),
+        'https://github.com/goesblank/ahpu-sta-app/releases/expanded_assets/v2.0.0',
+      );
+      expect(seenHeaders.first.containsKey('X-Client-ID'), isFalse);
+
+      // 正常复核通过
+      await updateApi.validate(found);
+
+      // 资产被删或摘要变更时抛出 UpdateRevoked
+      expandedStatus = 404;
+      await expectLater(updateApi.validate(found), throwsA(isA<UpdateRevoked>()));
+      expandedStatus = 200;
+      expandedBody = '<span>no digest</span>';
+      await expectLater(updateApi.validate(found), throwsA(isA<UpdateRevoked>()));
+    });
+
+    test('api.github.com 遇 403 限流时自动降级到 github.com 网页与 HEAD 取大小', () async {
+      debugApiBaseOverride = null;
+      final sha = '9' * 64;
+      final githubDio = Dio()
+        ..httpClientAdapter = _FakeUpdateHttpAdapter((options) {
+          if (options.uri.host == 'api.github.com') {
+            return ResponseBody.fromString(
+              '{"message":"API rate limit exceeded"}',
+              403,
+              headers: {
+                HttpHeaders.contentTypeHeader: ['application/json'],
+              },
+            );
+          }
+          if (options.uri.host == 'github.com' &&
+              options.uri.path == '/goesblank/ahpu-sta-app/releases/latest') {
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                HttpHeaders.locationHeader: [
+                  'https://github.com/goesblank/ahpu-sta-app/releases/tag/v2.0.0',
+                ],
+              },
+            );
+          }
+          if (options.uri.host == 'github.com' &&
+              options.uri.path ==
+                  '/goesblank/ahpu-sta-app/releases/expanded_assets/v2.0.0') {
+            return ResponseBody.fromString(
+              '<a href="/goesblank/ahpu-sta-app/releases/download/v2.0.0/AHPU++-v2.0.0-android-arm64.apk">apk</a>'
+              '<span>sha256:$sha</span>'
+              '<relative-time datetime="2026-12-14T07:46:45Z"></relative-time>',
+              200,
+              headers: {
+                HttpHeaders.contentTypeHeader: ['text/html'],
+              },
+            );
+          }
+          if (options.method == 'HEAD' &&
+              options.uri.host == 'github.com' &&
+              options.uri.path.endsWith('.apk')) {
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                HttpHeaders.locationHeader: [
+                  'https://release-assets.githubusercontent.com/asset/v2.apk',
+                ],
+              },
+            );
+          }
+          if (options.method == 'HEAD' &&
+              options.uri.host == 'release-assets.githubusercontent.com') {
+            return ResponseBody.fromString(
+              '',
+              200,
+              headers: {
+                HttpHeaders.contentLengthHeader: ['68029503'],
+              },
+            );
+          }
+          return ResponseBody.fromString('not found', 404);
+        });
+      addTearDown(() => githubDio.close(force: true));
+
+      final updateApi = UpdateApi(
+        githubDio: githubDio,
+        githubOwner: 'goesblank',
+        githubRepo: 'ahpu-sta-app',
+        metadataProvider: () async => const ClientMetadata(
+          platform: 'android',
+          appPackage: 'cn.ahpu.campus_app.debug',
+          appChannel: 'dev',
+          appVersion: '0.1.0',
+          appVersionCode: 1000,
+          androidSdk: 35,
+        ),
+      );
+      addTearDown(updateApi.close);
+
+      final found = await updateApi.check();
+      expect(found, isNotNull);
+      expect(found!.versionName, '2.0.0');
+      expect(found.size, 68029503);
+      expect(found.sha256, sha);
+      expect(
+        found.downloadUrl.toString(),
+        'https://github.com/goesblank/ahpu-sta-app/releases/download/v2.0.0/AHPU%2B%2B-v2.0.0-android-arm64.apk',
+      );
+    });
+  });
+}
+
+class _FakeUpdateHttpAdapter implements HttpClientAdapter {
+  _FakeUpdateHttpAdapter(this.handler);
+
+  final ResponseBody Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
 }

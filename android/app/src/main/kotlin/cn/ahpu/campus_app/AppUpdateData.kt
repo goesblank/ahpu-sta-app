@@ -408,24 +408,76 @@ internal object AppUpdateHttp {
         "release-assets.githubusercontent.com",
     )
 
+    private fun isGithubHost(host: String?): Boolean = host?.lowercase() in allowedHosts
+
     fun validateUrl(value: String) {
         val uri = try { URI(value) } catch (_: Exception) { throw AppUpdateFailure("invalid_release") }
-        if (uri.scheme != "https" || uri.host !in allowedHosts || uri.port !in setOf(-1, 443) ||
+        if (uri.scheme != "https" || uri.host?.lowercase() !in allowedHosts || uri.port !in setOf(-1, 443) ||
             uri.rawUserInfo != null || uri.rawFragment != null
         ) throw AppUpdateFailure("invalid_release")
     }
 
     fun connect(url: String, headers: Map<String, String>): HttpURLConnection {
         validateUrl(url)
-        return (URI(url).toURL().openConnection() as HttpURLConnection).apply {
+        val uri = URI(url)
+        val github = isGithubHost(uri.host)
+        return (uri.toURL().openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             connectTimeout = 15000
             readTimeout = 20000
             useCaches = false
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("User-Agent", "AHPU++/AppUpdate")
-            headers.forEach { (key, value) -> setRequestProperty(key, value) }
+            if (uri.host.equals("api.github.com", ignoreCase = true)) {
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            }
+            if (!github) {
+                headers.forEach { (key, value) -> setRequestProperty(key, value) }
+            }
         }
+    }
+
+    /** 打开下载连接；对 GitHub Releases 资产自动在白名单主机内跟随 302 重定向，并提前抓取请求头。 */
+    fun openDownloadConnection(
+        url: String,
+        headers: Map<String, String>,
+        offset: Long,
+        etag: String?,
+        onConnect: (HttpURLConnection?) -> Unit,
+    ): Pair<HttpURLConnection, Map<String, List<String>>> {
+        var currentUrl = url
+        for (hop in 0..5) {
+            val conn = connect(currentUrl, headers)
+            onConnect(conn)
+            if (offset > 0) {
+                conn.setRequestProperty("Range", "bytes=$offset-")
+                if (etag != null) {
+                    conn.setRequestProperty("If-Range", etag)
+                }
+            }
+            val requestHeaders = conn.requestProperties.toMap()
+            val status = conn.responseCode
+            if (status in setOf(301, 302, 303, 307, 308) && isGithubHost(URI(currentUrl).host)) {
+                val location = conn.getHeaderField("Location")
+                    ?: run {
+                        conn.disconnect()
+                        throw AppUpdateFailure("invalid_response")
+                    }
+                val nextUrl = try {
+                    URI(currentUrl).resolve(location).toString()
+                } catch (_: Exception) {
+                    conn.disconnect()
+                    throw AppUpdateFailure("invalid_response")
+                }
+                conn.disconnect()
+                validateUrl(nextUrl)
+                currentUrl = nextUrl
+                continue
+            }
+            return conn to requestHeaders
+        }
+        throw AppUpdateFailure("invalid_response")
     }
 
     /** 有上限地读取响应/错误流，防止异常响应过大导致内存溢出；同时返回是否完整未截断。 */
@@ -459,12 +511,18 @@ internal object AppUpdateHttp {
         var failure: Exception? = null
         var status: Int? = null
         var responseHeaders: Map<String, List<String>>? = null
+        val statusUri = URI(item.statusUrl)
         try {
             status = connection.responseCode
             responseHeaders = connection.headerFields.entries.filter { it.key != null }.associate { it.key!! to it.value }
             when (status) {
-                410 -> throw AppUpdateFailure("revoked")
+                404, 410 -> throw AppUpdateFailure("revoked")
                 200 -> Unit
+                403 -> if (statusUri.host.equals("api.github.com", ignoreCase = true)) {
+                    throw AppUpdateFailure("network")
+                } else {
+                    throw AppUpdateFailure("invalid_response")
+                }
                 429, in 500..599 -> throw AppUpdateFailure("network")
                 else -> throw AppUpdateFailure("invalid_response")
             }
@@ -478,10 +536,37 @@ internal object AppUpdateHttp {
                 }
             }
             complete = true
-            val response = JSONObject(output.toString("UTF-8"))
-            if (!response.optBoolean("available", false)) throw AppUpdateFailure("revoked")
-            val current = AppUpdateRelease.parse(response.getJSONObject("release"))
-            if (!current.sameArtifact(item)) throw AppUpdateFailure("revoked")
+            val bodyText = output.toString("UTF-8")
+            when {
+                statusUri.host.equals("github.com", ignoreCase = true) &&
+                    statusUri.path.contains("/releases/expanded_assets/") -> {
+                    if (!bodyText.contains("sha256:${item.sha256}", ignoreCase = true)) {
+                        throw AppUpdateFailure("revoked")
+                    }
+                }
+                statusUri.host.equals("api.github.com", ignoreCase = true) -> {
+                    val response = JSONObject(bodyText)
+                    if (response.optBoolean("draft", false)) throw AppUpdateFailure("revoked")
+                    val assets = response.optJSONArray("assets") ?: throw AppUpdateFailure("revoked")
+                    var matched = false
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        if (asset.optLong("size", -1L) == item.size &&
+                            asset.optString("digest", "").equals("sha256:${item.sha256}", ignoreCase = true)
+                        ) {
+                            matched = true
+                            break
+                        }
+                    }
+                    if (!matched) throw AppUpdateFailure("revoked")
+                }
+                else -> {
+                    val response = JSONObject(bodyText)
+                    if (!response.optBoolean("available", false)) throw AppUpdateFailure("revoked")
+                    val current = AppUpdateRelease.parse(response.getJSONObject("release"))
+                    if (!current.sameArtifact(item)) throw AppUpdateFailure("revoked")
+                }
+            }
         } catch (error: Exception) {
             failure = error
             // 非成功状态的错误体只能从 errorStream 取得，不能重新发送请求。
