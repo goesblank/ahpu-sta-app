@@ -84,11 +84,13 @@ flutter:
   assets:
     # 图层弹层的缩略图（百度地图风格，脚本绘制，无外部版权素材）。
     - assets/map_layers/
-    # 离线双校区地图样式、清单与矢量 GeoJSON（校本部 + 国际工程师学院）。
+    # 离线双校区地图样式、清单、矢量 GeoJSON 与高清手绘导览图（校本部 + 国际工程师学院）。
     - assets/map/campus_style.json
     - assets/map/ahpu_campuses.json
     - assets/map/ahpu_main.geojson
     - assets/map/ahpu_iec.geojson
+    - assets/map/ahpu_main_illustrated.jpg
+    - assets/map/ahpu_iec_illustrated.jpg
     # 隐私政策页直接渲染仓库根目录的这份文件，不另存副本。
     - PRIVACY.md
     - assets/js/portal_passkey.js

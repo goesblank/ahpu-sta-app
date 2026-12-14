@@ -23,6 +23,7 @@ import 'campus_map_cache.dart';
 import 'campus_map_canvas.dart';
 import 'campus_map_data.dart';
 import 'campus_map_heading.dart';
+import 'campus_map_illustrated.dart';
 import 'campus_map_location.dart';
 import 'campus_map_navigation.dart';
 import 'campus_map_offline_source.dart';
@@ -105,6 +106,7 @@ class _CampusMapPageState extends State<CampusMapPage>
   int _resetToken = 0;
   String? _activeCampusId;
   int _campusSwitchToken = 0;
+  bool _preferIllustrated = true;
   Timer? _searchTimer;
   int _searchRevision = 0;
   int _placeRevision = 0;
@@ -619,6 +621,18 @@ class _CampusMapPageState extends State<CampusMapPage>
     return _campus.campuses.first;
   }
 
+  /// 当前校区是否具备高清手绘导览图资源。
+  bool get _hasIllustratedMap =>
+      IllustratedCampusSpec.forCampus(_activeCampus?.id) != null;
+
+  /// 是否展示手绘导览视图：默认优先手绘，进入步行导航、室内分层或 3D 图层时自动切矢量图。
+  bool get _showingIllustrated =>
+      _preferIllustrated &&
+      _hasIllustratedMap &&
+      _route == null &&
+      _floor == null &&
+      _layer == CampusMapLayer.standard;
+
   List<CampusPlace> _namedExplorePool(
     List<CampusPlace> places,
     String? campusId,
@@ -952,7 +966,11 @@ class _CampusMapPageState extends State<CampusMapPage>
 
   Future<void> _locate() async {
     if (_locating) return;
-    setState(() => _locating = true);
+    setState(() {
+      _locating = true;
+      // 定位蓝点基于真实经纬度，自动切到矢量视图以精准呈现当前位置。
+      _preferIllustrated = false;
+    });
     final live = _live;
     if (live != null) {
       await _locateLive(live);
@@ -1127,6 +1145,29 @@ class _CampusMapPageState extends State<CampusMapPage>
                                   wide: wide,
                                   message: _campus.warning,
                                 ))
+                        : _showingIllustrated
+                        ? CampusMapIllustratedView(
+                            campusId: _activeCampus!.id,
+                            places: _campus.places,
+                            selectedPlace: _place,
+                            markerPlaces: _markerPlaces(),
+                            category: _category,
+                            viewportInsets: wide
+                                ? EdgeInsets.only(
+                                    left: 352 + 32,
+                                    top: safe.top + 16,
+                                  )
+                                : EdgeInsets.only(
+                                    top: safe.top + 104,
+                                    bottom: _sheetInset,
+                                  ),
+                            resetToken: _resetToken + _campusSwitchToken,
+                            zoomDelta: _zoomDelta,
+                            onPlaceSelected: _selectPlace,
+                            onBackgroundTap: () {
+                              if (_place != null) _clearSelection();
+                            },
+                          )
                         : ValueListenableBuilder<double?>(
                             valueListenable: _userHeading,
                             builder: (context, heading, _) => ListenableBuilder(
@@ -1256,9 +1297,19 @@ class _CampusMapPageState extends State<CampusMapPage>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   _topSearchBar(),
-                                  if (_campus.campuses.length > 1) ...[
+                                  if (_campus.campuses.length > 1 ||
+                                      _hasIllustratedMap) ...[
                                     const SizedBox(height: 8),
-                                    _campusSwitcher(),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        if (_campus.campuses.length > 1)
+                                          _campusSwitcher(),
+                                        if (_hasIllustratedMap)
+                                          _mapModeSwitcher(),
+                                      ],
+                                    ),
                                   ],
                                 ],
                               ),
@@ -2023,6 +2074,64 @@ class _CampusMapPageState extends State<CampusMapPage>
       busy: _locating,
     ),
   );
+
+  Widget _mapModeSwitcher() {
+    final illustrated = _showingIllustrated;
+    Widget item({
+      required String label,
+      required bool active,
+      required VoidCallback onTap,
+    }) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      child: Semantics(
+        selected: active,
+        button: true,
+        label: '切换到$label视图',
+        child: Material(
+          color: active ? colors.blue : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(11),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active ? Colors.white : colors.ink,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return MapSurface(
+      radius: 14,
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          item(
+            label: '手绘',
+            active: illustrated,
+            onTap: () => setState(() {
+              _preferIllustrated = true;
+              _layer = CampusMapLayer.standard;
+            }),
+          ),
+          item(
+            label: '矢量',
+            active: !illustrated,
+            onTap: () => setState(() => _preferIllustrated = false),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _campusSwitcher() {
     final activeId = _activeCampus?.id;

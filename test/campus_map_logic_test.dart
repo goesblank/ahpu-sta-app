@@ -10,6 +10,7 @@ import 'package:ahpu_campus_app/core/schedule/weekly_classes.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_api.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_data.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_heading.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_illustrated.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_native.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_navigation.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_offline_source.dart';
@@ -632,6 +633,33 @@ void main() {
           ),
           'https://example.invalid/style.json',
         );
+
+        // 双校区手绘底图资源均已落盘，且所有标定热区均对应真实地标 ID 与合法归一化坐标。
+        final mainIds = {for (final p in mainPlaces) p.id};
+        final iecIds = {for (final p in iecPlaces) p.id};
+        for (final (spec, validIds) in [
+          (IllustratedCampusSpec.main, mainIds),
+          (IllustratedCampusSpec.iec, iecIds),
+        ]) {
+          expect(
+            File(spec.assetPath).existsSync(),
+            isTrue,
+            reason: '缺少手绘底图资源: ${spec.assetPath}',
+          );
+          expect(spec.anchors, isNotEmpty);
+          for (final entry in spec.anchors.entries) {
+            expect(
+              validIds.contains(entry.key),
+              isTrue,
+              reason: '${spec.campusId} 手绘热区 ${entry.key} 未在离线清单中找到',
+            );
+            expect(entry.value.dx, inInclusiveRange(0.0, 1.0));
+            expect(entry.value.dy, inInclusiveRange(0.0, 1.0));
+          }
+        }
+        expect(IllustratedCampusSpec.forCampus('main'), IllustratedCampusSpec.main);
+        expect(IllustratedCampusSpec.forCampus('iec'), IllustratedCampusSpec.iec);
+        expect(IllustratedCampusSpec.forCampus('unknown'), isNull);
 
         final mainRoute = await source.planRoute(
           const CampusRouteRequest(
