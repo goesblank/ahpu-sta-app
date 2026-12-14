@@ -1,7 +1,23 @@
 allprojects {
     repositories {
-        google()
-        mavenCentral()
+        // 与 settings.gradle.kts 保持一致：优先走 Google 的 Maven Central 镜像以规避 CI 429 限流，
+        // 并排除 io.flutter 组，让其直接走 Flutter 插件注册的官方源，不再误查 Maven Central。
+        google {
+            content {
+                excludeGroup("io.flutter")
+            }
+        }
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            content {
+                excludeGroup("io.flutter")
+            }
+        }
+        mavenCentral {
+            content {
+                excludeGroup("io.flutter")
+            }
+        }
     }
 }
 
