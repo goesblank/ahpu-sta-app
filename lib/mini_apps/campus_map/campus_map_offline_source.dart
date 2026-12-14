@@ -153,6 +153,122 @@ class OfflineCampusMapSource implements CampusMapSource, CampusMapRemoteSource {
   @override
   bool get isConfigured => true;
 
+  /// 按当前明暗主题为离线底图样式 JSON 切换配色；浅色模式或远端样式地址原样返回。
+  static String applyThemeToStyle(String style, {required bool isDark}) {
+    if (!isDark) return style;
+    final trimmed = style.trimLeft();
+    if (!trimmed.startsWith('{')) return style;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! Map) return style;
+      final styleMap = Map<String, dynamic>.from(decoded);
+      final sources = styleMap['sources'];
+      if (sources is! Map || !sources.containsKey('campus_base')) return style;
+      final rawLayers = styleMap['layers'];
+      if (rawLayers is! List) return style;
+
+      final darkPaints = <String, Map<String, Object>>{
+        'background': {'background-color': '#141920'},
+        'campus-parcel': {
+          'fill-color': '#1A241E',
+          'fill-outline-color': '#2F4535',
+        },
+        'campus-green': {
+          'fill-color': [
+            'match',
+            ['get', 'green_role'],
+            'grove',
+            '#213B28',
+            '#1F3325',
+          ],
+          'fill-outline-color': '#2D4B35',
+          'fill-opacity': 0.9,
+        },
+        'campus-square': {
+          'fill-color': '#262B33',
+          'fill-outline-color': '#39414D',
+        },
+        'campus-water': {
+          'fill-color': '#1A4261',
+          'fill-outline-color': '#265E8A',
+        },
+        'campus-water-shore': {'line-color': '#2A6B9C'},
+        'campus-sports-outer': {
+          'fill-color': '#7A3E32',
+          'fill-outline-color': '#9C5243',
+        },
+        'campus-sports-inner': {
+          'fill-color': '#275933',
+          'fill-outline-color': '#5C8F66',
+        },
+        'campus-sports-court': {
+          'fill-color': '#2A557A',
+          'fill-outline-color': '#5B87AD',
+        },
+        'campus-bridge': {
+          'fill-color': '#3B424E',
+          'fill-outline-color': '#5A6475',
+        },
+        'campus-road-path-casing': {'line-color': '#232A33'},
+        'campus-road-path': {'line-color': '#323B47'},
+        'campus-road-campus-casing': {'line-color': '#1F252E'},
+        'campus-road-campus': {'line-color': '#3A4454'},
+        'campus-road-major-casing': {'line-color': '#594426'},
+        'campus-road-major': {'line-color': '#7A5E34'},
+        'campus-building-shadow': {
+          'fill-color': '#070A0E',
+          'fill-opacity': 0.42,
+        },
+        'campus-building-fill': {
+          'fill-color': [
+            'match',
+            ['get', 'building_type'],
+            'library',
+            '#3B5E94',
+            'teaching',
+            '#4A6E9E',
+            'lab',
+            '#366E6B',
+            'canteen',
+            '#8F5E38',
+            'dormitory',
+            '#845249',
+            'sports',
+            '#376E5A',
+            'office',
+            '#5B548C',
+            'commercial',
+            '#876E3D',
+            '#4B5360',
+          ],
+          'fill-outline-color': '#8E99A8',
+        },
+        'campus-parcel-outline': {'line-color': '#466E4E'},
+      };
+
+      final updatedLayers = <Object?>[];
+      for (final item in rawLayers) {
+        if (item is! Map) {
+          updatedLayers.add(item);
+          continue;
+        }
+        final layer = Map<String, dynamic>.from(item);
+        final override = darkPaints[layer['id']];
+        if (override != null) {
+          final paint = Map<String, dynamic>.from(
+            layer['paint'] as Map? ?? const {},
+          )..addAll(override);
+          layer['paint'] = paint;
+        }
+        updatedLayers.add(layer);
+      }
+      styleMap['layers'] = updatedLayers;
+      return jsonEncode(styleMap);
+    } catch (_) {
+      return style;
+    }
+  }
+
   @override
   Future<CampusMapSnapshot> loadCampus() async {
     if (_cached != null) return _cached!;

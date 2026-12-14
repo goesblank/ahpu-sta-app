@@ -25,6 +25,7 @@ import 'campus_map_data.dart';
 import 'campus_map_heading.dart';
 import 'campus_map_location.dart';
 import 'campus_map_navigation.dart';
+import 'campus_map_offline_source.dart';
 import 'campus_map_panels.dart';
 import 'campus_map_schedule.dart';
 import 'campus_map_source.dart';
@@ -122,6 +123,24 @@ class _CampusMapPageState extends State<CampusMapPage>
       widget.source is CampusMapResourceProxySource
       ? widget.source as CampusMapResourceProxySource
       : null;
+  String? _cachedThemedRawStyle;
+  bool? _cachedThemedIsDark;
+  String _cachedThemedStyle = '';
+
+  String _themedStyleFor(bool isDark) {
+    final raw = _style;
+    if (_cachedThemedRawStyle == raw && _cachedThemedIsDark == isDark) {
+      return _cachedThemedStyle;
+    }
+    _cachedThemedRawStyle = raw;
+    _cachedThemedIsDark = isDark;
+    _cachedThemedStyle = OfflineCampusMapSource.applyThemeToStyle(
+      raw,
+      isDark: isDark,
+    );
+    return _cachedThemedStyle;
+  }
+
   String get _style {
     final raw = widget.styleUrl.trim().isNotEmpty
         ? widget.styleUrl
@@ -1113,7 +1132,10 @@ class _CampusMapPageState extends State<CampusMapPage>
                             builder: (context, heading, _) => ListenableBuilder(
                               listenable: _shuttle,
                               builder: (context, _) => CampusMapCanvas(
-                                styleUrl: _style,
+                                styleUrl: _themedStyleFor(
+                                  Theme.of(context).brightness ==
+                                      Brightness.dark,
+                                ),
                                 useNativeMap: widget.useNativeMap,
                                 places: _campus.places,
                                 shuttleVehicles: _shuttle.vehicles,

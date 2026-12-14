@@ -581,6 +581,58 @@ void main() {
         final iecSearch = await source.searchPlaces('图文信息中心');
         expect(iecSearch.any((p) => p.campusId == 'iec'), isTrue);
 
+        // 校本部逐栋宿舍与精细化地标均可直接搜索定位。
+        expect(
+          (await source.searchPlaces('女5#')).any((p) => p.campusId == 'main'),
+          isTrue,
+        );
+        expect(
+          (await source.searchPlaces('男19#')).any((p) => p.campusId == 'main'),
+          isTrue,
+        );
+        expect(
+          (await source.searchPlaces('研3#')).any((p) => p.campusId == 'main'),
+          isTrue,
+        );
+        // 国工院对照官方导览图核校的餐厅、桥梁与实训楼地标均可搜到。
+        for (final keyword in ['北苑餐厅', '南苑餐厅', '正心桥', '梦溪旭日', '工程实训中心-3']) {
+          expect(
+            (await source.searchPlaces(keyword)).any(
+              (p) => p.campusId == 'iec',
+            ),
+            isTrue,
+            reason: '国工院应包含地标: $keyword',
+          );
+        }
+
+        // 离线样式包含建筑阴影层，且深色主题转换仅作用于本地离线样式。
+        final lightStyle =
+            jsonDecode(snapshot.styleString!) as Map<String, dynamic>;
+        final lightLayers = (lightStyle['layers'] as List)
+            .whereType<Map>()
+            .map((l) => l['id'])
+            .toSet();
+        expect(lightLayers, contains('campus-building-shadow'));
+        expect(lightLayers, contains('campus-bridge'));
+
+        final darkStyleStr = OfflineCampusMapSource.applyThemeToStyle(
+          snapshot.styleString!,
+          isDark: true,
+        );
+        expect(darkStyleStr, isNot(snapshot.styleString));
+        final darkStyle = jsonDecode(darkStyleStr) as Map<String, dynamic>;
+        final darkBg = (darkStyle['layers'] as List)
+            .whereType<Map>()
+            .firstWhere((l) => l['id'] == 'background');
+        expect((darkBg['paint'] as Map)['background-color'], '#141920');
+        expect(
+          OfflineCampusMapSource.applyThemeToStyle(
+            'https://example.invalid/style.json',
+            isDark: true,
+          ),
+          'https://example.invalid/style.json',
+        );
+
         final mainRoute = await source.planRoute(
           const CampusRouteRequest(
             originPlaceId: 'main-lib',

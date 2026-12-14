@@ -1,1 +1,263 @@
-{"version":8,"name":"ahpu-offline-campus","center":[118.4076,31.3418],"zoom":15.6,"bearing":0,"pitch":0,"sources":{"campus_base":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}},"layers":[{"id":"background","type":"background","paint":{"background-color":"#F3F4F6"}},{"id":"campus-parcel","type":"fill","source":"campus_base","filter":["==",["get","layer"],"campus"],"paint":{"fill-color":"#EEF3EC","fill-outline-color":"#C5D6C1"}},{"id":"campus-green","type":"fill","source":"campus_base","filter":["==",["get","layer"],"green"],"paint":{"fill-color":"#D3E7C8","fill-opacity":0.9}},{"id":"campus-square","type":"fill","source":"campus_base","filter":["==",["get","layer"],"square"],"paint":{"fill-color":"#E6E3DC","fill-outline-color":"#D4CFC4"}},{"id":"campus-water","type":"fill","source":"campus_base","filter":["==",["get","layer"],"water"],"paint":{"fill-color":"#A7D3F5","fill-outline-color":"#7EBCEB"}},{"id":"campus-sports-outer","type":"fill","source":"campus_base","filter":["all",["==",["get","layer"],"sports"],["!=",["get","sport_role"],"inner"]],"paint":{"fill-color":"#DDA68E","fill-outline-color":"#C4846A"}},{"id":"campus-sports-inner","type":"fill","source":"campus_base","filter":["all",["==",["get","layer"],"sports"],["==",["get","sport_role"],"inner"]],"paint":{"fill-color":"#9FD18F","fill-outline-color":"#7EB56E"}},{"id":"campus-road-path","type":"line","source":"campus_base","filter":["==",["get","layer"],"road_path"],"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#DFDAD1","line-width":["interpolate",["linear"],["zoom"],14,1.2,18,4.0]}},{"id":"campus-road-campus-casing","type":"line","source":"campus_base","filter":["==",["get","layer"],"road_campus"],"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#D4D2CC","line-width":["interpolate",["linear"],["zoom"],14,3.0,18,9.5]}},{"id":"campus-road-campus","type":"line","source":"campus_base","filter":["==",["get","layer"],"road_campus"],"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#FFFFFF","line-width":["interpolate",["linear"],["zoom"],14,1.8,18,7.2]}},{"id":"campus-road-major-casing","type":"line","source":"campus_base","filter":["==",["get","layer"],"road_major"],"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#E2B275","line-width":["interpolate",["linear"],["zoom"],13,4.0,18,15.0]}},{"id":"campus-road-major","type":"line","source":"campus_base","filter":["==",["get","layer"],"road_major"],"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#FFF0C2","line-width":["interpolate",["linear"],["zoom"],13,2.5,18,12.0]}},{"id":"campus-building-fill","type":"fill","source":"campus_base","filter":["==",["get","layer"],"building"],"paint":{"fill-color":["match",["get","building_type"],"library","#CFE0F8","teaching","#DDE8F6","lab","#DCEAF2","canteen","#F8E1C8","dormitory","#EAE4DC","sports","#D4ECE2","office","#E2E1F0","#E8E3DC"],"fill-outline-color":"#B8B2A7"}},{"id":"campus-parcel-outline","type":"line","source":"campus_base","filter":["==",["get","layer"],"campus"],"paint":{"line-color":"#7AA074","line-width":1.6,"line-dasharray":[4,2]}}]}
+{
+  "version": 8,
+  "name": "ahpu-offline-campus",
+  "center": [118.4076, 31.3418],
+  "zoom": 15.6,
+  "bearing": 0,
+  "pitch": 0,
+  "sources": {
+    "campus_base": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#ECEAE2"
+      }
+    },
+    {
+      "id": "campus-parcel",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "campus"],
+      "paint": {
+        "fill-color": "#F1F5EA",
+        "fill-outline-color": "#BDD4B5"
+      }
+    },
+    {
+      "id": "campus-green",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "green"],
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "green_role"],
+          "grove", "#B4D69D",
+          "#CBE3B8"
+        ],
+        "fill-outline-color": "#9FC489",
+        "fill-opacity": 0.92
+      }
+    },
+    {
+      "id": "campus-square",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "square"],
+      "paint": {
+        "fill-color": "#F6EFE1",
+        "fill-outline-color": "#DDD1BC"
+      }
+    },
+    {
+      "id": "campus-water",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "water"],
+      "paint": {
+        "fill-color": "#8CCBF0",
+        "fill-outline-color": "#5BA9DA"
+      }
+    },
+    {
+      "id": "campus-water-shore",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "water"],
+      "paint": {
+        "line-color": "#64B1E1",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 1.0, 18, 2.4]
+      }
+    },
+    {
+      "id": "campus-sports-outer",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": [
+        "all",
+        ["==", ["get", "layer"], "sports"],
+        ["!=", ["get", "sport_role"], "inner"],
+        ["!=", ["get", "sport_role"], "court"]
+      ],
+      "paint": {
+        "fill-color": "#DF7E66",
+        "fill-outline-color": "#C26049"
+      }
+    },
+    {
+      "id": "campus-sports-inner",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": [
+        "all",
+        ["==", ["get", "layer"], "sports"],
+        ["==", ["get", "sport_role"], "inner"]
+      ],
+      "paint": {
+        "fill-color": "#78C26A",
+        "fill-outline-color": "#F3F8F1"
+      }
+    },
+    {
+      "id": "campus-sports-court",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": [
+        "all",
+        ["==", ["get", "layer"], "sports"],
+        ["==", ["get", "sport_role"], "court"]
+      ],
+      "paint": {
+        "fill-color": "#78B0DC",
+        "fill-outline-color": "#F6F9FC"
+      }
+    },
+    {
+      "id": "campus-bridge",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "bridge"],
+      "paint": {
+        "fill-color": "#EAE1D2",
+        "fill-outline-color": "#AFA18B"
+      }
+    },
+    {
+      "id": "campus-road-path-casing",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "road_path"],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#D9D0C0",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 2.0, 18, 5.6]
+      }
+    },
+    {
+      "id": "campus-road-path",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "road_path"],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FAF6EE",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 1.1, 18, 3.8]
+      }
+    },
+    {
+      "id": "campus-road-campus-casing",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "road_campus"],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#CFC8B8",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 3.6, 18, 10.6]
+      }
+    },
+    {
+      "id": "campus-road-campus",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "road_campus"],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFFFFF",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 2.2, 18, 8.2]
+      }
+    },
+    {
+      "id": "campus-road-major-casing",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "road_major"],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#D9A45B",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 13, 4.4, 18, 16.0]
+      }
+    },
+    {
+      "id": "campus-road-major",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "road_major"],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FFEBBA",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 13, 2.8, 18, 12.8]
+      }
+    },
+    {
+      "id": "campus-building-shadow",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "building"],
+      "paint": {
+        "fill-color": "#4F5E50",
+        "fill-opacity": 0.2,
+        "fill-translate": [3, 3.5]
+      }
+    },
+    {
+      "id": "campus-building-fill",
+      "type": "fill",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "building"],
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "building_type"],
+          "library", "#7DA8E8",
+          "teaching", "#A6C7F0",
+          "lab", "#8FD0CB",
+          "canteen", "#F6BC80",
+          "dormitory", "#E9AD9A",
+          "sports", "#86D2B2",
+          "office", "#B9B2E8",
+          "commercial", "#F3D18E",
+          "#DFD6C7"
+        ],
+        "fill-outline-color": "#7A7063"
+      }
+    },
+    {
+      "id": "campus-parcel-outline",
+      "type": "line",
+      "source": "campus_base",
+      "filter": ["==", ["get", "layer"], "campus"],
+      "paint": {
+        "line-color": "#7EA876",
+        "line-width": 1.8,
+        "line-dasharray": [4, 2]
+      }
+    }
+  ]
+}

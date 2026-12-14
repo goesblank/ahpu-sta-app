@@ -851,23 +851,45 @@ class _CampusMapNativeState extends State<CampusMapNative>
     return _symbolLayerId;
   }
 
-  FillExtrusionLayerProperties _city3dProps(String selectedBuildingId) =>
-      FillExtrusionLayerProperties(
-        // 选中楼宇的体块染成浅蓝，3D 下不再另画平面高亮（会被体块盖住）。
-        fillExtrusionColor: [
-          'case',
-          [
-            '==',
-            ['get', 'building_id'],
-            selectedBuildingId,
-          ],
-          '#8DB8F5',
-          '#DCE4EE',
-        ],
-        fillExtrusionOpacity: 0.85,
-        fillExtrusionHeight: const ['get', 'height_m'],
-        visibility: 'visible',
-      );
+  FillExtrusionLayerProperties _city3dProps(
+    String selectedBuildingId, {
+    required bool isDark,
+  }) => FillExtrusionLayerProperties(
+    // 选中楼宇高亮为醒目亮蓝，未选中建筑按功能分区着色，避免整片灰白体块。
+    fillExtrusionColor: [
+      'case',
+      [
+        '==',
+        ['get', 'building_id'],
+        selectedBuildingId,
+      ],
+      isDark ? '#5C9BFF' : '#4C8DF6',
+      [
+        'match',
+        ['get', 'building_type'],
+        'library',
+        isDark ? '#3B5E94' : '#7DA8E8',
+        'teaching',
+        isDark ? '#4A6E9E' : '#A6C7F0',
+        'lab',
+        isDark ? '#366E6B' : '#8FD0CB',
+        'canteen',
+        isDark ? '#8F5E38' : '#F6BC80',
+        'dormitory',
+        isDark ? '#845249' : '#E9AD9A',
+        'sports',
+        isDark ? '#376E5A' : '#86D2B2',
+        'office',
+        isDark ? '#5B548C' : '#B9B2E8',
+        'commercial',
+        isDark ? '#876E3D' : '#F3D18E',
+        isDark ? '#4B5360' : '#DFD6C7',
+      ],
+    ],
+    fillExtrusionOpacity: 0.9,
+    fillExtrusionHeight: const ['get', 'height_m'],
+    visibility: 'visible',
+  );
 
   Map<String, dynamic> _buildCity3dGeoJson(
     Map<String, dynamic> buildings,
@@ -917,13 +939,14 @@ class _CampusMapNativeState extends State<CampusMapNative>
     final sourceChanged =
         !identical(buildings, _appliedCity3dBuildingGeoJson) ||
         !identical(value.places, _appliedCity3dPlaces);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (!_hasLayer('campus-city3d-volume')) {
       final extruded = _buildCity3dGeoJson(buildings, value.places);
       await _addSource(b, 'campus-city3d', extruded, group: 2);
       await b.addFillExtrusionLayer(
         'campus-city3d',
         'campus-city3d-volume',
-        _city3dProps(selectedId),
+        _city3dProps(selectedId, isDark: isDark),
         enableInteraction: false,
         // 插在底图第一个文字图层下面：自绘图层默认叠在整套样式最上层，
         // 体块会把楼名、道路名等底图标注盖住。
@@ -945,7 +968,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
     if (_appliedCity3dSelectedId != selectedId) {
       await b.setLayerProperties(
         'campus-city3d-volume',
-        _city3dProps(selectedId),
+        _city3dProps(selectedId, isDark: isDark),
       );
       _appliedCity3dSelectedId = selectedId;
     }
@@ -2292,6 +2315,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
         identical(value.places, _appliedOfflineLabelPlaces)) {
       return;
     }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final labeled = [
       for (final place in value.places)
         if (place.center != null &&
@@ -2299,7 +2323,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
             place.name.trim().isNotEmpty &&
             !place.name.startsWith('未命名'))
           place,
-    ];
+    ]..sort((a, b) => _offlineLabelRank(a).compareTo(_offlineLabelRank(b)));
     if (labeled.isEmpty) {
       await _clearGroup(b, 12);
       _appliedOfflineLabelPlaces = value.places;
@@ -2311,8 +2335,12 @@ class _CampusMapNativeState extends State<CampusMapNative>
         : 1.0;
     final features = <Map<String, dynamic>>[];
     for (final place in labeled) {
-      final imageId = 'ahpu-lbl-${place.id}';
-      final bytes = await _renderOfflineLabelBytes(place, ratio);
+      final imageId = 'ahpu-lbl-${isDark ? "d" : "l"}-${place.id}';
+      final bytes = await _renderOfflineLabelBytes(
+        place,
+        ratio,
+        isDark: isDark,
+      );
       if (!mounted || epoch != _styleEpoch) return;
       if (bytes == null) continue;
       await b.addImage(imageId, bytes);
@@ -2337,7 +2365,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
           iconSize: iconScale,
           iconAllowOverlap: false,
           iconIgnorePlacement: false,
-          iconPadding: 3,
+          iconPadding: 2,
           iconAnchor: 'center',
         ),
         belowLayerId: _belowAfterGroup(12),
@@ -2351,29 +2379,85 @@ class _CampusMapNativeState extends State<CampusMapNative>
     _offlineLabelsEpoch = epoch;
   }
 
+  /// 离线标注避让优先级：核心地标（图书馆/教学楼/食堂/体育场/校门/轻轨）排前，
+  /// 逐栋宿舍楼排后，保证全景清爽、放大后清晰呈现每栋宿舍编号。
+  static int _offlineLabelRank(CampusPlace place) {
+    if (place.buildingType == 'library') return 0;
+    if (place.kind == 'gate' || place.kind == 'bus_stop') return 1;
+    if (place.buildingType == 'canteen' || place.buildingType == 'sports') {
+      return 2;
+    }
+    if (place.buildingType == 'teaching' || place.buildingType == 'office') {
+      return 3;
+    }
+    if (place.buildingType == 'lab' || place.buildingType == 'commercial') {
+      return 4;
+    }
+    if (place.kind == 'sports' || place.kind == 'water') return 5;
+    if (place.buildingType == 'dormitory') return 8;
+    return 6;
+  }
+
+  /// 为底图胶囊生成简洁易读的短标签（搜索与详情仍保留完整名称）。
+  static String _compactLabelText(CampusPlace place) {
+    var name = place.name.trim();
+    if (place.buildingType == 'dormitory') {
+      name = name
+          .replaceFirst('学生书院', '书院')
+          .replaceFirst('号楼', '')
+          .replaceFirst('宿舍楼', '');
+    } else {
+      name = name.replaceFirst(RegExp(r'（[^）]*）$'), '');
+    }
+    return name.length > 9 ? '${name.substring(0, 9)}…' : name;
+  }
+
+  static Color _offlineBadgeColor(CampusPlace place) {
+    if (place.name.contains('校医院')) return const Color(0xFFDC2626);
+    if (const {'bus_stop', '公交站', '轨道交通'}.contains(place.kind)) {
+      return const Color(0xFFD97706);
+    }
+    if (place.kind == 'gate') return const Color(0xFF15803D);
+    if (place.kind == 'water') return const Color(0xFF0284C7);
+    if (place.kind == 'green') return const Color(0xFF16A34A);
+    if (place.buildingType == 'dormitory') {
+      if (place.name.startsWith('女')) return const Color(0xFFDB2777);
+      if (place.name.startsWith('男')) return const Color(0xFF2563EB);
+      if (place.name.startsWith('研')) return const Color(0xFF7C3AED);
+      return const Color(0xFFC2410C);
+    }
+    return switch (place.buildingType) {
+      'library' => const Color(0xFF1D4ED8),
+      'teaching' => const Color(0xFF2563EB),
+      'lab' => const Color(0xFF0D9488),
+      'canteen' => const Color(0xFFEA580C),
+      'sports' => const Color(0xFF059669),
+      'office' => const Color(0xFF6366F1),
+      'commercial' => const Color(0xFFB45309),
+      _ => place.kind == 'sports'
+          ? const Color(0xFF059669)
+          : const Color(0xFF64748B),
+    };
+  }
+
   Future<Uint8List?> _renderOfflineLabelBytes(
     CampusPlace place,
-    double ratio,
-  ) async {
-    final text = place.name.length > 10
-        ? '${place.name.substring(0, 10)}…'
-        : place.name;
-    final isTransit = const {'bus_stop', '公交站', '轨道交通'}.contains(place.kind);
-    final isGate = place.kind == 'gate';
-    final textColor = isTransit
-        ? const Color(0xFFB45309)
-        : isGate
-        ? const Color(0xFF0F766E)
-        : place.buildingId != null
-        ? const Color(0xFF16307A)
-        : const Color(0xFF374151);
+    double ratio, {
+    required bool isDark,
+  }) async {
+    final text = _compactLabelText(place);
+    final badgeColor = _offlineBadgeColor(place);
+    final isDorm = place.buildingType == 'dormitory';
+    final textColor = isDark
+        ? const Color(0xFFEAF0F7)
+        : const Color(0xFF1F2937);
 
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: 11.5 * ratio,
-          fontWeight: place.buildingId != null ? FontWeight.w600 : FontWeight.w500,
+          fontSize: (isDorm ? 10.5 : 11.5) * ratio,
+          fontWeight: isDorm ? FontWeight.w500 : FontWeight.w600,
           color: textColor,
           height: 1.15,
         ),
@@ -2382,30 +2466,50 @@ class _CampusMapNativeState extends State<CampusMapNative>
       maxLines: 1,
     )..layout();
 
-    final padX = 5.0 * ratio;
-    final padY = 2.5 * ratio;
-    final w = (painter.width + padX * 2).ceil();
-    final h = (painter.height + padY * 2).ceil();
+    final dotRadius = (isDorm ? 2.6 : 3.1) * ratio;
+    final padLeft = 5.0 * ratio;
+    final dotGap = 4.0 * ratio;
+    final padRight = 5.5 * ratio;
+    final padY = (isDorm ? 2.2 : 2.8) * ratio;
+    final shadowMargin = 1.5 * ratio;
+    final pillW = padLeft + dotRadius * 2 + dotGap + painter.width + padRight;
+    final pillH = painter.height + padY * 2;
+    final w = (pillW + shadowMargin * 2).ceil();
+    final h = (pillH + shadowMargin * 2).ceil();
     if (w <= 0 || h <= 0) return null;
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0.5, 0.5, w - 1.0, h - 1.0),
-      Radius.circular(5.0 * ratio),
-    );
+    final radius = Radius.circular(pillH * 0.45);
+    final rect = Rect.fromLTWH(shadowMargin, shadowMargin * 0.6, pillW, pillH);
+    final rrect = RRect.fromRectAndRadius(rect, radius);
+
+    // 轻微投影增强层次感，类似导览图浮动标牌。
     canvas.drawRRect(
-      rrect,
-      Paint()..color = const Color(0xEBFFFFFF),
+      rrect.shift(Offset(0, 0.9 * ratio)),
+      Paint()..color = isDark ? const Color(0x66000000) : const Color(0x241E293B),
     );
     canvas.drawRRect(
       rrect,
       Paint()
-        ..color = textColor.withValues(alpha: 0.22)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = max(1.0, 0.8 * ratio),
+        ..color = isDark ? const Color(0xEB1D242E) : const Color(0xF5FFFFFF),
     );
-    painter.paint(canvas, Offset(padX, padY));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = badgeColor.withValues(alpha: isDark ? 0.55 : 0.34)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(1.0, 0.9 * ratio),
+    );
+    canvas.drawCircle(
+      Offset(rect.left + padLeft + dotRadius, rect.center.dy),
+      dotRadius,
+      Paint()..color = badgeColor,
+    );
+    painter.paint(
+      canvas,
+      Offset(rect.left + padLeft + dotRadius * 2 + dotGap, rect.top + padY),
+    );
     final image = await recorder.endRecording().toImage(w, h);
     try {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
