@@ -425,11 +425,12 @@ class _CampusMapPageState extends State<CampusMapPage>
     }
   }
 
+  bool get _shuttleEnabled =>
+      widget.shuttleSource != null || kCampusShuttlePageUrl.isNotEmpty;
+
   void _syncShuttleLifecycle() {
     _shuttle.setActive(
-      kCampusShuttlePageUrl.isNotEmpty &&
-          _mapActive &&
-          _layer == CampusMapLayer.transit,
+      _shuttleEnabled && _mapActive && _layer == CampusMapLayer.transit,
     );
   }
 
@@ -1145,6 +1146,7 @@ class _CampusMapPageState extends State<CampusMapPage>
                                 resetToken: _resetToken,
                                 activeCampus: _activeCampus,
                                 campusSwitchToken: _campusSwitchToken,
+                                showShuttle: _shuttleEnabled,
                                 zoomDelta: _zoomDelta,
                                 userPoint: _navPoint ?? _userPoint,
                                 userHeading: _userPoint == null
@@ -2191,7 +2193,7 @@ class _CampusMapPageState extends State<CampusMapPage>
   }
 
   bool _hasTransitStops() =>
-      (kCampusShuttlePageUrl.isNotEmpty && shuttleStations.isNotEmpty) ||
+      (_shuttleEnabled && shuttleStations.isNotEmpty) ||
       _campus.places.any(
         (p) => const {'bus_stop', '公交站', '轨道交通'}.contains(p.kind),
       );

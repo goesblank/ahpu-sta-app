@@ -597,10 +597,16 @@ void main() {
         'academic',
         'scores',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(10));
+      expect(appRegistry.homeGridApps, hasLength(11));
       expect(
         appRegistry.homeGridApps.map((app) => app.id),
-        containsAll(['second-class', 'calendar', 'mobile-jwxt', 'library-seat']),
+        containsAll([
+          'second-class',
+          'calendar',
+          'campus-map',
+          'mobile-jwxt',
+          'library-seat',
+        ]),
       );
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);

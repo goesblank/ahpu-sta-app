@@ -7,7 +7,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-import '../../core/config/campus_config.dart';
 import '../../core/logging/app_log.dart';
 import 'campus_map_canvas.dart';
 import 'campus_map_data.dart';
@@ -1006,8 +1005,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
   }
 
   Future<void> _syncShuttle(CampusMapBridge b, CampusMapCanvas value) async {
-    if (kCampusShuttlePageUrl.isEmpty ||
-        value.mapLayer != CampusMapLayer.transit) {
+    if (!value.showShuttle || value.mapLayer != CampusMapLayer.transit) {
       await _clearGroup(b, 11);
       _lastShuttlePushedVehicles = null;
       _lastShuttlePushedDirections = null;

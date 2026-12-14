@@ -48,6 +48,7 @@ class CampusMapCanvas extends StatelessWidget {
     this.fitRoute = true,
     this.activeCampus,
     this.campusSwitchToken = 0,
+    this.showShuttle = true,
   });
 
   /// 当前完整车辆列表，仅由公共交通图层消费。
@@ -118,6 +119,9 @@ class CampusMapCanvas extends StatelessWidget {
 
   /// 每次显式切换校区时递增，驱动相机飞往 [activeCampus]。
   final int campusSwitchToken;
+
+  /// 是否在公共交通图层上渲染实时校车站点与车辆（未接入校车服务时关闭）。
+  final bool showShuttle;
 
   @override
   Widget build(BuildContext context) {
