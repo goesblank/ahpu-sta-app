@@ -165,9 +165,12 @@ class ElectricityStore {
     final all = await _readJson(_historyFile);
     final byDay = _asMap(all[room.key]);
     final day = _dayKey(reading.time);
-    final list = List<Map<String, dynamic>>.from(
-      (byDay[day] as List?)?.whereType<Map<String, dynamic>>() ?? const [],
-    );
+    final rawList = byDay[day];
+    final list = <Map<String, dynamic>>[
+      if (rawList is List)
+        for (final item in rawList)
+          if (item is Map) Map<String, dynamic>.from(item),
+    ];
     list.add({'t': _timeKey(reading.time), 'kwh': reading.kwh});
     byDay[day] = list;
     all[room.key] = byDay;
@@ -208,10 +211,11 @@ class ElectricityStore {
   static String _dayKey(DateTime t) =>
       '${t.year}-${_two(t.month)}-${_two(t.day)}';
 
-  static String _timeKey(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
+  static String _timeKey(DateTime t) =>
+      '${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}';
 
   static DateTime? _parse(String day, String? time) {
-    if (time == null) return null;
-    return DateTime.tryParse('$day $time');
+    if (time == null || time.trim().isEmpty) return null;
+    return DateTime.tryParse('$day ${time.trim()}');
   }
 }

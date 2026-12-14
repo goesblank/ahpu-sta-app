@@ -24,10 +24,6 @@ class _ElectricityPageState extends State<ElectricityPage> {
   bool _pickerOpen = false;
   int _rangeDays = 7;
 
-  /// 历史记录按需读文件；最近一条记录变了（刷新或换宿舍）就重读。
-  Future<List<ElecReading>>? _history;
-  ElecReading? _historyFor;
-
   @override
   void initState() {
     super.initState();
@@ -37,15 +33,6 @@ class _ElectricityPageState extends State<ElectricityPage> {
         setState(() => _pickerOpen = true);
       }
     });
-  }
-
-  Future<List<ElecReading>> _loadHistory() {
-    // 以最近一条记录为版本号：它变了说明有新数据落盘。
-    if (_history == null || !identical(_historyFor, _controller.latest)) {
-      _historyFor = _controller.latest;
-      _history = _controller.history();
-    }
-    return _history!;
   }
 
   Future<void> _saveRoom(ElecRoom room) async {
@@ -154,13 +141,13 @@ class _ElectricityPageState extends State<ElectricityPage> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        FutureBuilder<List<ElecReading>>(
-                          future: _loadHistory(),
-                          builder: (context, snapshot) =>
-                              ElectricityHistoryChart(
-                                readings: snapshot.data ?? const [],
-                                days: _rangeDays,
-                              ),
+                        ElectricityHistoryChart(
+                          readings: c.cachedHistory.isNotEmpty
+                              ? c.cachedHistory
+                              : c.latest == null
+                              ? const []
+                              : [c.latest!],
+                          days: _rangeDays,
                         ),
                       ],
                     ),

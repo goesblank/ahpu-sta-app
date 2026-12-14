@@ -16,7 +16,7 @@ class ElectricityController extends ChangeNotifier {
   ElectricityController._({
     Future<bool> Function()? bindingCheck,
     Future<ElecRoom?> Function()? readRoom,
-    Future<ElecReading?> Function(ElecRoom room)? readLatest,
+    Future<List<ElecReading>> Function(ElecRoom room)? readHistory,
     Future<double> Function(ElecRoom room)? queryBalance,
     Future<void> Function(ElecRoom room, ElecReading reading)? appendReading,
     Future<DateTime?> Function()? readLastAutomaticAttempt,
@@ -24,7 +24,7 @@ class ElectricityController extends ChangeNotifier {
     DateTime Function()? now,
   }) : _bindingCheck = bindingCheck ?? _readPortalBound,
        _readRoom = readRoom ?? ElectricityStore.readRoom,
-       _readLatest = readLatest ?? ElectricityStore.latest,
+       _readHistory = readHistory ?? ElectricityStore.readHistory,
        _queryBalance = queryBalance ?? ElectricityApi.queryBalance,
        _appendReading = appendReading ?? ElectricityStore.appendReading,
        _readLastAutomaticAttempt =
@@ -41,6 +41,7 @@ class ElectricityController extends ChangeNotifier {
     required Future<bool> Function() bindingCheck,
     required Future<ElecRoom?> Function() readRoom,
     required Future<ElecReading?> Function(ElecRoom room) readLatest,
+    Future<List<ElecReading>> Function(ElecRoom room)? readHistory,
     required Future<double> Function(ElecRoom room) queryBalance,
     required Future<void> Function(ElecRoom room, ElecReading reading)
     appendReading,
@@ -50,7 +51,12 @@ class ElectricityController extends ChangeNotifier {
   }) => ElectricityController._(
     bindingCheck: bindingCheck,
     readRoom: readRoom,
-    readLatest: readLatest,
+    readHistory:
+        readHistory ??
+        (room) async {
+          final latest = await readLatest(room);
+          return latest == null ? const [] : [latest];
+        },
     queryBalance: queryBalance,
     appendReading: appendReading,
     readLastAutomaticAttempt: readLastAutomaticAttempt ?? () async => null,
@@ -72,7 +78,7 @@ class ElectricityController extends ChangeNotifier {
 
   final Future<bool> Function() _bindingCheck;
   final Future<ElecRoom?> Function() _readRoom;
-  final Future<ElecReading?> Function(ElecRoom room) _readLatest;
+  final Future<List<ElecReading>> Function(ElecRoom room) _readHistory;
   final Future<double> Function(ElecRoom room) _queryBalance;
   final Future<void> Function(ElecRoom room, ElecReading reading)
   _appendReading;
@@ -82,6 +88,7 @@ class ElectricityController extends ChangeNotifier {
 
   ElecRoom? _room;
   ElecReading? _latest;
+  List<ElecReading> _history = const [];
   bool _loading = false;
   bool _manualRefreshing = false;
   String? _error;
@@ -93,6 +100,9 @@ class ElectricityController extends ChangeNotifier {
 
   ElecRoom? get room => _room;
   ElecReading? get latest => _latest;
+
+  /// 当前宿舍的内存同步历史电量（按时间升序），与 [latest] 始终保持一致。
+  List<ElecReading> get cachedHistory => _history;
   bool get loading => _loading;
 
   /// 是否正在做**用户手动**触发的刷新（页面用它显示按钮加载动画）。
@@ -140,7 +150,15 @@ class ElectricityController extends ChangeNotifier {
 
   Future<void> _loadLocal() async {
     _room = await _readRoom();
-    if (_room != null) _latest = await _readLatest(_room!);
+    if (_room != null) {
+      final loaded = List<ElecReading>.of(await _readHistory(_room!))
+        ..sort((a, b) => a.time.compareTo(b.time));
+      _history = List.unmodifiable(loaded);
+      _latest = _history.isEmpty ? null : _history.last;
+    } else {
+      _history = const [];
+      _latest = null;
+    }
     notifyListeners();
   }
 
@@ -222,11 +240,14 @@ class ElectricityController extends ChangeNotifier {
             SilentRefresh.skipCurrent(reason: 'binding_changed');
             return;
           }
-          final reading = ElecReading(time: DateTime.now(), kwh: kwh);
+          final reading = ElecReading(time: _now(), kwh: kwh);
           await _appendReading(room, reading);
           // 拉取期间用户可能换了宿舍，那这次结果就不该盖到新宿舍头上。
           if (revision == _bindingRevision && identical(_room, room)) {
             _latest = reading;
+            final updated = [..._history, reading]
+              ..sort((a, b) => a.time.compareTo(b.time));
+            _history = List.unmodifiable(updated);
           } else {
             SilentRefresh.skipCurrent(reason: 'selection_changed');
           }
@@ -261,16 +282,22 @@ class ElectricityController extends ChangeNotifier {
     await _log.operation('room.bind', () async {
       await ElectricityStore.saveRoom(room);
       _room = room;
-      _latest = await _readLatest(room);
+      final loaded = List<ElecReading>.of(await _readHistory(room))
+        ..sort((a, b) => a.time.compareTo(b.time));
+      _history = List.unmodifiable(loaded);
+      _latest = _history.isEmpty ? null : _history.last;
       _error = null;
       notifyListeners();
       await refresh();
     });
   }
 
-  Future<List<ElecReading>> history() {
+  Future<List<ElecReading>> history() async {
     final room = _room;
-    if (room == null) return Future.value(const []);
-    return ElectricityStore.readHistory(room);
+    if (room == null) return const [];
+    if (_history.isNotEmpty) return _history;
+    final loaded = List<ElecReading>.of(await _readHistory(room))
+      ..sort((a, b) => a.time.compareTo(b.time));
+    return List.unmodifiable(loaded);
   }
 }
