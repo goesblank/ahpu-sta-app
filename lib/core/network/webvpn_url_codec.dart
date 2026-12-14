@@ -80,6 +80,7 @@ class WebVpnUrlCodec {
     return {
       'ids.$campusRoot',
       'www.$campusRoot',
+      'jwc.$campusRoot',
       'opac.$campusRoot',
       'lib.$campusRoot',
       '2ndc.$campusRoot',

@@ -83,11 +83,11 @@ void main() {
     test('identifies campus subdomains and private IPs for proxying', () {
       expect(codec.shouldProxyHost('xjwxt.example.test'), isTrue);
       expect(codec.shouldProxyHost('i.example.test'), isTrue);
-      expect(codec.shouldProxyHost('jwc.example.test'), isTrue);
       expect(codec.shouldProxyHost('10.20.30.40'), isTrue);
       expect(codec.shouldProxyHost('192.168.1.10'), isTrue);
       expect(codec.shouldProxyHost('ids.example.test'), isFalse);
       expect(codec.shouldProxyHost('www.example.test'), isFalse);
+      expect(codec.shouldProxyHost('jwc.example.test'), isFalse);
       expect(codec.shouldProxyHost('opac.example.test'), isFalse);
       expect(codec.shouldProxyHost('lib.example.test'), isFalse);
       expect(codec.shouldProxyHost('2ndc.example.test'), isFalse);
