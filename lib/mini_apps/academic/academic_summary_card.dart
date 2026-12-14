@@ -8,8 +8,8 @@ import '../../core/layout/adaptive_card_grid.dart';
 import 'academic_controller.dart';
 import 'academic_models.dart';
 
-/// 学习页的「学业概览」卡片：顶部标题 + 更新时间 + 刷新，中间三个主要指标
-/// （平均绩点 / GPA / 平均分），然后是学分进度条，底部四个次要指标。
+/// 学习页的「学业概览」卡片：支持在「总绩点」与各学期之间切换查看绩点、
+/// 加权均分、修读门数、培养方案学分进度与通过率。
 ///
 /// 未绑定门户 / 从未拉到数据时只显示一行提示，不撑出空表格。
 class AcademicSummaryCard extends StatefulWidget {
@@ -106,32 +106,73 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
 
 /// 有数据时的卡片主体，公开仅为方便 widget 测试直接渲染。
 @visibleForTesting
-class AcademicSummaryBody extends StatelessWidget {
+class AcademicSummaryBody extends StatefulWidget {
   /// 用一条学业概览数据构造。
   const AcademicSummaryBody({super.key, required this.summary});
 
   final AcademicSummary summary;
 
   @override
+  State<AcademicSummaryBody> createState() => _AcademicSummaryBodyState();
+}
+
+class _AcademicSummaryBodyState extends State<AcademicSummaryBody> {
+  /// 为 null 时展示全校期「总绩点」；非空时展示对应学期的绩点与统计。
+  String? _selectedTerm;
+
+  @override
+  void didUpdateWidget(covariant AcademicSummaryBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_selectedTerm != null &&
+        widget.summary.termGpaFor(_selectedTerm) == null) {
+      _selectedTerm = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final s = summary;
+    final s = widget.summary;
+    final activeTerm = s.termGpaFor(_selectedTerm);
     // 永远是确定值：新生数据全空 / 全 0 时为 0，不能传 null 让进度条无限转圈。
     final progress = s.creditProgressRatio;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 8),
-        AdaptiveCardGrid(
-          maxColumns: 3,
-          minItemWidth: MediaQuery.textScalerOf(context).scale(70),
-          children: [
-            _Metric(label: '平均绩点', value: s.averageGradePoint),
-            _Metric(label: 'GPA', value: s.gpa),
-            _Metric(label: '平均分', value: s.averageScore),
-          ],
-        ),
+        if (s.termGpas.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          _TermSelectorBar(
+            terms: s.termGpas,
+            selectedTerm: activeTerm?.term,
+            onSelected: (term) {
+              if (_selectedTerm == term) return;
+              setState(() => _selectedTerm = term);
+            },
+          ),
+          const SizedBox(height: 12),
+        ] else
+          const SizedBox(height: 8),
+        if (activeTerm == null)
+          AdaptiveCardGrid(
+            maxColumns: 3,
+            minItemWidth: MediaQuery.textScalerOf(context).scale(70),
+            children: [
+              _Metric(label: '总绩点 (GPA)', value: s.effectiveGpaText),
+              _Metric(label: '加权平均分', value: s.weightedAverageScore),
+              _Metric(label: '已修门数', value: s.totalCourseCountText),
+            ],
+          )
+        else
+          AdaptiveCardGrid(
+            maxColumns: 3,
+            minItemWidth: MediaQuery.textScalerOf(context).scale(70),
+            children: [
+              _Metric(label: '学期绩点', value: activeTerm.gpaText),
+              _Metric(label: '加权平均分', value: activeTerm.weightedAverageScore),
+              _Metric(label: '学期门数', value: activeTerm.courseCountText),
+            ],
+          ),
         const SizedBox(height: 16),
         Wrap(
           spacing: 8,
@@ -162,21 +203,127 @@ class AcademicSummaryBody extends StatelessWidget {
         const SizedBox(height: 14),
         Divider(height: 1, color: palette.rowDivider),
         const SizedBox(height: 10),
-        AdaptiveCardGrid(
-          maxColumns: 2,
-          minItemWidth: MediaQuery.textScalerOf(context).scale(110),
-          children: [
-            _Stat(label: '班级排名', value: s.classRank),
-            _Stat(label: '专业排名', value: s.majorRank),
-            _Stat(label: '课程通过率', value: s.passRateText),
-            _Stat(label: '学分加权平均分', value: s.weightedAverageScore),
-          ],
-        ),
+        if (activeTerm == null)
+          AdaptiveCardGrid(
+            maxColumns: 2,
+            minItemWidth: MediaQuery.textScalerOf(context).scale(110),
+            children: [
+              _Stat(label: '算术平均分', value: s.averageScore),
+              _Stat(label: '课程通过率', value: s.passRateText),
+              _Stat(label: '已计绩点学分', value: s.gradedCredits),
+              _Stat(label: '待修学分', value: s.remainingCreditsText),
+            ],
+          )
+        else
+          AdaptiveCardGrid(
+            maxColumns: 2,
+            minItemWidth: MediaQuery.textScalerOf(context).scale(110),
+            children: [
+              _Stat(label: '算术平均分', value: activeTerm.averageScore),
+              _Stat(label: '学期通过率', value: activeTerm.passRateText),
+              _Stat(label: '当学期学分', value: activeTerm.credits),
+              _Stat(label: '通过 / 未通过', value: activeTerm.passFailText),
+            ],
+          ),
       ],
     );
   }
 
   static String _orDash(String v) => v.isEmpty ? '--' : v;
+}
+
+/// 横向可滚动的「总绩点 / 各学期」切换胶囊栏。
+class _TermSelectorBar extends StatelessWidget {
+  const _TermSelectorBar({
+    required this.terms,
+    required this.selectedTerm,
+    required this.onSelected,
+  });
+
+  final List<AcademicTermGpa> terms;
+  final String? selectedTerm;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _TermChip(
+            key: const Key('academic_term_all'),
+            label: '总绩点',
+            selected: selectedTerm == null,
+            onTap: () => onSelected(null),
+          ),
+          for (final item in terms) ...[
+            const SizedBox(width: 6),
+            _TermChip(
+              key: Key('academic_term_${item.term}'),
+              label: item.term,
+              selected: selectedTerm == item.term,
+              onTap: () => onSelected(item.term),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TermChip extends StatelessWidget {
+  const _TermChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final bg = selected
+        ? palette.accent.withValues(alpha: 0.14)
+        : palette.pageBg;
+    final fg = selected ? palette.accent : palette.labelText;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selected
+                    ? palette.accent.withValues(alpha: 0.45)
+                    : palette.divider,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: fg,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 大号主要指标：数值在上，标签在下。

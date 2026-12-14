@@ -156,6 +156,61 @@ void main() {
       expect(text('1'), '100%');
       expect(text('0.875'), '87.5%');
     });
+
+    test('分学期绩点 JSON 往返排序与待修学分格式化正确', () {
+      final original = AcademicSummary(
+        studentId: '202512340001',
+        requiredCredits: '171',
+        earnedCredits: '154.5',
+        averageGradePoint: '2.84',
+        gpa: '2.84',
+        averageScore: '82.10',
+        weightedAverageScore: '80.50',
+        classRank: '',
+        majorRank: '',
+        passRate: '0.96',
+        creditProgress: '',
+        fetchedAt: DateTime(2026, 12, 14),
+        totalCourseCount: '65',
+        gradedCredits: '118',
+        termGpas: const [
+          AcademicTermGpa(
+            term: '2024-2025-1',
+            gpa: '3.22',
+            courseCount: 18,
+            credits: '29.5',
+            averageScore: '84.00',
+            weightedAverageScore: '83.50',
+            passRate: '1',
+            passedCount: 18,
+            failedCount: 0,
+          ),
+          AcademicTermGpa(
+            term: '2026-2027-1',
+            gpa: '4',
+            courseCount: 1,
+            credits: '1',
+            averageScore: '95.00',
+            weightedAverageScore: '95.00',
+            passRate: '1',
+            passedCount: 1,
+            failedCount: 0,
+          ),
+        ],
+      );
+      final restored = AcademicSummary.fromJson(
+        original.toJson(),
+        fetchedAt: original.fetchedAt,
+      );
+      expect(restored.termGpas.map((e) => e.term), [
+        '2026-2027-1',
+        '2024-2025-1',
+      ]);
+      expect(restored.termGpaFor('2026-2027-1')?.gpaText, '4.00');
+      expect(restored.remainingCreditsText, '16.5');
+      expect(restored.totalCourseCountText, '65 门');
+      expect(restored.gradedCredits, '118');
+    });
   });
 
   group('ScoreRecord & ScoreReport', () {

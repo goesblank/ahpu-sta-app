@@ -324,6 +324,67 @@ void main() {
       expect(summary.averageScore, '87.00');
       expect(summary.weightedAverageScore, '88.00');
     });
+
+    test('parses td-header myPlanCompl table and merges EAMS per-term GPA summary', () {
+      const planHtml = '''
+      <table class="infoTable">
+        <tr>
+          <td class="title">学号:</td><td>202512340001</td>
+          <td class="title">要求学分/实修学分:</td><td>171&nbsp;/&nbsp;154</td>
+          <td class="title">平均学分绩点（GPA）:</td><td>2.84</td>
+        </tr>
+      </table>
+      <table class="formTable">
+        <tr><td>序号</td><td>课程序号</td><td>课程名称</td><td>要求学分</td><td>实修学分</td><td>成绩</td><td>是否通过</td><td>备注</td></tr>
+        <tr><td>1</td><td>16311100</td><td>线性代数</td><td>3</td><td>3</td><td>80</td><td>是</td><td></td></tr>
+        <tr><td>2</td><td>16312022</td><td>体育</td><td>1</td><td>1</td><td>良好</td><td>是</td><td></td></tr>
+      </table>
+      ''';
+      const gradeHtml = '''
+      <table>
+        <thead><tr><th>学年度</th><th>学期</th><th>门数</th><th>总学分</th><th>平均绩点</th></tr></thead>
+        <tbody>
+          <tr><td>2024-2025</td><td>2</td><td>2</td><td>5</td><td>3.04</td></tr>
+          <tr><td>2026-2027</td><td>1</td><td>1</td><td>1</td><td>4</td></tr>
+          <tr><td>2024-2025</td><td>1</td><td>1</td><td>3</td><td>3.22</td></tr>
+          <tr><th>在校汇总</th><th>4</th><th>9</th><th>2.84</th></tr>
+          <tr><th>统计时间:2026-12-14 22:12</th></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr><th>学年学期</th><th>课程代码</th><th>课程名称</th><th>学分</th><th>最终</th><th>绩点</th></tr></thead>
+        <tbody>
+          <tr><td>2026-2027 1</td><td>C1</td><td>课程甲</td><td>1</td><td>95</td><td>4.0</td></tr>
+          <tr><td>2024-2025 2</td><td>C2</td><td>课程乙</td><td>3</td><td>80</td><td>3.0</td></tr>
+          <tr><td>2024-2025 2</td><td>C3</td><td>课程丙</td><td>2</td><td>良好</td><td>3.5</td></tr>
+          <tr><td>2024-2025 1</td><td>C4</td><td>课程丁</td><td>3</td><td>50</td><td>0</td></tr>
+        </tbody>
+      </table>
+      ''';
+
+      final plan = AcademicApi.parseEamsPlanCompletionHtml(planHtml);
+      expect(plan.passRateText, '100%');
+      expect(plan.averageScore, '82.50');
+      expect(plan.weightedAverageScore, '81.25');
+
+      final merged = AcademicApi.mergeGradeHistoryHtml(plan, gradeHtml);
+      expect(merged.requiredCredits, '171');
+      expect(merged.earnedCredits, '154');
+      expect(merged.remainingCreditsText, '17');
+      expect(merged.totalCourseCount, '4');
+      expect(merged.gradedCredits, '9');
+      expect(merged.passRateText, '75%');
+      expect(merged.termGpas.map((e) => e.term), [
+        '2026-2027-1',
+        '2024-2025-2',
+        '2024-2025-1',
+      ]);
+      expect(merged.termGpaFor('2026-2027-1')?.gpaText, '4.00');
+      expect(merged.termGpaFor('2024-2025-2')?.gpaText, '3.04');
+      expect(merged.termGpaFor('2024-2025-2')?.weightedAverageScore, '82.00');
+      expect(merged.termGpaFor('2024-2025-2')?.passFailText, '2 / 0');
+      expect(merged.termGpaFor('2024-2025-1')?.passFailText, '0 / 1');
+    });
   });
 
   group('AhpuJwxtTimetableSource (正方兼容)', () {

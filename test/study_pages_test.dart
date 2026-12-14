@@ -561,6 +561,88 @@ void main() {
       expect(find.text('已获 -- / 应修 --　0%'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('学业概览支持切换查看总绩点与各学期绩点且不展示无效排名', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 800);
+      addTearDown(tester.view.reset);
+
+      final summary = AcademicSummary(
+        studentId: '202512340001',
+        requiredCredits: '171',
+        earnedCredits: '154',
+        averageGradePoint: '2.84',
+        gpa: '2.84',
+        averageScore: '81.20',
+        weightedAverageScore: '79.80',
+        classRank: '',
+        majorRank: '',
+        passRate: '0.9846',
+        creditProgress: '',
+        fetchedAt: DateTime(2026, 12, 14),
+        totalCourseCount: '65',
+        gradedCredits: '118',
+        termGpas: const [
+          AcademicTermGpa(
+            term: '2026-2027-1',
+            gpa: '4',
+            courseCount: 1,
+            credits: '1',
+            averageScore: '95.00',
+            weightedAverageScore: '95.00',
+            passRate: '1',
+            passedCount: 1,
+            failedCount: 0,
+          ),
+          AcademicTermGpa(
+            term: '2025-2026-2',
+            gpa: '2.57',
+            courseCount: 15,
+            credits: '23',
+            averageScore: '78.40',
+            weightedAverageScore: '77.10',
+            passRate: '0.9333',
+            passedCount: 14,
+            failedCount: 1,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appDarkTheme(),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: AcademicSummaryBody(summary: summary),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('班级排名'), findsNothing);
+      expect(find.text('专业排名'), findsNothing);
+      expect(find.text('总绩点 (GPA)'), findsOneWidget);
+      expect(find.text('2.84'), findsOneWidget);
+      expect(find.text('65 门'), findsOneWidget);
+      expect(find.text('118'), findsOneWidget);
+      expect(find.text('17'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('academic_term_2025-2026-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('学期绩点'), findsOneWidget);
+      expect(find.text('2.57'), findsOneWidget);
+      expect(find.text('15 门'), findsOneWidget);
+      expect(find.text('23'), findsOneWidget);
+      expect(find.text('14 / 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('academic_term_all')));
+      await tester.pumpAndSettle();
+      expect(find.text('总绩点 (GPA)'), findsOneWidget);
+      expect(find.text('2.84'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('成绩与双创页面', () {
