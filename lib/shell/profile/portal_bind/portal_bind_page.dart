@@ -25,6 +25,7 @@ import '../../../core/logging/diagnostic_error.dart';
 import '../../../core/network/campus_net_detector.dart';
 import '../../../core/network/campus_web_vpn.dart';
 import '../../../core/network/web_diagnostics.dart';
+import '../../../core/network/webvpn_url_codec.dart';
 import '../../../core/ui/miuix_dialog.dart';
 import 'portal_binding_actions.dart';
 
@@ -359,11 +360,11 @@ class _PortalBindPageState extends State<PortalBindPage> {
       if (hasWebVpn || hasCastgc || (token != null && token.isNotEmpty)) {
         try {
           final http = PortalSession.instance.http;
-          final ssoUri = AhpuWebVpnSpec.buildEnlinkSsoLoginUri(
+          final warmupUri = WebVpnUrlCodec.instance.rewriteUri(
             Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'),
           );
           final first = await http
-              .get(ssoUri)
+              .get(warmupUri)
               .timeout(const Duration(seconds: 8));
           if (PortalHttp.isRedirect(first.statusCode)) {
             await http

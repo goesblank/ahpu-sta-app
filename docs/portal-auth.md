@@ -23,7 +23,7 @@
 ## 校内外双模与 Enlink WebVPN 换票
 
 - **校园网内**：`CampusNetDetector` 探测内网可达后直连目标校内服务。
-- **校外网络**：`WebVpnRoutingInterceptor` 透明将校内请求重写为 Enlink WebVPN 代理路径（`https://<webvpn>:10443/<协议>/webvpn<hex><路径>`）。首次经 `:10443` 落地触发 Enlink CAS 回调后，由 `AhpuWebVpnSpec` 自动调用 `/enclient/api/users/sso/login` → `:10443/engateway/api/sso/authorized` 完成代理网关会话授权。
+- **校外网络**：`WebVpnRoutingInterceptor` 透明将校内请求重写为 Enlink WebVPN 代理路径（`https://<webvpn>:10443/<协议>/webvpn<hex><路径>`）。首次经 `:10443` 落地触发 Enlink CAS 回调后，由 `AhpuWebVpnSpec` 自动重新访问 `:10443` 代理路径以先获取网关 `GUESTSESSIONID`，再跟随 `/enclient/api/users/sso/login` → `:10443/engateway/api/sso/authorized` 完成代理网关会话授权。
 
 ## 异常分类
 

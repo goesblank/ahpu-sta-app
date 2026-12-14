@@ -489,6 +489,9 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
         path.contains('/enclient/');
   }
 
+  static bool _isEnlinkSsoLoginPath(Uri uri) =>
+      uri.path.toLowerCase().contains('/enclient/api/users/sso/login');
+
   static bool _isEnlinkSsoAuthorizedPath(Uri uri) =>
       uri.path.toLowerCase().contains('/engateway/api/sso/authorized');
 
@@ -496,6 +499,13 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
     final lower = uri.path.toLowerCase();
     return lower.startsWith('/http/') || lower.startsWith('/https/');
   }
+
+  static bool _isSameTargetUri(Uri a, Uri b) =>
+      a.scheme.toLowerCase() == b.scheme.toLowerCase() &&
+      a.host.toLowerCase() == b.host.toLowerCase() &&
+      a.port == b.port &&
+      a.path == b.path &&
+      a.query == b.query;
 
   static bool _landedOnEnlinkClient(Response<dynamic> response) {
     final token = extractAccessTokenFromResponse(response);
@@ -507,9 +517,6 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
   }
 
   /// 构造 Enlink `:443 -> :10443` 官方 SSO 换票入口地址。
-  ///
-  /// `:443` 会话已建立时，该接口会 302 到 `:10443/engateway/api/sso/authorized`
-  /// 并附带一次性网关票据，跟随即可完成 `:10443` 代理网关会话授权。
   static Uri buildEnlinkSsoLoginUri(Uri targetUri) {
     final codec = WebVpnUrlCodec.instance;
     final proxiedTarget = codec.rewriteUri(targetUri);
@@ -519,9 +526,11 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
     });
   }
 
-  /// 用已建立的 `:443` Enlink 会话通过 `/enclient/api/users/sso/login` →
-  /// `:10443/engateway/api/sso/authorized` 完成 `:10443` 代理网关授权
-  /// （仅跟随 webvpn 网关跳转，不强依赖后端校内服务当下响应）。
+  /// 用已建立的 `:443` Enlink 会话驱动 `:10443` 网关官方握手完成授权：
+  /// 1) 先请求 `:10443` 代理路径获取网关 `GUESTSESSIONID`（冷启动时会同址 302 种 Cookie）；
+  /// 2) 跟随 `:10443` 返回的 `:443/enclient/api/users/sso/login`；
+  /// 3) 跟随 `:443` 返回的 `:10443/engateway/api/sso/authorized` 完成该 `GUESTSESSIONID` 授权；
+  /// 4) 重定向回 `/http/` 或 `/https/` 代理路径即确认换票完成，不强依赖校内后端当下响应。
   static Future<Response<dynamic>?> completeEnlinkExchange(
     CampusTransport transport,
     Response<dynamic> landed, {
@@ -532,54 +541,78 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
     final target = Uri.parse(
       targetUrl ?? 'http://${CampusHosts.jwxt}/ahpu/login.action',
     );
-    final ssoUri = buildEnlinkSsoLoginUri(target);
+    final proxiedTarget = WebVpnUrlCodec.instance.rewriteUri(target);
     var res = await transport.get(
-      ssoUri,
+      proxiedTarget,
       followRedirects: false,
       cancelToken: cancelToken,
     );
+    var sameUrlCookieHops = 0;
+    var ssoLoginVisited = false;
     var authorizedHop = false;
     var rejected = false;
     for (
       var hop = 0;
-      hop < 6 && CampusTransport.isRedirect(res.statusCode);
+      hop < 8 && CampusTransport.isRedirect(res.statusCode);
       hop++
     ) {
       final location = res.headers.value('location');
       if (location == null || location.isEmpty) break;
       final next = res.realUri.resolve(location);
-      if (next.host.toLowerCase() != CampusHosts.webvpn.toLowerCase()) {
-        rejected = true;
-        break;
-      }
-      if (_isEnclientPath(next)) {
-        rejected = true;
-        break;
-      }
-      if (_isEnlinkProxiedPath(next) && authorizedHop) {
+      final onWebVpn =
+          next.host.toLowerCase() == CampusHosts.webvpn.toLowerCase();
+
+      // 已经过 /engateway/api/sso/authorized 且跳回代理路径，说明 :10443 授权已完成。
+      if (onWebVpn && _isEnlinkProxiedPath(next) && authorizedHop) {
         return res;
       }
-      if (_isEnlinkSsoAuthorizedPath(next)) {
+
+      // 首次请求代理路径但未经过 sso/login 就直接被校内后端 302 到其他业务/CAS 路径，
+      // 说明当前已有有效的 :10443 代理会话，网关已透传。
+      if (_isEnlinkProxiedPath(res.realUri) && !ssoLoginVisited) {
+        if (!onWebVpn) {
+          return res;
+        }
+        if (_isEnlinkProxiedPath(next)) {
+          if (_isSameTargetUri(res.realUri, next)) {
+            if (sameUrlCookieHops >= 1) {
+              rejected = true;
+              break;
+            }
+            sameUrlCookieHops++;
+          } else {
+            return res;
+          }
+        }
+      }
+
+      if (!onWebVpn) {
+        rejected = true;
+        break;
+      }
+      if (_isEnlinkSsoLoginPath(next)) {
+        if (ssoLoginVisited) {
+          rejected = true;
+          break;
+        }
+        ssoLoginVisited = true;
+      } else if (_isEnclientPath(next)) {
+        rejected = true;
+        break;
+      } else if (_isEnlinkSsoAuthorizedPath(next)) {
         authorizedHop = true;
       }
+
       res = await transport.get(
         next,
         followRedirects: false,
         cancelToken: cancelToken,
       );
-      if (_isEnlinkProxiedPath(next)) {
-        final followLoc = res.headers.value('location');
-        if (CampusTransport.isRedirect(res.statusCode) &&
-            followLoc != null &&
-            _isEnclientPath(res.realUri.resolve(followLoc))) {
-          rejected = true;
-        }
-        break;
-      }
     }
     if (!rejected &&
         (res.statusCode ?? 0) < 400 &&
-        !_isEnclientPath(res.realUri)) {
+        !_isEnclientPath(res.realUri) &&
+        !_isEnlinkSsoAuthorizedPath(res.realUri)) {
       return res;
     }
     throw PortalLoginError(
@@ -591,7 +624,8 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
   }
 
   /// 校外经 Enlink WebVPN 访问子系统时，若首次尚未完成 `:10443` 网关授权，
-  /// 会先经 SSO 落到 `/enclient/`；此处自动发起 `/enclient/api/users/sso/login` →
+  /// 会先经 SSO 落到 `/enclient/`；此处重新访问代理目标，由 `:10443` 网关自动
+  /// 完成 `GUESTSESSIONID` 颁发 → `/enclient/api/users/sso/login` →
   /// `:10443/engateway/api/sso/authorized` 换票并落地目标业务地址。
   static Future<Response<dynamic>> landWithEnlinkFallback(
     CampusTransport transport,
@@ -600,8 +634,11 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
   }) async {
     final landed = await transport.get(casLandingUri, cancelToken: cancelToken);
     if (_landedOnEnlinkClient(landed)) {
-      final ssoUri = buildEnlinkSsoLoginUri(casLandingUri);
-      final exchanged = await transport.get(ssoUri, cancelToken: cancelToken);
+      final proxiedUri = WebVpnUrlCodec.instance.rewriteUri(casLandingUri);
+      final exchanged = await transport.get(
+        proxiedUri,
+        cancelToken: cancelToken,
+      );
       if (!isLandingFailed(exchanged)) {
         return exchanged;
       }
