@@ -25,12 +25,12 @@ class IllustratedCampusSpec {
 
   double get aspectRatio => imageWidth / imageHeight;
 
-  /// 校本部手绘校园地图（1024 × 724）。
+  /// 校本部手绘校园地图（原图 4096 × 2896）。
   static const main = IllustratedCampusSpec(
     campusId: 'main',
     assetPath: 'assets/map/ahpu_main_illustrated.jpg',
-    imageWidth: 1024,
-    imageHeight: 724,
+    imageWidth: 4096,
+    imageHeight: 2896,
     anchors: {
       // 校门与南侧沿北京中路
       'feature:1008': Offset(0.380, 0.820), // 校本部大门（南正门）
@@ -130,12 +130,12 @@ class IllustratedCampusSpec {
     },
   );
 
-  /// 国际工程师学院校区手绘校园地图（裁除海报外框后 696 × 824）。
+  /// 国际工程师学院校区手绘校园地图（原图裁除海报外框后 1230 × 1456）。
   static const iec = IllustratedCampusSpec(
     campusId: 'iec',
     assetPath: 'assets/map/ahpu_iec_illustrated.jpg',
-    imageWidth: 696,
-    imageHeight: 824,
+    imageWidth: 1230,
+    imageHeight: 1456,
     anchors: {
       'feature:2010': Offset(0.525, 0.025), // 北校门
       'feature:2011': Offset(0.245, 0.195), // 田径体育场
@@ -218,7 +218,7 @@ class CampusMapIllustratedView extends StatefulWidget {
 class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
     with SingleTickerProviderStateMixin {
   static const double _minScale = 1.0;
-  static const double _maxScale = 5.5;
+  static const double _maxScale = 8.0;
 
   final TransformationController _transform = TransformationController();
   late final AnimationController _animController = AnimationController(
@@ -446,25 +446,17 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
           }
         }
 
-        // 深色模式下温和压暗手绘白底图，兼顾夜间护眼与建筑色彩辨识。
-        Widget mapImage = Image.asset(
+        // 深色模式下直接通过图像着色器 BlendMode.modulate 温和压暗，
+        // 避免 ColorFiltered(saveLayer) 在放大时触发离屏降采样导致细节发糊。
+        final mapImage = Image.asset(
           spec.assetPath,
           width: canvas.width,
           height: canvas.height,
           fit: BoxFit.fill,
           filterQuality: FilterQuality.high,
+          color: isDark ? const Color(0xFFD2D7E0) : null,
+          colorBlendMode: isDark ? BlendMode.modulate : null,
         );
-        if (isDark) {
-          mapImage = ColorFiltered(
-            colorFilter: const ColorFilter.matrix(<double>[
-              0.80, 0, 0, 0, -10,
-              0, 0.80, 0, 0, -10,
-              0, 0, 0.82, 0, -6,
-              0, 0, 0, 1, 0,
-            ]),
-            child: mapImage,
-          );
-        }
 
         return ColoredBox(
           color: isDark ? const Color(0xFF14181F) : const Color(0xFFF7F5EE),
