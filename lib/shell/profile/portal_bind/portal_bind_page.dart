@@ -13,11 +13,13 @@ import '../../../core/auth/ahpu_cas_login.dart';
 import '../../../core/auth/passkey_bundle.dart';
 import '../../../core/auth/passkey_store.dart';
 import '../../../core/auth/portal_exceptions.dart';
+import '../../../core/auth/portal_http.dart';
 import '../../../core/auth/portal_session.dart';
 import '../../../core/auth/service_auth_spec.dart';
 import '../../../core/auth/webview_cookie_bridge.dart';
 import '../../../core/config/campus_config.dart';
 import '../../../core/colors.dart';
+import '../../../core/html_table.dart';
 import '../../../core/logging/app_log.dart';
 import '../../../core/logging/diagnostic_error.dart';
 import '../../../core/network/campus_net_detector.dart';
@@ -245,61 +247,42 @@ class _PortalBindPageState extends State<PortalBindPage> {
     unawaited(_completeWebViewBind(landedUrl: url));
   }
 
-  Future<String?> _promptStudentIdForWebSession() async {
-    final controller = TextEditingController(
-      text: _studentIdController.text.trim(),
-    );
-    String? errorText;
-    final result = await showDialog<String>(
+  Future<String?> _promptStudentIdForWebSession() {
+    return showDialog<String>(
       context: context,
       useRootNavigator: false,
       barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('确认学号'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '已完成网页登录，请输入你的 6-20 位学号以关联本机会话：',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                keyboardType: TextInputType.number,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: '学号',
-                  errorText: errorText,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final id = controller.text.trim();
-                if (!RegExp(r'^\d{6,20}$').hasMatch(id)) {
-                  setDialogState(() => errorText = '请输入正确的学号（6-20 位数字）');
-                  return;
-                }
-                Navigator.of(dialogContext).pop(id);
-              },
-              child: const Text('确定'),
-            ),
-          ],
-        ),
+      builder: (_) => WebSessionStudentIdDialog(
+        initialStudentId: _studentIdController.text.trim(),
       ),
     );
-    controller.dispose();
-    return result;
+  }
+
+  /// 网页登录同步完 Cookie 并预热教务会话后，尝试从学籍页自动读取学号，
+  /// 成功时免去手动输入弹窗；失败或超时时安全返回 null 回退弹窗。
+  Future<String?> _tryFetchStudentIdFromJwxt() async {
+    try {
+      final http = PortalSession.instance.http;
+      final detailUri = Uri.parse(
+        'http://${CampusHosts.jwxt}/ahpu/stdDetail.action',
+      );
+      var res = await http.get(detailUri).timeout(const Duration(seconds: 8));
+      if (PortalHttp.isRedirect(res.statusCode)) {
+        res = await http
+            .followRedirects(res)
+            .timeout(const Duration(seconds: 8));
+      }
+      final status = res.statusCode ?? 0;
+      if (status < 200 || status >= 300) return null;
+      final html = '${res.data ?? ''}';
+      final info = parseHtmlInfoTable(html, tableId: 'studentInfoTb');
+      final map = info.isNotEmpty ? info : parseHtmlInfoTable(html);
+      final id = (map['学号'] ?? '').trim();
+      if (RegExp(r'^\d{6,20}$').hasMatch(id)) return id;
+    } catch (_) {
+      // 自动读取失败时不阻塞网页绑定流程，交由弹窗让用户确认学号。
+    }
+    return null;
   }
 
   Future<void> _completeWebViewBind({
@@ -373,37 +356,22 @@ class _PortalBindPageState extends State<PortalBindPage> {
         return;
       }
 
-      if (token != null && token.isNotEmpty) {
-        final decoded = AhpuWebVpnSpec.decodeEnToken(token);
-        final candidates = [
-          if (decoded.isNotEmpty && decoded != token.trim()) decoded,
-          token.trim(),
-        ];
-        for (final candidate in candidates) {
-          try {
-            final res = await PortalSession.instance.http.get(
-              Uri.https(
-                CampusHosts.webvpn,
-                '/enclient/api/users/url/open',
-                {
-                  'url': 'http://${CampusHosts.jwxt}/ahpu/login.action',
-                  'entoken': candidate,
-                },
-              ),
-            );
-            final location = res.headers.value('location');
-            final next = location != null && location.isNotEmpty
-                ? res.realUri.resolve(location)
-                : res.realUri;
-            final nextPath = next.path.toLowerCase();
-            final bounced =
-                nextPath == '/enclient' || nextPath.startsWith('/enclient/');
-            if ((res.statusCode ?? 0) < 400 && !bounced) {
-              break;
-            }
-          } catch (_) {
-            // 后续业务访问时仍可按 CASTGC 自动完成换票，此处不阻塞绑定完成。
+      if (hasWebVpn || hasCastgc || (token != null && token.isNotEmpty)) {
+        try {
+          final http = PortalSession.instance.http;
+          final ssoUri = AhpuWebVpnSpec.buildEnlinkSsoLoginUri(
+            Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'),
+          );
+          final first = await http
+              .get(ssoUri)
+              .timeout(const Duration(seconds: 8));
+          if (PortalHttp.isRedirect(first.statusCode)) {
+            await http
+                .followRedirects(first)
+                .timeout(const Duration(seconds: 8));
           }
+        } catch (_) {
+          // 后续业务访问时仍可按 CASTGC 自动完成换票，此处不阻塞绑定完成。
         }
       }
 
@@ -426,11 +394,12 @@ class _PortalBindPageState extends State<PortalBindPage> {
           rpId: PortalBindPage.portalHost,
         );
       } else {
+        final autoId = await _tryFetchStudentIdFromJwxt();
         if (!mounted) return;
-        final promptedId = await _promptStudentIdForWebSession();
-        if (promptedId == null || !mounted) return;
+        final resolvedId = autoId ?? await _promptStudentIdForWebSession();
+        if (resolvedId == null || !mounted) return;
         targetBundle = PasskeyBundle.webSession(
-          studentId: promptedId,
+          studentId: resolvedId,
           rpId: PortalBindPage.portalHost,
         );
       }
@@ -938,6 +907,85 @@ class _PortalBindPageState extends State<PortalBindPage> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 网页登录未能自动获取学号时的确认弹窗。
+///
+/// 使用独立 [StatefulWidget] 管理 [TextEditingController] 生命周期，
+/// 在路由退场动画完成、节点真正卸载后才于 [dispose] 释放，
+/// 避免 `showDialog` 返回瞬间释放导致 `TextEditingController was used after being disposed`。
+@visibleForTesting
+class WebSessionStudentIdDialog extends StatefulWidget {
+  const WebSessionStudentIdDialog({super.key, this.initialStudentId = ''});
+
+  final String initialStudentId;
+
+  @override
+  State<WebSessionStudentIdDialog> createState() =>
+      _WebSessionStudentIdDialogState();
+}
+
+class _WebSessionStudentIdDialogState extends State<WebSessionStudentIdDialog> {
+  late final TextEditingController _controller;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialStudentId);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final id = _controller.text.trim();
+    if (!RegExp(r'^\d{6,20}$').hasMatch(id)) {
+      setState(() => _errorText = '请输入正确的学号（6-20 位数字）');
+      return;
+    }
+    Navigator.of(context).pop(id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('确认学号'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '已完成网页登录，请输入你的 6-20 位学号以关联本机会话：',
+            style: TextStyle(fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            autofocus: true,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: '学号',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('确定')),
+      ],
     );
   }
 }

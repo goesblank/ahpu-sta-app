@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ahpu_campus_app/core/auth/passkey_bundle.dart';
 import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
@@ -17,6 +17,7 @@ import 'package:ahpu_campus_app/mini_apps/score/score_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/score/score_models.dart';
 import 'package:ahpu_campus_app/mini_apps/student_info/student_info_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/student_info/student_info_models.dart';
+import 'package:ahpu_campus_app/shell/profile/portal_bind/portal_bind_page.dart';
 import 'package:ahpu_campus_app/shell/profile/portal_bind/portal_binding_actions.dart';
 
 void main() {
@@ -591,6 +592,51 @@ void main() {
       expect(controller.infoFromCache, isFalse);
     },
   );
+
+  group('WebSessionStudentIdDialog 生命周期与校验', () {
+    testWidgets('提交有效学号或取消关闭时退场动画期间无控制器释放异常', (tester) async {
+      String? result = 'unset';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () async {
+                  result = await showDialog<String>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => const WebSessionStudentIdDialog(),
+                  );
+                },
+                child: const Text('打开弹窗'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('打开弹窗'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), '123');
+      await tester.tap(find.text('确定'));
+      await tester.pump();
+      expect(find.text('请输入正确的学号（6-20 位数字）'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '202512340001');
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(result, '202512340001');
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('打开弹窗'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(result, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
 
 void _registerStudyCases<T>(
