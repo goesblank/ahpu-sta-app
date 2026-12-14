@@ -547,6 +547,8 @@ abstract final class WxsmartSelectionStore {
       if (await file.exists()) {
         await file.delete();
       }
+    } on PathNotFoundException {
+      return;
     } catch (error, stackTrace) {
       _log.warning(
         'wxsmart.selection.clear_failed',

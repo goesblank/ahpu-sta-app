@@ -770,5 +770,50 @@ void main() {
       );
       expect(loaded.where((c) => c.name == 'GUESTSESSIONID'), isEmpty);
     });
+
+    test(
+      'WebVPN 网关 hostRevision 不等于子系统 hostRevision 时仍保留 :10443 响应下发的 GUESTSESSIONID',
+      () async {
+        final storage = _MemoryCookieStorage();
+        final store = PortalCookieStore(storage: storage);
+        final jar = store.openJar();
+        await store.clearHost(Uri.https(CampusHosts.webvpn, '/'));
+        expect(store.hostRevision(CampusHosts.webvpn), 1);
+        expect(store.hostRevision(CampusHosts.jwxt), 0);
+
+        final codec = WebVpnUrlCodec.instance;
+        final jwxtProxied = codec.rewriteUri(
+          Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'),
+        );
+
+        String? secondRequestCookieHeader;
+        var callCount = 0;
+        final dio = Dio()
+          ..httpClientAdapter = _CookieAdapter((options) {
+            callCount++;
+            if (callCount == 1) {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  'set-cookie': ['GUESTSESSIONID=gw-ok; Path=/; HttpOnly'],
+                },
+              );
+            }
+            secondRequestCookieHeader =
+                options.headers[HttpHeaders.cookieHeader]?.toString();
+            return ResponseBody.fromString('ok', 200);
+          })
+          ..interceptors.add(PortalCookieManager(jar, store: store));
+
+        await dio.get<String>(
+          jwxtProxied.toString(),
+          options: Options(validateStatus: (_) => true),
+        );
+        await dio.get<String>(jwxtProxied.toString());
+
+        expect(secondRequestCookieHeader, contains('GUESTSESSIONID=gw-ok'));
+      },
+    );
   });
 }

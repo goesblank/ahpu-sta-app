@@ -19,6 +19,7 @@ class PortalCookieManager extends CookieManager {
   final PortalCookieStore? store;
   final void Function()? checkSession;
   static const _revisionKey = 'portal.cookieHostRevision';
+  static const _rawRevisionKey = 'portal.cookieRawHostRevision';
   static const _generationKey = 'portal.cookieAccountGeneration';
   static const _refreshOwnerKey = 'portal.cookieRefreshOwner';
   static const _logicalHostKey = 'portal.cookieLogicalHost';
@@ -73,9 +74,12 @@ class PortalCookieManager extends CookieManager {
         }
         options.extra[PortalCookieStore.accountGenerationKey] = generation;
         store.checkGeneration(generation);
+        final rawHost = PortalCookieStore.normalizeHost(options.uri.host);
         options.extra[_logicalHostKey] = logicalHost;
         options.extra[_revisionKey] =
             snapshot?[logicalHost] ?? store.hostRevision(logicalHost);
+        options.extra[_rawRevisionKey] =
+            snapshot?[rawHost] ?? store.hostRevision(rawHost);
         options.extra[_generationKey] = generation;
         options.extra[_refreshOwnerKey] = store.requestRefreshOwner;
       }
@@ -119,11 +123,23 @@ class PortalCookieManager extends CookieManager {
     try {
       checkSession?.call();
       final expected = response.requestOptions.extra[_revisionKey];
+      final rawExpected = response.requestOptions.extra[_rawRevisionKey];
       final logicalHost =
           response.requestOptions.extra[_logicalHostKey] as String? ??
           _logicalHost(response.requestOptions);
-      if (!_snapshotMatches(response.requestOptions) ||
-          (store != null && expected != store!.hostRevision(logicalHost))) {
+      final rawHost = PortalCookieStore.normalizeHost(
+        response.requestOptions.uri.host,
+      );
+      final serviceExpired =
+          store != null && expected != store!.hostRevision(logicalHost);
+      final gatewayExpired =
+          store != null &&
+          rawExpected is int &&
+          rawExpected != store!.hostRevision(rawHost);
+      final allExpired = logicalHost == rawHost
+          ? serviceExpired
+          : (serviceExpired && gatewayExpired);
+      if (!_snapshotMatches(response.requestOptions) || allExpired) {
         // 业务层仍可查看失效响应，用 revision 合并恢复；旧 Cookie 不再写回。
         handler.next(response);
         return;
@@ -267,6 +283,7 @@ class PortalCookieManager extends CookieManager {
         cookies,
         generation: generation,
         hostRevision: expected,
+        rawHostRevision: options.extra[_rawRevisionKey] as int?,
         logicalHost: options.extra[_logicalHostKey] as String? ??
             _logicalHost(options),
         refreshOwner: options.extra[_refreshOwnerKey],

@@ -103,20 +103,23 @@ class CampusNetDetector {
     }
   }
 
-  /// 默认探测策略：向校内教务主机发起 2 秒短超时 TCP 握手，不泄露任何用户凭据。
+  /// 默认探测策略：向校内教务主机发起 2 秒短超时 HTTP HEAD 探测，避免本机 TUN VPN
+  /// 虚拟网卡假握手误判为校内直连，且不携带任何用户凭据。
   static Future<bool> _defaultProbe() async {
-    Socket? socket;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 2);
     try {
-      socket = await Socket.connect(
-        CampusHosts.jwxt,
-        80,
-        timeout: const Duration(seconds: 2),
-      );
-      return true;
+      final req = await client
+          .head(CampusHosts.jwxt, 80, '/ahpu/login.action')
+          .timeout(const Duration(seconds: 2));
+      req.followRedirects = false;
+      final res = await req.close().timeout(const Duration(seconds: 2));
+      await res.drain<void>().timeout(const Duration(milliseconds: 500));
+      return res.statusCode >= 200 && res.statusCode < 500;
     } catch (_) {
       return false;
     } finally {
-      socket?.destroy();
+      client.close(force: true);
     }
   }
 }

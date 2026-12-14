@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 import 'campus_net_detector.dart';
+import 'vpn_gateway.dart';
 import 'vpn_http_adapter.dart' show CampusNetworkDetector, CampusNetworkState, forceVpnKey;
 import 'webvpn_url_codec.dart';
 
@@ -15,13 +19,26 @@ class WebVpnRoutingInterceptor extends Interceptor {
   WebVpnRoutingInterceptor({
     WebVpnUrlCodec? codec,
     CampusNetworkDetector? detectCampusNetwork,
+    void Function()? onDirectConnectionFailed,
     this.forceWebVpn = false,
   }) : _codec = codec ?? WebVpnUrlCodec.instance,
        _detectCampusNetwork =
-           detectCampusNetwork ?? CampusNetDetector.instance.detect;
+           detectCampusNetwork ?? CampusNetDetector.instance.detect,
+       _onDirectConnectionFailed =
+           onDirectConnectionFailed ??
+           (detectCampusNetwork == null
+               ? () {
+                   if (CampusNetDetector.instance.mode.value ==
+                       CampusNetworkMode.auto) {
+                     CampusNetDetector.instance.invalidate();
+                     unawaited(VpnGateway.instance.networkChanged());
+                   }
+                 }
+               : null);
 
   final WebVpnUrlCodec _codec;
   final CampusNetworkDetector _detectCampusNetwork;
+  final void Function()? _onDirectConnectionFailed;
   final bool forceWebVpn;
 
   @override
@@ -67,6 +84,34 @@ class WebVpnRoutingInterceptor extends Interceptor {
         ),
         true,
       );
+    }
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    final options = err.requestOptions;
+    if (options.extra['vpnDio.usedVpn'] == false &&
+        _codec.shouldProxyHost(options.uri.host) &&
+        _isDirectConnectionError(err)) {
+      _onDirectConnectionFailed?.call();
+    }
+    handler.next(err);
+  }
+
+  static bool _isDirectConnectionError(DioException err) {
+    switch (err.type) {
+      case DioExceptionType.connectionError:
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+        return true;
+      case DioExceptionType.unknown:
+        final inner = err.error;
+        return inner is SocketException ||
+            inner is HttpException ||
+            inner is TimeoutException;
+      default:
+        return false;
     }
   }
 

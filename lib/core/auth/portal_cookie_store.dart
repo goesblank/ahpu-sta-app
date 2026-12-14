@@ -133,6 +133,7 @@ class PortalCookieStore {
     List<Cookie> cookies, {
     required int generation,
     required int hostRevision,
+    int? rawHostRevision,
     String? logicalHost,
     Object? refreshOwner,
     Map<String, int>? sessionRevisions,
@@ -141,13 +142,11 @@ class PortalCookieStore {
     if (isCancelled?.call() == true) return;
     final rawHost = normalizeHost(uri.host);
     final serviceHost = _logicalHostFor(uri, fallbackHost: logicalHost);
-    final hasServiceCookies = cookies.any(
-      (cookie) => !WebVpnUrlCodec.isGatewayCookieName(cookie.name),
-    );
-    final revisionHost = (rawHost == serviceHost || !hasServiceCookies)
-        ? rawHost
-        : serviceHost;
-    if (this.hostRevision(revisionHost) != hostRevision) {
+    final serviceRevOk = this.hostRevision(serviceHost) == hostRevision;
+    final gatewayRevOk = rawHostRevision != null
+        ? this.hostRevision(rawHost) == rawHostRevision
+        : (rawHost == serviceHost ? serviceRevOk : true);
+    if (!serviceRevOk && !gatewayRevOk) {
       return;
     }
     if (sessionRevisions != null &&
@@ -161,15 +160,16 @@ class PortalCookieStore {
     final filteredCookies = [
       for (final cookie in cookies)
         if (WebVpnUrlCodec.isGatewayCookieName(cookie.name))
-          if (gatewayOwner == null || identical(gatewayOwner, refreshOwner))
+          if (gatewayRevOk &&
+              (gatewayOwner == null || identical(gatewayOwner, refreshOwner)))
             cookie
           else
             null
+        else if (serviceRevOk &&
+            (serviceOwner == null || identical(serviceOwner, refreshOwner)))
+          cookie
         else
-          if (serviceOwner == null || identical(serviceOwner, refreshOwner))
-            cookie
-          else
-            null,
+          null,
     ].nonNulls.toList();
     if (filteredCookies.isEmpty) return;
     await _pruneLegacyProxiedGatewayCookies(uri, filteredCookies);
