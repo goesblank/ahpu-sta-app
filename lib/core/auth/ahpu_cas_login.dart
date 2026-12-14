@@ -126,7 +126,16 @@ class AhpuCasLogin {
     }
 
     onStage?.call('submitting');
-    final encryptedPwd = WiseduAes.encryptPassword(password, params.salt);
+    final String encryptedPwd;
+    try {
+      encryptedPwd = WiseduAes.encryptPassword(password, params.salt);
+    } on ArgumentError {
+      throw const PortalLoginError(
+        '统一身份认证加密参数异常，请稍后重试',
+        code: 'cas_salt_invalid',
+        stage: 'cas.encrypt',
+      );
+    }
     final form = <String, String>{
       'username': studentId,
       'password': encryptedPwd,
@@ -388,7 +397,16 @@ class AhpuCasLogin {
           context: {'status_code': current.statusCode},
         );
       }
-      final target = current.realUri.resolve(location);
+      final Uri target;
+      try {
+        target = current.realUri.resolve(location);
+      } on FormatException {
+        throw const PortalLoginError(
+          '统一身份认证跳转地址无效，请稍后重试',
+          code: 'redirect_location_invalid',
+          stage: 'cas.redirect',
+        );
+      }
       final restoredTarget = WebVpnUrlCodec.instance.restoreUri(target);
       final isAuthServerHop =
           restoredTarget.host.toLowerCase() == auth.host.toLowerCase() &&

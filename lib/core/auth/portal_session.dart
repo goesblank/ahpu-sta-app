@@ -16,7 +16,9 @@ import 'campus_transport.dart';
 import 'cas_session.dart';
 import 'established_store.dart';
 import 'nuist_login.dart';
+import 'passkey_bundle.dart';
 import 'portal_cookie_manager.dart';
+import 'portal_cookie_store.dart';
 import 'portal_exceptions.dart';
 import 'portal_http.dart';
 import 'service_auth_spec.dart';
@@ -217,7 +219,6 @@ class PortalSession {
     bool forceFreshWebAuthn = false,
     void Function(String stage)? onStage,
   }) async {
-    _ensureReady();
     if (_clearing case final clearing?) await clearing;
     final generation = _cas.cookies.generation;
     _ensureReady();
@@ -363,8 +364,8 @@ class PortalSession {
   ) => _log.operation(
     'service.request',
     () async {
-      _ensureReady();
       if (_clearing case final clearing?) await clearing;
+      _ensureReady();
       await ensureLoggedIn(service);
       return executor.executeCallback(
         _PortalLandingSpec(service),
@@ -385,6 +386,7 @@ class PortalSession {
   /// 对 JSESSIONID 这类会话 Cookie 够用。Android 的 WebView Cookie 是进程级
   /// 共享的，灌一次全局生效。
   Future<void> syncToWebView(Iterable<String> urls) async {
+    if (_clearing case final clearing?) await clearing;
     _ensureReady();
     await _restored;
     if (_clearing case final clearing?) await clearing;
@@ -427,7 +429,10 @@ class PortalSession {
     _cas.cookies.invalidateAccount();
     _cas.closeClient(resetQueue: true);
     _executor?.cancelPending();
-    _http.dio.close(force: true);
+    _executor?.clear();
+    _clientGeneration = null;
+    final httpToClose = _http;
+    httpToClose.dio.close(force: true);
     late final Future<void> clearing;
     clearing =
         () async {
@@ -444,7 +449,8 @@ class PortalSession {
             _pendingIds.clear();
             credentialError.value = null;
             await _persist();
-            if (_clearWebView) {
+            while (_clearWebView) {
+              _clearWebView = false;
               try {
                 await _serializeWebView(() async {
                   await WebViewCookieManager().clearCookies();
@@ -487,6 +493,38 @@ class PortalSession {
       forceFreshWebAuthn: true,
       onStage: onStage,
     )).landing;
+  }
+
+  /// 在完全隔离的临时会话中验证 [bundle]，不提前覆写已保存凭据或污染现有登录态。
+  Future<String> verifyPendingBundle(
+    PasskeyBundle bundle, {
+    String? service,
+    void Function(String stage)? onStage,
+  }) async {
+    final target = service ?? PortalServices.webvpn;
+    final store = PortalCookieStore(storage: _VolatileCookieStorage());
+    final cas = CasSession(
+      cookies: store,
+      readCredential: () async => bundle,
+      createHttp: _createHttp,
+    );
+    final temp = PortalSession._(
+      cas: cas,
+      prepareNetwork: _prepareNetwork,
+      resetNetwork: () async {},
+      createHttp: _createHttp,
+      readEstablished: () async => const {},
+      writeEstablished: (_) async {},
+    );
+    try {
+      return await temp.verifyCredential(service: target, onStage: onStage);
+    } finally {
+      temp._executor?.cancelPending();
+      temp._cas.closeClient(resetQueue: true);
+      if (temp._clientGeneration != null) {
+        temp._http.dio.close(force: true);
+      }
+    }
   }
 
   /// 仅供调试界面使用：列出访问 [url] 时会带上的 Cookie 名称与域。
@@ -903,6 +941,33 @@ class PortalSession {
 }
 
 /// 仅保留给 H5 与绑定界面的通用 CAS 落地兼容契约。
+class _VolatileCookieStorage implements Storage {
+  final Map<String, String> _data = {};
+
+  @override
+  Future<void> init(bool persistSession, bool ignoreExpires) async {}
+
+  @override
+  Future<String?> read(String key) async => _data[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    _data[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _data.remove(key);
+  }
+
+  @override
+  Future<void> deleteAll(List<String> keys) async {
+    for (final key in keys) {
+      _data.remove(key);
+    }
+  }
+}
+
 class _PortalLandingSpec extends ServiceAuthSpec<Response<dynamic>> {
   const _PortalLandingSpec(this.casServiceUrl, {this.cancelToken});
   final CancelToken? cancelToken;

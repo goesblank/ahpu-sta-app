@@ -38,6 +38,7 @@ class CampusNetDetector {
   CampusNetworkState? _cached;
   DateTime? _cachedAt;
   Future<CampusNetworkState>? _inflight;
+  int _epoch = 0;
 
   /// 返回当前校园网状态。
   Future<CampusNetworkState> detect({bool forceRefresh = false}) {
@@ -57,33 +58,47 @@ class CampusNetDetector {
         DateTime.now().difference(at) < cacheTtl) {
       return Future.value(cached);
     }
-    return _inflight ??= _runProbe().whenComplete(() => _inflight = null);
+    if (!forceRefresh && _inflight != null) {
+      return _inflight!;
+    }
+    final epoch = ++_epoch;
+    late final Future<CampusNetworkState> request;
+    request = _runProbe(epoch).whenComplete(() {
+      if (identical(_inflight, request)) _inflight = null;
+    });
+    return _inflight = request;
   }
 
   /// 当前是否应走 WebVPN（校外或用户强制开启时为 true）。
   Future<bool> shouldUseWebVpn({bool forceRefresh = false}) async =>
       await detect(forceRefresh: forceRefresh) != CampusNetworkState.onCampus;
 
-  /// 网络切换或用户修改模式时清空探测缓存。
+  /// 网络切换或用户修改模式时清空探测缓存，并作废在途探测结果。
   void invalidate() {
+    _epoch++;
     _cached = null;
     _cachedAt = null;
+    _inflight = null;
   }
 
-  Future<CampusNetworkState> _runProbe() async {
+  Future<CampusNetworkState> _runProbe(int epoch) async {
     try {
       final reachable = await _probe();
       final state = reachable
           ? CampusNetworkState.onCampus
           : CampusNetworkState.offCampus;
-      _cached = state;
-      _cachedAt = DateTime.now();
+      if (epoch == _epoch) {
+        _cached = state;
+        _cachedAt = DateTime.now();
+      }
       _log.debug('probe.completed', fields: {'state': state.name});
       return state;
     } catch (error) {
       _log.debug('probe.failed', fields: {'error_kind': error.runtimeType.toString()});
-      _cached = CampusNetworkState.offCampus;
-      _cachedAt = DateTime.now();
+      if (epoch == _epoch) {
+        _cached = CampusNetworkState.offCampus;
+        _cachedAt = DateTime.now();
+      }
       return CampusNetworkState.offCampus;
     }
   }

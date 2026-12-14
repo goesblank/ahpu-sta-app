@@ -102,7 +102,7 @@ class AiaTrustInterceptor extends Interceptor {
     if (adapter is VpnHttpClientAdapter) {
       adapter.resetClients();
     } else if (adapter is IOHttpClientAdapter) {
-      adapter.close(force: true);
+      adapter.close(force: false);
       dio.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: trust.createHttpClient,
       );

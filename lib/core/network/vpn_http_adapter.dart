@@ -137,6 +137,7 @@ Future<ConnectionTask<Socket>> connectVpnProxy(
       if (uri.scheme == 'https') return socket;
       return _ConnectedProxySocket(socket, subscription, remainder);
     } catch (_) {
+      unawaited(subscription.cancel().catchError((_) {}));
       socket.destroy();
       rethrow;
     }

@@ -93,7 +93,9 @@ class _PortalBindPageState extends State<PortalBindPage> {
       )
       ..setNavigationDelegate(
         NavigationDelegate(
-          onProgress: (p) => setState(() => _progress = p),
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = p);
+          },
           onNavigationRequest: (request) {
             final https = _rewriteToHttps(request.url);
             if (https == null) return NavigationDecision.navigate;
@@ -496,7 +498,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
   }
 
   void _onMessage(String raw) {
-    if (_finished) return;
+    if (!mounted || _finished) return;
     final Map<String, dynamic> msg;
     try {
       msg = jsonDecode(raw) as Map<String, dynamic>;
@@ -622,21 +624,14 @@ class _PortalBindPageState extends State<PortalBindPage> {
       password: password,
       rpId: PortalBindPage.portalHost,
     );
-    PasskeyBundle? previous;
-    var swappedForVerify = false;
     try {
-      if (!verifyOnline) {
-        await PortalBindingActions.instance.bind(bundle);
-      } else {
-        previous = await PasskeyStore.read();
-        await PasskeyStore.save(bundle);
-        await PortalSession.instance.clear(includeWebView: false);
-        swappedForVerify = true;
-        await PortalSession.instance.verifyCredential(
+      if (verifyOnline) {
+        await PortalSession.instance.verifyPendingBundle(
+          bundle,
           service: PortalServices.webvpn,
         );
-        await PortalBindingActions.instance.bind(bundle, clearSession: false);
       }
+      await PortalBindingActions.instance.bind(bundle);
       if (!mounted) return;
       await showMiuixInfoDialog(
         context,
@@ -649,39 +644,15 @@ class _PortalBindPageState extends State<PortalBindPage> {
       );
       if (mounted) AppNavigation.pop(context, true);
     } on PortalLoginError catch (e) {
-      if (swappedForVerify) {
-        if (previous != null) {
-          await PasskeyStore.save(previous);
-        } else {
-          await PasskeyStore.delete();
-        }
-        await PortalSession.instance.clear(includeWebView: false);
-      }
       if (!mounted) return;
       setState(() {
         _error = e.message;
         if (e.code == 'captcha_required') _useWebViewTab = true;
       });
     } on PortalException catch (e) {
-      if (swappedForVerify) {
-        if (previous != null) {
-          await PasskeyStore.save(previous);
-        } else {
-          await PasskeyStore.delete();
-        }
-        await PortalSession.instance.clear(includeWebView: false);
-      }
       if (!mounted) return;
       setState(() => _error = e.message);
     } catch (_) {
-      if (swappedForVerify) {
-        if (previous != null) {
-          await PasskeyStore.save(previous);
-        } else {
-          await PasskeyStore.delete();
-        }
-        await PortalSession.instance.clear(includeWebView: false);
-      }
       if (!mounted) return;
       setState(() => _error = '绑定未完成，请检查网络后重试');
     } finally {

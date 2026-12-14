@@ -129,20 +129,33 @@ class VpnGateway implements VpnRecoverableConnector, VpnSessionSource {
   Future<VpnSession> prepare() => ensureReady();
 
   @override
-  Future<VpnSession> ensureReady({bool userInitiated = true}) async {
-    if (_state case VpnReady(:final session)) return session;
-    final useWebVpn = await _detector.shouldUseWebVpn();
-    final gen = ++_generation;
-    final session = VpnSession(
-      engineId: gen,
-      proxyPort: 0,
-      establishedAt: DateTime.now(),
-      generation: gen,
-      usesWebVpn: useWebVpn,
-    );
-    _state = VpnReady(session);
-    if (!_changes.isClosed) _changes.add(VpnSessionChange.ready(session));
-    return session;
+  Future<VpnSession> ensureReady({bool userInitiated = true}) {
+    if (_state case VpnReady(:final session)) return Future.value(session);
+    if (_state case VpnConnecting(:final pending)) return pending;
+    final epoch = ++_generation;
+    late final Future<VpnSession> pending;
+    pending = () async {
+      final useWebVpn = await _detector.shouldUseWebVpn();
+      final session = VpnSession(
+        engineId: epoch,
+        proxyPort: 0,
+        establishedAt: DateTime.now(),
+        generation: epoch,
+        usesWebVpn: useWebVpn,
+      );
+      if (epoch == _generation) {
+        _state = VpnReady(session);
+        if (!_changes.isClosed) _changes.add(VpnSessionChange.ready(session));
+      }
+      return session;
+    }().whenComplete(() {
+      if (identical((_state is VpnConnecting) ? (_state as VpnConnecting).pending : null, pending)) {
+        // 若在途连接失败或被取代，恢复为断开态以便下次重试。
+        _state = const VpnDisconnected();
+      }
+    });
+    _state = VpnConnecting(pending, epoch);
+    return pending;
   }
 
   @override
@@ -151,6 +164,7 @@ class VpnGateway implements VpnRecoverableConnector, VpnSessionSource {
     String reason = 'transport_failed',
   }) async {
     if (sessionId != engineId) return;
+    _generation++;
     _detector.invalidate();
     _state = const VpnDisconnected();
     if (!_changes.isClosed) {
@@ -160,6 +174,7 @@ class VpnGateway implements VpnRecoverableConnector, VpnSessionSource {
 
   /// 网络切换时清空校园网探测缓存，让下一次请求重新判断校内/校外。
   Future<void> networkChanged() async {
+    _generation++;
     _detector.invalidate();
     _state = const VpnDisconnected();
     if (!_changes.isClosed) {
@@ -184,6 +199,7 @@ class VpnGateway implements VpnRecoverableConnector, VpnSessionSource {
       Socket.startConnect(uri.host, uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80));
 
   Future<void> disconnected() async {
+    _generation++;
     _detector.invalidate();
     _state = const VpnDisconnected();
     if (!_changes.isClosed) {
@@ -194,6 +210,7 @@ class VpnGateway implements VpnRecoverableConnector, VpnSessionSource {
   }
 
   Future<void> reset() async {
+    _generation++;
     _detector.invalidate();
     _state = const VpnDisconnected();
     if (!_changes.isClosed) {

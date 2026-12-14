@@ -68,6 +68,9 @@ class WebVpnUrlCodec {
   final Uint8List _iv;
   final String _campusRoot;
   final Set<String> _directHosts;
+  static const _hostCacheLimit = 64;
+  final Map<String, String> _encryptCache = {};
+  final Map<String, String?> _decryptCache = {};
 
   static Set<String> _resolveDirectHosts(
     String campusRoot,
@@ -185,14 +188,22 @@ class WebVpnUrlCodec {
   /// 使用 Enlink AES-128-CBC + PKCS7 加密主机段（`host` 或 `host:port`），
   /// 返回 `webvpn` + 小写十六进制密文。
   String encryptHost(String hostTarget) {
+    final cached = _encryptCache[hostTarget];
+    if (cached != null) return cached;
     final plain = Uint8List.fromList(utf8.encode(hostTarget));
     final cipher = _createCipher(encrypt: true);
     final cipherText = cipher.process(plain);
-    return '$_hostPrefix${_toHex(cipherText)}';
+    final encoded = '$_hostPrefix${_toHex(cipherText)}';
+    if (_encryptCache.length >= _hostCacheLimit) {
+      _encryptCache.remove(_encryptCache.keys.first);
+    }
+    _encryptCache[hostTarget] = encoded;
+    return encoded;
   }
 
   /// 解密 `webvpn<hex>`（或纯 `<hex>`）为原始主机段；格式或填充异常返回 null。
   String? decryptHost(String encoded) {
+    if (_decryptCache.containsKey(encoded)) return _decryptCache[encoded];
     final rawHex = encoded.startsWith(_hostPrefix)
         ? encoded.substring(_hostPrefix.length)
         : encoded;
@@ -201,7 +212,12 @@ class WebVpnUrlCodec {
       final cipherBytes = _fromHex(rawHex);
       final cipher = _createCipher(encrypt: false);
       final plain = cipher.process(cipherBytes);
-      return utf8.decode(plain);
+      final decoded = utf8.decode(plain);
+      if (_decryptCache.length >= _hostCacheLimit) {
+        _decryptCache.remove(_decryptCache.keys.first);
+      }
+      _decryptCache[encoded] = decoded;
+      return decoded;
     } catch (_) {
       return null;
     }

@@ -27,6 +27,7 @@ class PortalCookieStore {
   final PersistCookieJar _jar;
   Future<void> _queue = Future.value();
   int _generation = 0;
+  bool _domainsLoaded = false;
   final Map<String, int> _hostRevisions = {};
   final Map<String, Object> _refreshOwners = {};
   static final _sessionScopeKey = Object();
@@ -112,28 +113,67 @@ class PortalCookieStore {
     );
   }
 
+  static String _logicalHostFor(Uri uri, {String? fallbackHost}) {
+    if (fallbackHost != null && fallbackHost.isNotEmpty) {
+      return normalizeHost(fallbackHost);
+    }
+    final codec = WebVpnUrlCodec.instance;
+    if (codec.isWebVpnUri(uri)) {
+      final restored = codec.restoreUri(uri);
+      if (!codec.isWebVpnUri(restored) && restored.host.isNotEmpty) {
+        return normalizeHost(restored.host);
+      }
+    }
+    return normalizeHost(uri.host);
+  }
+
   /// 在存储队列内校验响应代次，旧响应不能污染新会话。
   Future<void> saveForRevision(
     Uri uri,
     List<Cookie> cookies, {
     required int generation,
     required int hostRevision,
+    String? logicalHost,
     Object? refreshOwner,
     Map<String, int>? sessionRevisions,
     bool Function()? isCancelled,
   }) => _forGeneration(generation, () async {
     if (isCancelled?.call() == true) return;
-    if (this.hostRevision(uri.host) != hostRevision) return;
+    final rawHost = normalizeHost(uri.host);
+    final serviceHost = _logicalHostFor(uri, fallbackHost: logicalHost);
+    final hasServiceCookies = cookies.any(
+      (cookie) => !WebVpnUrlCodec.isGatewayCookieName(cookie.name),
+    );
+    final revisionHost = (rawHost == serviceHost || !hasServiceCookies)
+        ? rawHost
+        : serviceHost;
+    if (this.hostRevision(revisionHost) != hostRevision) {
+      return;
+    }
     if (sessionRevisions != null &&
         sessionRevisions.entries.any(
           (entry) => this.hostRevision(entry.key) != entry.value,
         )) {
       return;
     }
-    final owner = _refreshOwners[uri.host];
-    if (owner != null && !identical(owner, refreshOwner)) return;
-    await _pruneLegacyProxiedGatewayCookies(uri, cookies);
-    await _jar.saveFromResponse(uri, cookies);
+    final gatewayOwner = _refreshOwners[rawHost];
+    final serviceOwner = _refreshOwners[serviceHost];
+    final filteredCookies = [
+      for (final cookie in cookies)
+        if (WebVpnUrlCodec.isGatewayCookieName(cookie.name))
+          if (gatewayOwner == null || identical(gatewayOwner, refreshOwner))
+            cookie
+          else
+            null
+        else
+          if (serviceOwner == null || identical(serviceOwner, refreshOwner))
+            cookie
+          else
+            null,
+    ].nonNulls.toList();
+    if (filteredCookies.isEmpty) return;
+    await _pruneLegacyProxiedGatewayCookies(uri, filteredCookies);
+    await _jar.saveFromResponse(uri, filteredCookies);
   });
 
   /// 清理旧版本误写入 `/http(s)/webvpn<hex>/` 子路径的网关全局 Cookie，
@@ -260,6 +300,7 @@ class PortalCookieStore {
       _forGeneration(generation, () async {
         try {
           final cookies = await _jar.loadForRequest(uri);
+          _domainsLoaded = true;
           // cookie_jar 的 HTTPS 快路径会放行过期的 Secure Cookie。
           final expired = await _removeExpired();
           return cookies
@@ -304,6 +345,20 @@ class PortalCookieStore {
           (value) => value + 1,
           ifAbsent: () => 1,
         );
+        if (!_domainsLoaded) {
+          try {
+            await _jar.loadForRequest(uri);
+            _domainsLoaded = true;
+          } catch (error, stackTrace) {
+            _log.warning(
+              'persisted_cookie.read_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            _jar.domainCookies.clear();
+            _domainsLoaded = true;
+          }
+        }
         await _jar.delete(uri);
         _jar.domainCookies.remove(uri.host);
         if (WebVpnUrlCodec.instance.shouldProxyHost(uri.host)) {
@@ -357,6 +412,7 @@ class PortalCookieStore {
   /// 作废旧客户端，并在其已经开始的存储操作结束后清空所有 Cookie。
   Future<void> clearAll() {
     _generation++;
+    _domainsLoaded = false;
     _hostRevisions.clear();
     _refreshOwners.clear();
     return _serialize(_jar.deleteAll);
@@ -365,12 +421,16 @@ class PortalCookieStore {
   /// 解绑开始时立即阻止旧账号请求，存储清理由调用方在停止隧道后执行。
   void invalidateAccount() {
     _generation++;
+    _domainsLoaded = false;
     _hostRevisions.clear();
     _refreshOwners.clear();
   }
 
   /// 清理已作废账号的存储，不再次改变账号代次。
-  Future<void> deleteAll() => _serialize(_jar.deleteAll);
+  Future<void> deleteAll() {
+    _domainsLoaded = false;
+    return _serialize(_jar.deleteAll);
+  }
 }
 
 class _CookieSessionScope {

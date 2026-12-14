@@ -723,5 +723,47 @@ void main() {
         isEmpty,
       );
     });
+
+    test('冷启动直接调用 clearHost 不误删其他域名既有 .domains 持久化键', () async {
+      final storage = _MemoryCookieStorage();
+      final warmStore = PortalCookieStore(storage: storage);
+      final warmJar = warmStore.openJar();
+      await warmJar.saveFromResponse(Uri.https('other.example', '/'), [
+        Cookie('SHARED', 'keep-domain-cookie')
+          ..domain = 'example'
+          ..path = '/',
+      ]);
+      expect(await storage.read('.domains'), isNotNull);
+
+      final coldStore = PortalCookieStore(storage: storage);
+      await coldStore.clearHost(Uri.https('unrelated.test', '/'));
+      expect(await storage.read('.domains'), isNotNull);
+    });
+
+    test('WebVPN 刷新网关期间不丢弃并发下发的子系统 JSESSIONID Cookie', () async {
+      final storage = _MemoryCookieStorage();
+      final store = PortalCookieStore(storage: storage);
+      final codec = WebVpnUrlCodec.instance;
+      final jwxtProxied = codec.rewriteUri(
+        Uri.parse('http://${CampusHosts.jwxt}/ahpu/home.action'),
+      );
+      await store.runRefreshing([CampusHosts.webvpn], () async {
+        await store.saveForRevision(
+          jwxtProxied,
+          [
+            Cookie('JSESSIONID', 'jwxt-ok')..path = '/ahpu',
+            Cookie('GUESTSESSIONID', 'gateway-dropped-by-lock')..path = '/',
+          ],
+          generation: store.generation,
+          hostRevision: store.hostRevision(CampusHosts.jwxt),
+          logicalHost: CampusHosts.jwxt,
+        );
+      });
+      final loaded = await store.openJar().loadForRequest(jwxtProxied);
+      expect(
+        loaded.where((c) => c.name == 'JSESSIONID').map((c) => c.value),
+        contains('jwxt-ok'),
+      );
+    });
   });
 }

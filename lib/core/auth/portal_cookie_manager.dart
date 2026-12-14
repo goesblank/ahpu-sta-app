@@ -21,6 +21,15 @@ class PortalCookieManager extends CookieManager {
   static const _revisionKey = 'portal.cookieHostRevision';
   static const _generationKey = 'portal.cookieAccountGeneration';
   static const _refreshOwnerKey = 'portal.cookieRefreshOwner';
+  static const _logicalHostKey = 'portal.cookieLogicalHost';
+  static const _webVpnOriginalUriKey = 'webvpn.originalUri';
+
+  String _logicalHost(RequestOptions options) {
+    final original = options.extra[_webVpnOriginalUriKey];
+    if (original is Uri && original.host.isNotEmpty) return original.host;
+    final restored = WebVpnUrlCodec.instance.restoreUri(options.uri);
+    return restored.host.isNotEmpty ? restored.host : options.uri.host;
+  }
 
   Map<String, int>? _sessionRevisions(RequestOptions options) {
     final raw = options.extra[PortalCookieStore.hostRevisionsKey];
@@ -45,10 +54,14 @@ class PortalCookieManager extends CookieManager {
       checkSession?.call();
       final store = this.store;
       if (store != null) {
+        final logicalHost = _logicalHost(options);
         final scoped = store.requestHostRevisions;
         final snapshot =
             _sessionRevisions(options) ??
-            (scoped?.containsKey(options.uri.host) == true ? scoped : null);
+            (scoped?.containsKey(logicalHost) == true ||
+                    scoped?.containsKey(options.uri.host) == true
+                ? scoped
+                : null);
         final generation =
             options.extra[PortalCookieStore.accountGenerationKey] as int? ??
             store.requestAccountGeneration ??
@@ -60,8 +73,9 @@ class PortalCookieManager extends CookieManager {
         }
         options.extra[PortalCookieStore.accountGenerationKey] = generation;
         store.checkGeneration(generation);
+        options.extra[_logicalHostKey] = logicalHost;
         options.extra[_revisionKey] =
-            snapshot?[options.uri.host] ?? store.hostRevision(options.uri.host);
+            snapshot?[logicalHost] ?? store.hostRevision(logicalHost);
         options.extra[_generationKey] = generation;
         options.extra[_refreshOwnerKey] = store.requestRefreshOwner;
       }
@@ -105,10 +119,11 @@ class PortalCookieManager extends CookieManager {
     try {
       checkSession?.call();
       final expected = response.requestOptions.extra[_revisionKey];
+      final logicalHost =
+          response.requestOptions.extra[_logicalHostKey] as String? ??
+          _logicalHost(response.requestOptions);
       if (!_snapshotMatches(response.requestOptions) ||
-          (store != null &&
-              expected !=
-                  store!.hostRevision(response.requestOptions.uri.host))) {
+          (store != null && expected != store!.hostRevision(logicalHost))) {
         // 业务层仍可查看失效响应，用 revision 合并恢复；旧 Cookie 不再写回。
         handler.next(response);
         return;
@@ -252,6 +267,8 @@ class PortalCookieManager extends CookieManager {
         cookies,
         generation: generation,
         hostRevision: expected,
+        logicalHost: options.extra[_logicalHostKey] as String? ??
+            _logicalHost(options),
         refreshOwner: options.extra[_refreshOwnerKey],
         sessionRevisions: _sessionRevisions(options),
         isCancelled: () => options.cancelToken?.isCancelled == true,
