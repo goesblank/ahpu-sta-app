@@ -393,6 +393,7 @@ class AppLog {
     CampusHosts.authserver: 'cas',
     CampusHosts.webvpn: 'webvpn',
     CampusHosts.jwxt: 'jwxt',
+    CampusHosts.mobileJwxt: 'jwxt',
     CampusHosts.ehall: 'portal',
     CampusHosts.jwc: 'bulletin',
     CampusHosts.www: 'portal',

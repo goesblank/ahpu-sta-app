@@ -5,8 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ahpu_campus_app/core/app_manifest.dart';
 import 'package:ahpu_campus_app/core/app_registry.dart';
 import 'package:ahpu_campus_app/mini_apps/academic/academic_models.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
 import 'package:ahpu_campus_app/core/logging/diagnostic_error.dart';
+import 'package:ahpu_campus_app/core/network/webvpn_url_codec.dart';
 import 'package:ahpu_campus_app/mini_apps/free_classroom/free_classroom_api.dart';
+import 'package:ahpu_campus_app/mini_apps/free_classroom/free_classroom_mobile_page.dart';
 import 'package:ahpu_campus_app/mini_apps/free_classroom/free_classroom_models.dart';
 import 'package:ahpu_campus_app/mini_apps/pu/pu_models.dart';
 import 'package:ahpu_campus_app/mini_apps/registry.dart';
@@ -432,6 +435,46 @@ void main() {
         '/ahpu/publicFreeRoom.action?mode=1',
         '/ahpu/classroom/apply/roomApply.action',
       ]);
+    });
+
+    test('FreeClassroomMobilePage 正确解析校内外入口并解包 WebVPN 代理的统一认证跳转', () {
+      expect(kCampusCleartextHosts, contains(CampusHosts.mobileJwxt));
+
+      final direct = FreeClassroomMobilePage.resolveEntryUri(useWebVpn: false);
+      expect(direct.scheme, 'http');
+      expect(direct.host, CampusHosts.mobileJwxt);
+      expect(direct.path, '/app-web/');
+      expect(direct.fragment, '/tabs/home');
+
+      final proxied = FreeClassroomMobilePage.resolveEntryUri(useWebVpn: true);
+      expect(proxied.scheme, 'https');
+      expect(proxied.host, CampusHosts.webvpn);
+      expect(proxied.port, kWebVpnProxyPort);
+      expect(
+        proxied.path,
+        '/http/webvpn861b248316ef78f2ca9e9f1883bb57ae3f24a5bede26883163e39194d71af8a0/app-web/',
+      );
+      expect(proxied.fragment, '/tabs/home');
+
+      final proxiedAuth = WebVpnUrlCodec.instance.rewriteUri(
+        Uri.parse(
+          'http://${CampusHosts.authserver}/authserver/login?service=x',
+        ),
+      );
+      expect(
+        FreeClassroomMobilePage.normalizeNavigationUrl(proxiedAuth.toString()),
+        'https://${CampusHosts.authserver}/authserver/login?service=x',
+      );
+      expect(
+        FreeClassroomMobilePage.normalizeNavigationUrl(
+          'http://${CampusHosts.authserver}/authserver/login',
+        ),
+        'https://${CampusHosts.authserver}/authserver/login',
+      );
+      expect(
+        FreeClassroomMobilePage.normalizeNavigationUrl(proxied.toString()),
+        isNull,
+      );
     });
   });
 

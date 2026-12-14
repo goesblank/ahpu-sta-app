@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
-import 'free_classroom_page.dart';
+import 'free_classroom_mobile_page.dart';
 import 'free_classroom_widgets.dart';
 
-/// 空教室小程序：按教学楼 / 日期查教务的教室占用，本地按时段、楼层、类型筛选。
+/// 空教室小程序：通过安工程移动教务（校内直连 / 校外 WebVPN）提供空教室查询。
 const freeClassroomManifest = AppManifest(
   id: 'free-classroom',
   label: '空教室',
@@ -13,4 +13,4 @@ const freeClassroomManifest = AppManifest(
   entry: _entry,
 );
 
-Widget _entry(BuildContext context) => const FreeClassroomPage();
+Widget _entry(BuildContext context) => const FreeClassroomMobilePage();
