@@ -1174,6 +1174,7 @@ class TimetableController extends ChangeNotifier {
   }) => AhpuJwxtTimetableSource.instance.fetchTermSnapshot(
     term,
     baseSettings: baseSettings,
+    followCurrentSemester: true,
   );
 
   /// 测试用：替换教务考试拉取（第 11 条）。课表拉取成功后才调用；抛错 = 拉取失败
@@ -2065,7 +2066,7 @@ class TimetableController extends ChangeNotifier {
     if (_jwxtExamsBaselinePending) return true;
     final at = _snapshot.syncedAt;
     if (at == null) return true;
-    final now = DateTime.now();
+    final now = clock();
     return at.year != now.year || at.month != now.month || at.day != now.day;
   }
 
@@ -2089,18 +2090,11 @@ class TimetableController extends ChangeNotifier {
     if (_loading || !needsSync) return;
     if (!_elapsedSinceSuccess(autoSyncInterval)) return;
     if (!_syncCoordinator.automaticAttemptDue()) return;
-    if (!await refreshPortalBound()) return;
-    if (_loading || _syncInFlight != null) return;
-    final bindingRevision = _portalBindingRevision;
-    await _recordAutomaticAttempt();
-    if (_loading ||
-        _syncInFlight != null ||
-        !_portalBound ||
-        bindingRevision != _portalBindingRevision) {
-      return;
-    }
-    _nextSyncAuto = true;
-    await syncFromJwxt();
+    await _trigger(
+      due: () => needsSync && _elapsedSinceSuccess(autoSyncInterval),
+      armOfflineRetry: false,
+      automatic: true,
+    );
   }
 
   /// 远程手动「立即同步」入口（周课表顶栏用）：未绑定门户时不发请求、不报失败，
@@ -2159,6 +2153,9 @@ class TimetableController extends ChangeNotifier {
     _lastAutoSyncFailed = scoped._lastAutoSyncFailed;
     _lastSyncOutcome = scoped._lastSyncOutcome;
     _portalSessionExpired = scoped._portalSessionExpired;
+    _lastSyncSuccessAt = scoped._lastSyncSuccessAt;
+    _lastAutomaticAttemptAt = scoped._syncCoordinator.lastAutomaticAttemptAt;
+    _lastFailureOffline = scoped._lastFailureOffline;
     if (_primaryScheduleId == kDefaultScheduleId) {
       await _reloadPendingChanges(replace: true);
     }
@@ -2833,6 +2830,9 @@ class TimetableController extends ChangeNotifier {
     _schedulesIndex = const SchedulesIndex();
     _primaryScheduleId = kDefaultScheduleId;
     _viewingScheduleId = kDefaultScheduleId;
+    for (final scoped in _scopedControllers.values) {
+      scoped.dispose();
+    }
     _scopedControllers.clear();
     _probedHistoricalSnapshots.clear();
     _importSeq = 0;
@@ -2959,7 +2959,11 @@ class TimetableController extends ChangeNotifier {
           if (_isPrimaryHost) {
             final defScoped = _scopedControllers.remove(kDefaultScheduleId);
             if (defScoped != null) {
-              await defScoped.clearJwxtCourses();
+              try {
+                await defScoped.clearJwxtCourses();
+              } finally {
+                defScoped.dispose();
+              }
             } else {
               await TimetableStore.withScheduleScope(
                 kDefaultScheduleId,
@@ -3010,7 +3014,7 @@ class TimetableController extends ChangeNotifier {
       return;
     }
     for (final id in historicalIds) {
-      _scopedControllers.remove(id);
+      _scopedControllers.remove(id)?.dispose();
       try {
         await TimetableStore.deleteScheduleDirectory(id);
       } catch (_) {}
@@ -3212,7 +3216,7 @@ class TimetableController extends ChangeNotifier {
       );
       await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
       // 原主课表如果刚好被缓存为子控制器，释放后按新主课表重新加载 host。
-      host._scopedControllers.remove(scheduleId);
+      host._scopedControllers.remove(scheduleId)?.dispose();
       final includeChangeLog = !TimetableChangeLogStore.hasDebugMemory;
       await host._reloadFromDisk(includeChangeLog: includeChangeLog);
       final preloadedChanges = host._preloadedSyncChangesRaw;
@@ -3294,7 +3298,7 @@ class TimetableController extends ChangeNotifier {
     final wasPrimary = host._primaryScheduleId == scheduleId;
     final wasViewing = host._viewingScheduleId == scheduleId;
 
-    host._scopedControllers.remove(scheduleId);
+    host._scopedControllers.remove(scheduleId)?.dispose();
     await TimetableStore.deleteScheduleDirectory(scheduleId);
     final nextList = [
       for (final s in host._schedulesIndex.schedules)
@@ -3312,7 +3316,7 @@ class TimetableController extends ChangeNotifier {
     );
     await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
     if (wasPrimary) {
-      host._scopedControllers.remove(kDefaultScheduleId);
+      host._scopedControllers.remove(kDefaultScheduleId)?.dispose();
       final includeChangeLog = !TimetableChangeLogStore.hasDebugMemory;
       await host._reloadFromDisk(includeChangeLog: includeChangeLog);
       final preloadedChanges = host._preloadedSyncChangesRaw;
@@ -3811,10 +3815,12 @@ class TimetableController extends ChangeNotifier {
 
   Future<T> _mutateManual<T>(Future<T> Function() action) async {
     final previous = _manualCourses;
+    final previousDateEdits = _dateEdits;
     try {
       return await action();
     } on TimetablePersistenceException {
       _manualCourses = previous;
+      _dateEdits = previousDateEdits;
       _colorMap = null;
       _colorMapJwxt = null;
       _colorMapPaletteId = null;
@@ -3878,14 +3884,24 @@ class TimetableController extends ChangeNotifier {
     if (next.length == _manualCourses.length) return false;
     _manualCourses = next;
     await _recomputeColors();
-    if (_dateEdits.any((e) => e.courseId == id)) {
+    final hasDateEdits = _dateEdits.any((e) => e.courseId == id);
+    if (hasDateEdits) {
       _dateEdits = List.unmodifiable([
         for (final e in _dateEdits)
           if (e.courseId != id) e,
       ]);
-      await _inScope(() => ScheduleStore.saveCourseDateEdits(_dateEdits));
     }
-    await _persistManual();
+    await _inScope(
+      () => TimetableStore.writeBatch(() async {
+        if (hasDateEdits) {
+          await ScheduleStore.saveCourseDateEdits(_dateEdits);
+        }
+        await TimetableStore.saveManualCourses(_manualCourses);
+      }),
+    );
+    _clampViewingWeek();
+    notifyListeners();
+    _fireScheduleChanged(ScheduleChangeReason.manualCourse);
     return true;
   });
 
@@ -7571,7 +7587,14 @@ class TimetableController extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final scoped in _scopedControllers.values) {
+      scoped.dispose();
+    }
+    _scopedControllers.clear();
+    _nextDayReminderYieldTimer?.cancel();
     _viewingWeekNotifier.dispose();
+    unawaited(_scheduleChanged.close());
+    unawaited(_syncOutcomes.close());
     super.dispose();
   }
 }

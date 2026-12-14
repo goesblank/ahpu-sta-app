@@ -205,8 +205,12 @@ class TimetableNotifyBridge {
   /// 取走（并清除）由通知 / 小组件点击带进来的待打开路由，如 `/apps/timetable`。
   Future<String?> takeLaunchRoute() => _call<String>('takeLaunchRoute');
 
-  /// 监听 App 已在前台时的点击路由。
-  void setRouteHandler(void Function(String route) onRoute) {
+  /// 监听 App 已在前台时的点击路由；传 null 可清除订阅避免状态对象泄漏。
+  void setRouteHandler(void Function(String route)? onRoute) {
+    if (onRoute == null) {
+      _channel.setMethodCallHandler(null);
+      return;
+    }
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'openRoute' && call.arguments is String) {
         onRoute(call.arguments as String);

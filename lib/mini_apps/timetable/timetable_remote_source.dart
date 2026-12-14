@@ -28,6 +28,7 @@ abstract interface class TimetableRemoteSource {
     String termCode, {
     TimetableSettings? baseSettings,
     DateTime? now,
+    bool followCurrentSemester = false,
   });
 
   Future<ExamFetchResult> fetchExamsWithMeta(String termCode);
@@ -156,6 +157,7 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     String termCode, {
     TimetableSettings? baseSettings,
     DateTime? now,
+    bool followCurrentSemester = false,
   }) async {
     if (vendor == AhpuJwxtVendor.wiseduEmap) {
       return TimetableApi.fetchTermSnapshot(
@@ -176,7 +178,9 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     _cachedStudentIds = ids;
 
     final hasExplicitTerm =
-        baseSettings != null && baseSettings.termCode.trim().isNotEmpty;
+        !followCurrentSemester &&
+        baseSettings != null &&
+        baseSettings.termCode.trim().isNotEmpty;
     final String semesterId;
     if (!hasExplicitTerm && context.currentSemesterId.isNotEmpty) {
       if (_termCodeForSemesterId(context.currentSemesterId) == null) {
@@ -479,10 +483,7 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     for (final item in semesters) {
       if (item.termCode == normalized) return item.id;
     }
-    if (context.currentSemesterId.isNotEmpty) {
-      return context.currentSemesterId;
-    }
-    return semesters.isNotEmpty ? semesters.first.id : '';
+    throw FormatException('教务系统未找到学期 $normalized');
   }
 
   static String? _termCodeForSemesterId(String semesterId) {
@@ -719,6 +720,12 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     }
 
     // 3. 将连续节次合并成 CourseSlot，并构建 Course 与 TimetableSnapshot。
+    final codeCounts = <String, int>{};
+    for (final info in courseInfo.values) {
+      if (info.code.isNotEmpty) {
+        codeCounts[info.code] = (codeCounts[info.code] ?? 0) + 1;
+      }
+    }
     final courses = <Course>[];
     for (final entry in courseInfo.entries) {
       final info = entry.value;
@@ -760,11 +767,14 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
         emit(start, prev);
       }
 
+      final id = info.code.isEmpty
+          ? 'ahpu:${_stableHashHex(entry.key)}'
+          : (codeCounts[info.code] ?? 0) > 1
+          ? 'ahpu:${info.code}:${_stableHashHex(info.name)}'
+          : 'ahpu:${info.code}';
       courses.add(
         Course(
-          id: info.code.isNotEmpty
-              ? 'ahpu:${info.code}'
-              : 'ahpu:${info.name.hashCode}',
+          id: id,
           name: info.name,
           code: info.code,
           classId: info.classId,
@@ -1077,6 +1087,13 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
       }
     }
 
+    final zfCodeCounts = <String, int>{};
+    for (final map in meta.values) {
+      final code = '${map['kch_id'] ?? map['kch'] ?? ''}'.trim();
+      if (code.isNotEmpty) {
+        zfCodeCounts[code] = (zfCodeCounts[code] ?? 0) + 1;
+      }
+    }
     final courses = <Course>[];
     for (final entry in meta.entries) {
       final map = entry.value;
@@ -1084,9 +1101,14 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
       final code = '${map['kch_id'] ?? map['kch'] ?? ''}'.trim();
       final classId = '${map['jxb_id'] ?? map['jxbmc'] ?? ''}'.trim();
       final credit = double.tryParse('${map['xf'] ?? ''}'.trim());
+      final id = code.isEmpty
+          ? 'ahpu:${_stableHashHex(name)}'
+          : (zfCodeCounts[code] ?? 0) > 1
+          ? 'ahpu:$code:${_stableHashHex(name)}'
+          : 'ahpu:$code';
       courses.add(
         Course(
-          id: code.isNotEmpty ? 'ahpu:$code' : 'ahpu:${name.hashCode}',
+          id: id,
           name: name,
           code: code,
           classId: classId,
@@ -1137,10 +1159,12 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
       final evenOnly = s.contains('双');
       final rangeMatch = RegExp(r'(\d+)\s*-\s*(\d+)').firstMatch(s);
       if (rangeMatch != null) {
-        final start = int.parse(rangeMatch.group(1)!);
-        final end = int.parse(rangeMatch.group(2)!);
+        final rawStart = int.parse(rangeMatch.group(1)!);
+        final rawEnd = int.parse(rangeMatch.group(2)!);
+        if (rawEnd < 1 || rawStart > maxWeeks || rawStart > rawEnd) continue;
+        final start = math.max(1, rawStart);
+        final end = math.min(maxWeeks, rawEnd);
         for (var w = start; w <= end; w++) {
-          if (w < 1 || w > maxWeeks) continue;
           if (oddOnly && w.isEven) continue;
           if (evenOnly && w.isOdd) continue;
           bits[w - 1] = true;
@@ -1229,6 +1253,16 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     return (trimmed, '');
   }
 
+  static String _stableHashHex(String input) {
+    // 跨进程确定性非负 32 位 FNV-1a 哈希，避免持久化 Dart 运行时随机加盐的 String.hashCode。
+    var hash = 0x811c9dc5;
+    for (final byte in utf8.encode(input)) {
+      hash ^= byte;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
+
   /// 扫描引号感知且括号配对的 `new TaskActivity(...)`，避免课程名/备注含分号导致截断。
   static List<({String rawArgs, int start, int end})> _scanTaskActivities(
     String html,
@@ -1237,10 +1271,10 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     final found = <({String rawArgs, int start, int end})>[];
     var cursor = 0;
     while (cursor < html.length) {
-      final m = prefix.firstMatch(html.substring(cursor));
+      final m = prefix.firstMatch(html, cursor);
       if (m == null) break;
-      final matchStart = cursor + m.start;
-      final argsStart = cursor + m.end;
+      final matchStart = m.start;
+      final argsStart = m.end;
       var depth = 1;
       String? quote;
       var escaped = false;

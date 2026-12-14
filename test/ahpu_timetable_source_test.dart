@@ -401,5 +401,34 @@ void main() {
       expect(course.slots[1].isLab, isTrue);
       expect(course.slots[1].weeks, '0101010100000000');
     });
+
+    test('clamps out-of-range Zhengfang week spans and stabilizes hash IDs', () {
+      final clamped = AhpuJwxtTimetableSource.parseZhengfangWeeksBitstring(
+        '1-20260000周',
+        maxWeeks: 18,
+      );
+      expect(clamped, '1' * 18);
+
+      const html = '''
+      <script>
+        var unitCount = 12;
+        activity = new TaskActivity("1","王老师","","离散数学","","1教101","01000000000000000000",null,"","","","");
+        index = 0*unitCount+0;
+        table0.activities[index][table0.activities[index].length]=activity;
+      </script>
+      ''';
+      final a = AhpuJwxtTimetableSource.parseEamsCourseTableHtml(
+        html,
+        termCode: '2026-2027-1',
+        maxWeeks: 8,
+      );
+      final b = AhpuJwxtTimetableSource.parseEamsCourseTableHtml(
+        html,
+        termCode: '2026-2027-1',
+        maxWeeks: 8,
+      );
+      expect(a.courses.single.id, b.courses.single.id);
+      expect(a.courses.single.id, isNot('ahpu:${'离散数学'.hashCode}'));
+    });
   });
 }

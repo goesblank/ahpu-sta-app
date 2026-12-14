@@ -57,7 +57,10 @@ class TimetableViewProjection {
       termStartDate: termStartDate,
       today: today,
     );
-    return [for (var i = 0; i < 7; i++) start.add(Duration(days: i))];
+    return [
+      for (var i = 0; i < 7; i++)
+        DateTime(start.year, start.month, start.day + i),
+    ];
   }
 
   /// 第 [week] 周第 [day] 列的日期（周日 = 本教学周周一 + 6）。

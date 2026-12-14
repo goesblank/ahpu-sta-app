@@ -1780,7 +1780,7 @@ TermStartResolution resolveTermStart({
 /// 某日期所在周的周一（周日属于其前一个周一开始的那周）。
 DateTime mondayOfWeek(DateTime d) {
   final date = _dayOnly(d);
-  return date.subtract(Duration(days: date.weekday - DateTime.monday));
+  return DateTime(date.year, date.month, date.day - (date.weekday - DateTime.monday));
 }
 
 /// [today] 相对 [termStart] 的教学周次（未 clamp，可能 <1）。

@@ -295,10 +295,16 @@ void main() {
       expect(frameworkBack.last, isFalse);
 
       // ?focus=tomorrow 热启动打开、翻页后再次推送仍重新聚焦而不叠页
-      final now = DateTime.now();
+      final origClock = TimetableController.clock;
+      addTearDown(() => TimetableController.clock = origClock);
+      final fixedNow = DateTime(2026, 9, 12, 18, 0);
+      TimetableController.clock = () => fixedNow;
+      final now = fixedNow;
       final tomorrow = DateTime(now.year, now.month, now.day + 1);
-      final tomorrowMon = tomorrow.subtract(
-        Duration(days: tomorrow.weekday - DateTime.monday),
+      final tomorrowMon = DateTime(
+        tomorrow.year,
+        tomorrow.month,
+        tomorrow.day - (tomorrow.weekday - DateTime.monday),
       );
       ctl.debugSetSnapshot(
         TimetableSnapshot(
@@ -306,7 +312,11 @@ void main() {
               .courses,
           periods: TimetableController.defaultPeriods(),
           settings: TimetableSettings(
-            termStartDate: tomorrowMon.subtract(const Duration(days: 7)),
+            termStartDate: DateTime(
+              tomorrowMon.year,
+              tomorrowMon.month,
+              tomorrowMon.day - 7,
+            ),
           ),
           syncedAt: now,
         ),

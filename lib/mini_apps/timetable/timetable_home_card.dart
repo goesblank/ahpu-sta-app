@@ -116,7 +116,7 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
       listenable: _controller,
       builder: (context, _) {
         final colors = TimetableTheme.colorsOf(context);
-        final now = widget.now?.call() ?? DateTime.now();
+        final now = widget.now?.call() ?? TimetableController.clock();
         // 今天的真实教学周（未钳制）；开学前（<1）不显示周次。
         final week = _controller.actualWeek(now);
         final weekday = _weekdayCn[now.weekday - 1];

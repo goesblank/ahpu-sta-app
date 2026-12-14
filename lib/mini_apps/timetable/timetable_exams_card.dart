@@ -206,6 +206,9 @@ mixin ExamTimeRefresh<T extends StatefulWidget> on State<T> {
     if (exams.isEmpty) return;
     var next = DateTime(now.year, now.month, now.day + 1);
     for (final exam in exams) {
+      if (exam.startAt.isAfter(now) && exam.startAt.isBefore(next)) {
+        next = exam.startAt;
+      }
       if (exam.endAt.isBefore(next)) next = exam.endAt;
     }
     _examTimer = Timer(next.difference(now), _refreshExamTime);
