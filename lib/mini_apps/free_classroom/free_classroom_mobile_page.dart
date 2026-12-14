@@ -78,8 +78,8 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
   WebDiagnostics? _diagnostics;
   final _vpn = CampusWebVpn.instance.register(useCampusVpn: false);
 
-  bool _portalBound = true;
-  bool _preparing = true;
+  bool? _portalBound;
+  bool _preparing = false;
   bool _canGoBack = false;
   int _progress = 0;
   Uri? _entryUri;
@@ -156,12 +156,6 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
   }
 
   Future<void> _start({bool allowUnbound = false}) async {
-    if (mounted) {
-      setState(() {
-        _preparing = true;
-        _error = null;
-      });
-    }
     var bound = false;
     try {
       bound = await PasskeyStore.read() != null;
@@ -173,10 +167,15 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
       setState(() {
         _portalBound = false;
         _preparing = false;
+        _error = null;
       });
       return;
     }
-    setState(() => _portalBound = true);
+    setState(() {
+      _portalBound = true;
+      _preparing = true;
+      _error = null;
+    });
 
     final controller = _ensureController();
     try {
@@ -314,7 +313,7 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
         appBar: AppBar(
           title: const Text('空教室'),
           actions: [
-            if (_portalBound) ...[
+            if (_portalBound == true) ...[
               IconButton(
                 tooltip: '返回移动教务首页',
                 onPressed: _preparing ? null : _goHome,
@@ -329,7 +328,9 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
           ],
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(2),
-            child: _portalBound && (_preparing || _progress < 100)
+            child:
+                _portalBound == true &&
+                    (_preparing || (controller != null && _progress < 100))
                 ? LinearProgressIndicator(
                     minHeight: 2,
                     value: _preparing ? null : _progress / 100,
@@ -339,7 +340,9 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
                 : const SizedBox(height: 2),
           ),
         ),
-        body: !_portalBound
+        body: _portalBound == null
+            ? const SizedBox.shrink()
+            : _portalBound == false
             ? _buildPortalGuide(context, palette)
             : Column(
                 children: [
