@@ -629,7 +629,10 @@ void main() {
       expect(find.text('118'), findsOneWidget);
       expect(find.text('17'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('academic_term_2025-2026-2')));
+      final termChip = find.byKey(const Key('academic_term_2025-2026-2'));
+      await tester.ensureVisible(termChip);
+      await tester.pumpAndSettle();
+      await tester.tap(termChip);
       await tester.pumpAndSettle();
       expect(find.text('学期绩点'), findsOneWidget);
       expect(find.text('2.57'), findsOneWidget);
@@ -637,7 +640,10 @@ void main() {
       expect(find.text('23'), findsOneWidget);
       expect(find.text('14 / 1'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('academic_term_all')));
+      final allChip = find.byKey(const Key('academic_term_all'));
+      await tester.ensureVisible(allChip);
+      await tester.pumpAndSettle();
+      await tester.tap(allChip);
       await tester.pumpAndSettle();
       expect(find.text('总绩点 (GPA)'), findsOneWidget);
       expect(find.text('2.84'), findsOneWidget);
