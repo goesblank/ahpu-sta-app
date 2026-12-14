@@ -260,11 +260,14 @@ class _HoldingTile extends StatelessWidget {
                   item.status.isEmpty ? '状态未标注' : item.status,
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: item.status == '可借' ? palette.success : null,
+                    color: item.status == '可借' || item.status == '在架'
+                        ? palette.success
+                        : null,
                   ),
                 ),
                 if (item.callNumber.isNotEmpty) Text('索书号 ${item.callNumber}'),
                 if (item.shelfMark.isNotEmpty) Text('书架 ${item.shelfMark}'),
+                if (item.barcode.isNotEmpty) Text('条码 ${item.barcode}'),
               ],
             ),
           ),

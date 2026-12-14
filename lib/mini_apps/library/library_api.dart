@@ -31,9 +31,23 @@ class LibraryApi {
   static final _log = AppLog.logger('mini_apps.library');
   static const _opac = '/meta-local/opac';
   static const _chaoxingSearchPath = '/find/unify/search';
+  static const _chaoxingDetailPath = '/find/searchResultDetail/getDetail';
+  static const _chaoxingHoldingsPath = '/find/physical/groupitems';
   static const _chaoxingGroupCode = '800604';
   static const _pageSize = 20;
   static const _maxCoverBytes = 2 * 1024 * 1024;
+
+  /// 安工程图书馆超星 OPAC 读者个人中心地址（供查看个人借阅、续借与预约）。
+  static Uri get chaoxingPersonalCenterUri =>
+      Uri.parse('https://${CampusHosts.opac}/#/personalCenter');
+
+  static Map<String, String> get _chaoxingHeaders => {
+    'Accept': 'application/json, text/plain, */*',
+    'groupcode': _chaoxingGroupCode,
+    'x-lang': 'CHI',
+    'Referer': 'https://${CampusHosts.opac}/',
+    'Origin': 'https://${CampusHosts.opac}',
+  };
   static final _publicClient = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 12),
@@ -62,6 +76,10 @@ class LibraryApi {
   final PortalSession? _portal;
   final SessionExecutor? _suppliedExecutor;
   final bool _useChaoxingOpac;
+
+  /// 当前实例是否启用安工程超星/图星 OPAC 协议。
+  bool get usesChaoxingOpac => _useChaoxingOpac;
+
   SessionExecutor get _executor =>
       _suppliedExecutor ?? (_portal ?? PortalSession.instance).executor;
 
@@ -133,19 +151,15 @@ class LibraryApi {
       data: {
         'searchField': searchField,
         'searchFieldContent': keyword,
-        'keyWord': keyword,
         'page': page,
         'rows': _pageSize,
         'sortField': 'relevance',
         'sortClause': 'asc',
         'matchMode': '2',
+        'resourceType': const <String>[],
       },
       options: Options(
-        headers: const {
-          'Accept': 'application/json, text/plain, */*',
-          'groupcode': _chaoxingGroupCode,
-          'x-lang': 'CHI',
-        },
+        headers: _chaoxingHeaders,
         contentType: Headers.jsonContentType,
         responseType: ResponseType.plain,
       ),
@@ -181,9 +195,52 @@ class LibraryApi {
     return LibraryResultPage(items: items, total: total);
   }
 
+  /// 解析安工程图书馆超星图星 OPAC `/find/searchResultDetail/getDetail` JSON 响应。
+  @visibleForTesting
+  static LibraryBookInfo parseChaoxingDetailResponse(Object? raw) {
+    final decoded = raw is String ? jsonDecode(raw) : raw;
+    if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
+      throw const FormatException('图书馆书目详情返回异常响应');
+    }
+    final data = decoded['data'];
+    if (data is! Map) {
+      throw const FormatException('图书馆书目详情缺少数据节点');
+    }
+    return LibraryBookInfo.fromChaoxingJson(Map<String, dynamic>.from(data));
+  }
+
+  /// 解析安工程图书馆超星图星 OPAC `/find/physical/groupitems` JSON 响应。
+  @visibleForTesting
+  static List<LibraryHolding> parseChaoxingHoldingsResponse(Object? raw) {
+    final decoded = raw is String ? jsonDecode(raw) : raw;
+    if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
+      throw const FormatException('图书馆馆藏副本返回异常响应');
+    }
+    final rows = decoded['data'];
+    if (rows is! List) {
+      return const <LibraryHolding>[];
+    }
+    return List.unmodifiable([
+      for (final item in rows)
+        if (item is Map)
+          LibraryHolding.fromChaoxingJson(Map<String, dynamic>.from(item)),
+    ]);
+  }
+
   /// 读取某一书目的出版与编目信息。
   Future<LibraryBookInfo> fetchBookInfo(String id, CancelToken cancelToken) =>
       _log.operation('catalogue.info', () async {
+        if (_useChaoxingOpac) {
+          final response = await _catalogue.getUri<String>(
+            Uri.https(CampusHosts.opac, _chaoxingDetailPath, {'recordId': id}),
+            options: Options(
+              headers: _chaoxingHeaders,
+              responseType: ResponseType.plain,
+            ),
+            cancelToken: cancelToken,
+          );
+          return parseChaoxingDetailResponse(response.data);
+        }
         final data = await _getBookData(id, 'infos', cancelToken);
         return LibraryBookInfo.fromJson(data);
       });
@@ -194,7 +251,7 @@ class LibraryApi {
     List<String> isbns,
     CancelToken cancelToken,
   ) async {
-    if (isbns.isEmpty) return null;
+    if (_useChaoxingOpac || isbns.isEmpty) return null;
     return _log.operation('catalogue.cover', () async {
       final response = await _catalogue.postUri<String>(
         _uri('$_opac/search/extend3', {'coversOnly': 'true'}),
@@ -234,6 +291,19 @@ class LibraryApi {
     String id,
     CancelToken cancelToken,
   ) => _log.operation('catalogue.holdings', () async {
+    if (_useChaoxingOpac) {
+      final response = await _catalogue.postUri<String>(
+        Uri.https(CampusHosts.opac, _chaoxingHoldingsPath),
+        data: {'recordId': int.tryParse(id) ?? id, 'page': 1, 'rows': 50},
+        options: Options(
+          headers: _chaoxingHeaders,
+          contentType: Headers.jsonContentType,
+          responseType: ResponseType.plain,
+        ),
+        cancelToken: cancelToken,
+      );
+      return parseChaoxingHoldingsResponse(response.data);
+    }
     final data = await _getBookData(id, 'holdings', cancelToken);
     return libraryHoldings(data);
   });

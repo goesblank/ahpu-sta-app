@@ -516,4 +516,154 @@ void main() {
     expect(book.copyCount, 5);
     expect(book.availableCount, 3);
   });
+
+  test('安工程超星 OPAC 检索、详情与馆藏请求头/字段完整解析', () async {
+    final opacRequests = <RequestOptions>[];
+    final opacDio = Dio();
+    addTearDown(() => opacDio.close(force: true));
+    opacDio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          opacRequests.add(options);
+          if (options.uri.path == '/find/unify/search') {
+            handler.resolve(
+              Response<String>(
+                requestOptions: options,
+                statusCode: 200,
+                data: jsonEncode({
+                  'success': true,
+                  'data': {
+                    'numFound': 1,
+                    'searchResult': [
+                      {
+                        'recordId': 582950,
+                        'title': 'Python编程实战',
+                        'author': '示例作者著',
+                        'publisher': '电子工业出版社',
+                        'publishYear': '2024',
+                        'callNoOne': 'TP311.56/380',
+                        'physicalCount': 2,
+                        'onShelfCountI': 2,
+                      },
+                    ],
+                  },
+                }),
+              ),
+            );
+            return;
+          }
+          if (options.uri.path == '/find/searchResultDetail/getDetail') {
+            handler.resolve(
+              Response<String>(
+                requestOptions: options,
+                statusCode: 200,
+                data: jsonEncode({
+                  'success': true,
+                  'data': {
+                    'clearTitle': 'Python编程实战',
+                    'authorOther': '示例作者著',
+                    'bean2List': [
+                      {
+                        'description': '出版发行项',
+                        'fieldVal': '北京:<a href="#/p">电子工业出版社</a>,2024',
+                      },
+                      {
+                        'description': 'ISBN及定价',
+                        'fieldVal': '978-7-121-32292-1 CNY59.00',
+                      },
+                      {
+                        'description': '载体形态项',
+                        'fieldVal': 'x, 190页:图;24cm',
+                      },
+                      {
+                        'description': '中图法分类号',
+                        'fieldVal': 'TP311.56-49',
+                      },
+                    ],
+                  },
+                }),
+              ),
+            );
+            return;
+          }
+          if (options.uri.path == '/find/physical/groupitems') {
+            handler.resolve(
+              Response<String>(
+                requestOptions: options,
+                statusCode: 200,
+                data: jsonEncode({
+                  'success': true,
+                  'data': [
+                    {
+                      'itemId': 851341,
+                      'callNo': 'TP311.56/380',
+                      'barcode': 'B0837131',
+                      'libName': '安徽工程大学',
+                      'locationName': '本部自科图书 （1）',
+                      'curLocationName': '本部自科图书 （1）',
+                      'processType': '在架',
+                      'shelfNo': '0/0/0',
+                    },
+                  ],
+                }),
+              ),
+            );
+            return;
+          }
+          handler.reject(DioException(requestOptions: options));
+        },
+      ),
+    );
+
+    final api = LibraryApi(catalogue: opacDio, useChaoxingOpac: true);
+    final token = CancelToken();
+
+    final searchPage = await api.search('Python', LibrarySearchField.keyword, 1);
+    expect(searchPage.total, 1);
+    expect(searchPage.items.single.id, '582950');
+
+    final searchReq = opacRequests.first;
+    expect(searchReq.uri.host, CampusHosts.opac);
+    expect(searchReq.headers['groupcode'], '800604');
+    expect(searchReq.headers['Referer'], 'https://${CampusHosts.opac}/');
+    final body = searchReq.data as Map<String, dynamic>;
+    expect(body.containsKey('keyWord'), isFalse);
+    expect(body['resourceType'], isEmpty);
+    expect(body['searchFieldContent'], 'Python');
+
+    final detail = await api.fetchBookInfo('582950', token);
+    expect(detail.title, 'Python编程实战');
+    expect(detail.author, '示例作者');
+    expect(detail.isbns, ['978-7-121-32292-1']);
+    expect(detail.price, '¥ 59.00');
+    expect(detail.pageCount, '190页');
+    expect(detail.fields['中图法分类号'], 'TP311.56-49');
+
+    final holdings = await api.fetchHoldings('582950', token);
+    expect(holdings, hasLength(1));
+    expect(holdings.single.library, '安徽工程大学');
+    expect(holdings.single.location, '本部自科图书 （1）');
+    expect(holdings.single.status, '在架');
+    expect(holdings.single.barcode, 'B0837131');
+    expect(holdings.single.shelfMark, isEmpty);
+
+    // 超星 OPAC 模式下不请求旧校封面接口。
+    final cover = await api.fetchCover('582950', detail.isbns, token);
+    expect(cover, isNull);
+    expect(opacRequests, hasLength(3));
+  });
+
+  testWidgets('超星 OPAC 模式下我的借阅页签展示读者个人中心入口', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryPage(
+          api: LibraryApi(catalogue: dio, useChaoxingOpac: true),
+        ),
+      ),
+    );
+    await tester.tap(find.text('我的借阅'));
+    await tester.pumpAndSettle();
+    expect(find.text('打开读者个人中心'), findsOneWidget);
+    expect(adapter.requests, isEmpty);
+  });
 }

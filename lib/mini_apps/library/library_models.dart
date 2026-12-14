@@ -89,12 +89,49 @@ class LibraryBookInfo {
       if (text.isNotEmpty) fields[entry.key] = text;
     }
     final base = _infoMap(json, 'baseInfo');
+    return LibraryBookInfo._fromFields(
+      fields: fields,
+      baseTitle: _bookFieldText(base['title']),
+      baseAuthor: _bookFieldText(base['author']),
+      baseIsbn: _bookFieldText(base['isbn']),
+    );
+  }
+
+  /// 解析安工程图书馆超星/图星 OPAC `/find/searchResultDetail/getDetail` 返回的 `data` 节点。
+  factory LibraryBookInfo.fromChaoxingJson(Map<String, dynamic> data) {
+    final fields = <String, String>{};
+    final bean2 = data['bean2List'];
+    if (bean2 is List) {
+      for (final rawItem in bean2) {
+        if (rawItem is! Map) continue;
+        final label = _text(rawItem['description']);
+        final value = _bookFieldText(rawItem['fieldVal']);
+        if (label.isNotEmpty && value.isNotEmpty) {
+          fields[label] = value;
+        }
+      }
+    }
+    return LibraryBookInfo._fromFields(
+      fields: fields,
+      baseTitle: _bookFieldText(data['clearTitle']),
+      baseAuthor: _bookFieldText(data['authorOther']),
+      baseIsbn: _bookFieldText(data['eIsbn']),
+    );
+  }
+
+  factory LibraryBookInfo._fromFields({
+    required Map<String, String> fields,
+    required String baseTitle,
+    required String baseAuthor,
+    required String baseIsbn,
+  }) {
     final statement = fields['题名/责任者'] ?? '';
-    final baseTitle = _bookFieldText(base['title']);
     final statementSeparator = baseTitle.isEmpty
-        ? statement.lastIndexOf(RegExp(r'[/／]'))
+        ? statement.lastIndexOf(RegExp(r'[/／:：]'))
         : (statement.startsWith('$baseTitle/') ||
-                  statement.startsWith('$baseTitle／')
+                  statement.startsWith('$baseTitle／') ||
+                  statement.startsWith('$baseTitle:') ||
+                  statement.startsWith('$baseTitle：')
               ? baseTitle.length
               : -1);
     final title = baseTitle.isNotEmpty
@@ -104,20 +141,17 @@ class LibraryBookInfo {
         : statement.substring(0, statementSeparator).trim();
     final author =
         [
-              _bookFieldText(base['author']),
+              baseAuthor,
               if (statementSeparator >= 0)
                 statement.substring(statementSeparator + 1).trim(),
               fields['个人责任者'] ?? '',
+              fields['团体责任者'] ?? '',
             ]
             .map((value) => value.replaceAll(_authorRole, '').trim())
             .firstWhere((value) => value.isNotEmpty, orElse: () => '');
     final isbnAndPrice = fields['ISBN及定价'] ?? '';
     final isbns = <String, String>{};
-    for (final source in [
-      _bookFieldText(base['isbn']),
-      fields['ISBN'] ?? '',
-      isbnAndPrice,
-    ]) {
+    for (final source in [baseIsbn, fields['ISBN'] ?? '', isbnAndPrice]) {
       for (final match in _isbnPattern.allMatches(source)) {
         final isbn = match[0]!.replaceAll(' ', '').toUpperCase();
         isbns.putIfAbsent(isbn.replaceAll('-', ''), () => isbn);
@@ -184,12 +218,40 @@ class LibraryHolding {
           : _text(json['location']),
       callNumber = _text(json['callNo']),
       shelfMark = _text(json['shelfMark']),
+      barcode = _text(json['barcode']),
       status = _text(json['status']);
+
+  /// 解析安工程图书馆超星/图星 OPAC `/find/physical/groupitems` 返回的单条馆藏。
+  factory LibraryHolding.fromChaoxingJson(Map<String, dynamic> json) {
+    final curLocation = _text(json['curLocationName']);
+    final location = curLocation.isNotEmpty
+        ? curLocation
+        : _text(json['locationName']);
+    final shelfNo = _text(json['shelfNo']);
+    return LibraryHolding._(
+      library: _text(json['libName']),
+      location: location,
+      callNumber: _text(json['callNo']),
+      shelfMark: shelfNo == '0/0/0' ? '' : shelfNo,
+      barcode: _text(json['barcode']),
+      status: _text(json['processType']),
+    );
+  }
+
+  const LibraryHolding._({
+    required this.library,
+    required this.location,
+    required this.callNumber,
+    required this.shelfMark,
+    required this.barcode,
+    required this.status,
+  });
 
   final String library;
   final String location;
   final String callNumber;
   final String shelfMark;
+  final String barcode;
   final String status;
 }
 

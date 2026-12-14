@@ -10,6 +10,7 @@ import 'library_api.dart';
 import 'library_controller.dart';
 import 'library_detail_page.dart';
 import 'library_models.dart';
+import 'library_reader_center_page.dart';
 import 'library_widgets.dart';
 
 /// 首页「图书馆」入口，馆藏可直接查询，借阅走统一门户。
@@ -40,7 +41,14 @@ class _LibraryPageState extends State<LibraryPage>
   void _loadLoansWhenOpened() {
     if (_tabs.index != 1 || _loansOpened) return;
     _loansOpened = true;
+    if (_controller.api.usesChaoxingOpac) return;
     unawaited(_controller.reloadLoans());
+  }
+
+  void _openReaderCenter() {
+    Navigator.of(context).push<void>(
+      AppPageRoute(builder: (context) => const LibraryReaderCenterPage()),
+    );
   }
 
   @override
@@ -194,6 +202,14 @@ class _LibraryPageState extends State<LibraryPage>
   );
 
   Widget _buildLoans(BuildContext context) {
+    if (_controller.api.usesChaoxingOpac) {
+      return LibraryMessage(
+        icon: Icons.menu_book_outlined,
+        message: '安工程图书馆的当前借阅、续借与预约服务由超星 OPAC 读者个人中心提供，可在应用内直接登录查看。',
+        action: '打开读者个人中心',
+        onPressed: _openReaderCenter,
+      );
+    }
     if (_controller.loansNeedBinding) {
       return LibraryMessage(
         icon: Icons.lock_outline,
