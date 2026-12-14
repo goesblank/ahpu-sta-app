@@ -653,7 +653,7 @@ void main() {
 
       final gatewayUri = Uri.https(
         CampusHosts.webvpn,
-        '/enclient/api/users/url/open',
+        '/enclient/api/users/sso/login',
       );
       final gatewayCookies = PortalCookieManager.normalizeWebVpnCookies(
         gatewayUri,
@@ -711,7 +711,7 @@ void main() {
       await store.clearHosts([CampusHosts.jwxt]);
 
       final gatewayCookies = await jar.loadForRequest(
-        Uri.https(CampusHosts.webvpn, '/enclient/api/users/url/open'),
+        Uri.https(CampusHosts.webvpn, '/enclient/api/users/sso/login'),
       );
       expect(
         {for (final c in gatewayCookies) c.name: c.value},

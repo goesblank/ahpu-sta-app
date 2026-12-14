@@ -7,6 +7,7 @@ import 'package:ahpu_campus_app/core/auth/cas_session.dart';
 import 'package:ahpu_campus_app/core/auth/passkey_bundle.dart';
 import 'package:ahpu_campus_app/core/auth/portal_cookie_manager.dart';
 import 'package:ahpu_campus_app/core/auth/portal_cookie_store.dart';
+import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
 import 'package:ahpu_campus_app/core/auth/portal_http.dart';
 import 'package:ahpu_campus_app/core/auth/service_auth_spec.dart';
 import 'package:ahpu_campus_app/core/auth/webview_cookie_bridge.dart';
@@ -169,82 +170,202 @@ void main() {
       expect(AhpuWebVpnSpec.decodeEnToken('  '), '');
     });
 
-    test('landWithEnlinkFallback tries decoded entoken first then falls back to raw accessToken', () async {
-      final rawToken = 'ENLINK_RAW_ABC_987';
-      final encodedToken = base64.encode(utf8.encode(rawToken));
-      final entokensTried = <String>[];
-      final dio = Dio()
-        ..httpClientAdapter = _FakeHttpAdapter((options) {
-          if (options.uri.path == '/enclient/api/users/url/open') {
-            expect(options.uri.host, CampusHosts.webvpn);
-            final entoken = options.uri.queryParameters['entoken'] ?? '';
-            entokensTried.add(entoken);
-            if (entoken == rawToken) {
+    test(
+      'landWithEnlinkFallback exchanges session via /enclient/api/users/sso/login and :10443 authorized',
+      () async {
+        final encodedToken = base64.encode(utf8.encode('ENLINK_RAW_ABC_987'));
+        final visitedPaths = <String>[];
+        final expectedRedirect = WebVpnUrlCodec.instance
+            .rewriteUri(Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'))
+            .toString();
+        final dio = Dio()
+          ..httpClientAdapter = _FakeHttpAdapter((options) {
+            visitedPaths.add(options.uri.path);
+            if (options.uri.path == '/enclient/api/users/sso/login') {
+              expect(options.uri.host, CampusHosts.webvpn);
+              expect(options.uri.queryParameters['redirectUrl'], expectedRedirect);
+              expect(
+                options.uri.queryParameters['gate'],
+                WebVpnUrlCodec.instance.proxyOrigin,
+              );
               return ResponseBody.fromString(
                 '',
                 302,
                 headers: {
                   HttpHeaders.locationHeader: [
-                    'https://${CampusHosts.webvpn}/enclient',
+                    'https://${CampusHosts.webvpn}:$kWebVpnProxyPort'
+                        '/engateway/api/sso/authorized'
+                        '?redirect_url=${Uri.encodeQueryComponent(expectedRedirect)}'
+                        '&entoken=GATEWAY_ONE_TIME_TOKEN',
                   ],
                 },
               );
             }
-            expect(entoken, encodedToken);
-            return ResponseBody.fromString(
-              '',
-              302,
-              headers: {
-                HttpHeaders.locationHeader: [
-                  'https://${CampusHosts.webvpn}:10443'
-                      '/http/webvpn1234/ahpu/home.action',
-                ],
-              },
-            );
-          }
-          if (options.uri.path == '/enclient') {
-            return ResponseBody.fromString('<html>login</html>', 200);
-          }
-          if (options.uri.path == '/http/webvpn1234/ahpu/home.action') {
-            return ResponseBody.fromString('<html>课程表主页</html>', 200);
-          }
-          if (options.uri.host == CampusHosts.jwxt) {
-            return ResponseBody.fromString(
-              '',
-              302,
-              headers: {
-                HttpHeaders.locationHeader: [
-                  'https://${CampusHosts.authserver}/authserver/login?service=x',
-                ],
-              },
-            );
-          }
-          if (options.uri.host == CampusHosts.authserver) {
-            return ResponseBody.fromString(
-              '',
-              302,
-              headers: {
-                HttpHeaders.locationHeader: [
-                  'https://${CampusHosts.webvpn}/enclient/start.html'
-                      '#/login/wxLoginLoading?accessToken=$encodedToken',
-                ],
-              },
-            );
-          }
-          return ResponseBody.fromString('ok', 200);
-        });
-      addTearDown(() => dio.close(force: true));
+            if (options.uri.path == '/engateway/api/sso/authorized') {
+              expect(options.uri.port, kWebVpnProxyPort);
+              expect(
+                options.uri.queryParameters['entoken'],
+                'GATEWAY_ONE_TIME_TOKEN',
+              );
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  HttpHeaders.locationHeader: [
+                    'https://${CampusHosts.webvpn}:$kWebVpnProxyPort'
+                        '/http/webvpn1234/ahpu/home.action',
+                  ],
+                },
+              );
+            }
+            if (options.uri.path == '/http/webvpn1234/ahpu/home.action') {
+              return ResponseBody.fromString('<html>课程表主页</html>', 200);
+            }
+            if (options.uri.host == CampusHosts.jwxt) {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  HttpHeaders.locationHeader: [
+                    'https://${CampusHosts.authserver}/authserver/login?service=x',
+                  ],
+                },
+              );
+            }
+            if (options.uri.host == CampusHosts.authserver) {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  HttpHeaders.locationHeader: [
+                    'https://${CampusHosts.webvpn}/enclient/start.html'
+                        '#/login/wxLoginLoading?accessToken=$encodedToken',
+                  ],
+                },
+              );
+            }
+            return ResponseBody.fromString('ok', 200);
+          });
+        addTearDown(() => dio.close(force: true));
 
-      final transport = CampusTransport.fromDio(dio, installInterceptors: true);
-      final response = await AhpuWebVpnSpec.landWithEnlinkFallback(
-        transport,
-        Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'),
-      );
+        final transport = CampusTransport.fromDio(dio, installInterceptors: true);
+        final response = await AhpuWebVpnSpec.landWithEnlinkFallback(
+          transport,
+          Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'),
+        );
 
-      expect(response.statusCode, 200);
-      expect(response.data, '<html>课程表主页</html>');
-      expect(entokensTried, [rawToken, encodedToken]);
-    });
+        expect(response.statusCode, 200);
+        expect(response.data, '<html>课程表主页</html>');
+        expect(
+          visitedPaths,
+          containsAllInOrder([
+            '/enclient/api/users/sso/login',
+            '/engateway/api/sso/authorized',
+            '/http/webvpn1234/ahpu/home.action',
+          ]),
+        );
+      },
+    );
+
+    test(
+      'completeEnlinkExchange completes after :10443/engateway/api/sso/authorized redirects to proxied path',
+      () async {
+        final seenPaths = <String>[];
+        final expectedRedirect = WebVpnUrlCodec.instance
+            .rewriteUri(Uri.parse('http://${CampusHosts.jwxt}/ahpu/login.action'))
+            .toString();
+        final dio = Dio()
+          ..httpClientAdapter = _FakeHttpAdapter((options) {
+            seenPaths.add(options.uri.path);
+            if (options.uri.path == '/enclient/api/users/sso/login') {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  HttpHeaders.locationHeader: [
+                    'https://${CampusHosts.webvpn}:$kWebVpnProxyPort'
+                        '/engateway/api/sso/authorized'
+                        '?redirect_url=${Uri.encodeQueryComponent(expectedRedirect)}'
+                        '&entoken=GATEWAY_TOKEN_2',
+                  ],
+                },
+              );
+            }
+            if (options.uri.path == '/engateway/api/sso/authorized') {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  HttpHeaders.locationHeader: [expectedRedirect],
+                },
+              );
+            }
+            fail('不应强依赖后端代理路径响应：${options.uri}');
+          });
+        addTearDown(() => dio.close(force: true));
+
+        final transport = CampusTransport.fromDio(dio, installInterceptors: true);
+        final landed = Response<dynamic>(
+          requestOptions: RequestOptions(
+            path:
+                'https://${CampusHosts.webvpn}/enclient/start.html'
+                '#/login/wxLoginLoading?accessToken=TOKEN_OK',
+          ),
+          statusCode: 200,
+          data: '<html>loading</html>',
+        );
+
+        final res = await AhpuWebVpnSpec.completeEnlinkExchange(
+          transport,
+          landed,
+        );
+        expect(res, isNotNull);
+        expect(res!.statusCode, 302);
+        expect(seenPaths, [
+          '/enclient/api/users/sso/login',
+          '/engateway/api/sso/authorized',
+        ]);
+      },
+    );
+
+    test(
+      'completeEnlinkExchange throws webvpn_exchange_rejected when bounced to /enclient',
+      () async {
+        final dio = Dio()
+          ..httpClientAdapter = _FakeHttpAdapter((options) {
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                HttpHeaders.locationHeader: [
+                  'https://${CampusHosts.webvpn}/enclient',
+                ],
+              },
+            );
+          });
+        addTearDown(() => dio.close(force: true));
+
+        final transport = CampusTransport.fromDio(dio, installInterceptors: true);
+        final landed = Response<dynamic>(
+          requestOptions: RequestOptions(
+            path: 'https://${CampusHosts.webvpn}/enclient/start.html#/home',
+          ),
+          statusCode: 200,
+          data: '<html>loading</html>',
+        );
+
+        await expectLater(
+          AhpuWebVpnSpec.completeEnlinkExchange(transport, landed),
+          throwsA(
+            isA<PortalLoginError>().having(
+              (e) => e.code,
+              'code',
+              'webvpn_exchange_rejected',
+            ),
+          ),
+        );
+      },
+    );
 
     test('CampusTransport unwraps WebVPN-proxied authserver redirect to direct HTTPS', () async {
       final seenHosts = <String>[];

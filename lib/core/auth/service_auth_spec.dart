@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import '../config/campus_config.dart';
 import '../logging/diagnostic_error.dart';
+import '../network/webvpn_url_codec.dart';
 import 'campus_transport.dart';
 import 'portal_exceptions.dart';
 import 'portal_session.dart';
@@ -393,8 +394,9 @@ class LaborSpec extends ServiceAuthSpec<void> {
 
 /// 安徽工程大学 Enlink WebVPN 网关会话契约。
 ///
-/// CAS 回调落地 `/enclient/start.html#/...?accessToken=...` 后，
-/// 再通过 `/enclient/api/users/url/open` 换取 `:10443` 代理会话 Cookie。
+/// CAS 回调落地 `/enclient/`（含 `start.html#/...?accessToken=...`）后，
+/// 再通过 `/enclient/api/users/sso/login` → `:10443/engateway/api/sso/authorized`
+/// 完成 `:10443` 代理网关会话授权。
 class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
   const AhpuWebVpnSpec();
   @override
@@ -487,120 +489,129 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
         path.contains('/enclient/');
   }
 
-  /// Enlink `/enclient/api/users/url/open` 会把传入的 `entoken` 进行 Base64 编码后
-  /// 写入 `Set-Cookie: access_token=<base64(entoken)>`，因此优先传入解码后的原始值，
-  /// 异常时再回退原始 `accessToken` 兼容直传场景。
-  static List<String> _enTokenCandidates(String rawToken) {
-    final trimmed = rawToken.trim();
-    if (trimmed.isEmpty) return const [];
-    final decoded = decodeEnToken(trimmed);
-    if (decoded.isEmpty || decoded == trimmed) return [trimmed];
-    return [decoded, trimmed];
+  static bool _isEnlinkSsoAuthorizedPath(Uri uri) =>
+      uri.path.toLowerCase().contains('/engateway/api/sso/authorized');
+
+  static bool _isEnlinkProxiedPath(Uri uri) {
+    final lower = uri.path.toLowerCase();
+    return lower.startsWith('/http/') || lower.startsWith('/https/');
   }
 
-  /// 用 Enlink 回调 `accessToken` 换取 `:10443` 代理会话 Cookie（仅跟随 webvpn 网关跳转）。
+  static bool _landedOnEnlinkClient(Response<dynamic> response) {
+    final token = extractAccessTokenFromResponse(response);
+    if (token != null && token.isNotEmpty) return true;
+    return response.realUri.host.toLowerCase() ==
+            CampusHosts.webvpn.toLowerCase() &&
+        _isEnclientPath(response.realUri) &&
+        (response.statusCode ?? 0) < 400;
+  }
+
+  /// 构造 Enlink `:443 -> :10443` 官方 SSO 换票入口地址。
+  ///
+  /// `:443` 会话已建立时，该接口会 302 到 `:10443/engateway/api/sso/authorized`
+  /// 并附带一次性网关票据，跟随即可完成 `:10443` 代理网关会话授权。
+  static Uri buildEnlinkSsoLoginUri(Uri targetUri) {
+    final codec = WebVpnUrlCodec.instance;
+    final proxiedTarget = codec.rewriteUri(targetUri);
+    return Uri.https(CampusHosts.webvpn, '/enclient/api/users/sso/login', {
+      'redirectUrl': proxiedTarget.toString(),
+      'gate': codec.proxyOrigin,
+    });
+  }
+
+  /// 用已建立的 `:443` Enlink 会话通过 `/enclient/api/users/sso/login` →
+  /// `:10443/engateway/api/sso/authorized` 完成 `:10443` 代理网关授权
+  /// （仅跟随 webvpn 网关跳转，不强依赖后端校内服务当下响应）。
   static Future<Response<dynamic>?> completeEnlinkExchange(
     CampusTransport transport,
     Response<dynamic> landed, {
     String? targetUrl,
     CancelToken? cancelToken,
   }) async {
-    final token = extractAccessTokenFromResponse(landed);
-    if (token == null || token.isEmpty) return null;
-    final candidates = _enTokenCandidates(token);
-    if (candidates.isEmpty) return null;
-    Response<dynamic>? lastResponse;
-    for (final candidate in candidates) {
-      final openUri = Uri.https(
-        CampusHosts.webvpn,
-        '/enclient/api/users/url/open',
-        {
-          'url': targetUrl ?? 'http://${CampusHosts.jwxt}/ahpu/login.action',
-          'entoken': candidate,
-        },
-      );
-      var res = await transport.get(
-        openUri,
+    if (!_landedOnEnlinkClient(landed)) return null;
+    final target = Uri.parse(
+      targetUrl ?? 'http://${CampusHosts.jwxt}/ahpu/login.action',
+    );
+    final ssoUri = buildEnlinkSsoLoginUri(target);
+    var res = await transport.get(
+      ssoUri,
+      followRedirects: false,
+      cancelToken: cancelToken,
+    );
+    var authorizedHop = false;
+    var rejected = false;
+    for (
+      var hop = 0;
+      hop < 6 && CampusTransport.isRedirect(res.statusCode);
+      hop++
+    ) {
+      final location = res.headers.value('location');
+      if (location == null || location.isEmpty) break;
+      final next = res.realUri.resolve(location);
+      if (next.host.toLowerCase() != CampusHosts.webvpn.toLowerCase()) {
+        rejected = true;
+        break;
+      }
+      if (_isEnclientPath(next)) {
+        rejected = true;
+        break;
+      }
+      if (_isEnlinkProxiedPath(next) && authorizedHop) {
+        return res;
+      }
+      if (_isEnlinkSsoAuthorizedPath(next)) {
+        authorizedHop = true;
+      }
+      res = await transport.get(
+        next,
         followRedirects: false,
         cancelToken: cancelToken,
       );
-      var bouncedToEnclient = false;
-      for (
-        var hop = 0;
-        hop < 4 && CampusTransport.isRedirect(res.statusCode);
-        hop++
-      ) {
-        final location = res.headers.value('location');
-        if (location == null || location.isEmpty) break;
-        final next = res.realUri.resolve(location);
-        if (next.host.toLowerCase() != CampusHosts.webvpn.toLowerCase()) break;
-        if (_isEnclientPath(next)) {
-          bouncedToEnclient = true;
-          break;
+      if (_isEnlinkProxiedPath(next)) {
+        final followLoc = res.headers.value('location');
+        if (CampusTransport.isRedirect(res.statusCode) &&
+            followLoc != null &&
+            _isEnclientPath(res.realUri.resolve(followLoc))) {
+          rejected = true;
         }
-        res = await transport.get(
-          next,
-          followRedirects: false,
-          cancelToken: cancelToken,
-        );
-        final lowerPath = next.path.toLowerCase();
-        if (lowerPath.startsWith('/http/') || lowerPath.startsWith('/https/')) {
-          final followLoc = res.headers.value('location');
-          if (CampusTransport.isRedirect(res.statusCode) &&
-              followLoc != null &&
-              _isEnclientPath(res.realUri.resolve(followLoc))) {
-            bouncedToEnclient = true;
-          }
-          break;
-        }
+        break;
       }
-      lastResponse = res;
-      if (!bouncedToEnclient &&
-          (res.statusCode ?? 0) < 400 &&
-          !_isEnclientPath(res.realUri)) {
-        return res;
-      }
+    }
+    if (!rejected &&
+        (res.statusCode ?? 0) < 400 &&
+        !_isEnclientPath(res.realUri)) {
+      return res;
     }
     throw PortalLoginError(
       'WebVPN 会话换票失败，请稍后重试',
       code: 'webvpn_exchange_rejected',
       stage: 'webvpn.exchange',
-      context: {'status_code': lastResponse?.statusCode},
+      context: {'status_code': res.statusCode},
     );
   }
 
-  /// 校外经 Enlink WebVPN 访问子系统时，若首次尚未拿到 `:10443` 代理会话 Cookie，
-  /// 会先经过 SSO 落到 `/enclient/start.html#/...?accessToken=...`；
-  /// 此处先优先使用原始 `accessToken` 换票，异常时自动回退 Base64 解码值。
+  /// 校外经 Enlink WebVPN 访问子系统时，若首次尚未完成 `:10443` 网关授权，
+  /// 会先经 SSO 落到 `/enclient/`；此处自动发起 `/enclient/api/users/sso/login` →
+  /// `:10443/engateway/api/sso/authorized` 换票并落地目标业务地址。
   static Future<Response<dynamic>> landWithEnlinkFallback(
     CampusTransport transport,
     Uri casLandingUri, {
     CancelToken? cancelToken,
   }) async {
     final landed = await transport.get(casLandingUri, cancelToken: cancelToken);
-    final token = extractAccessTokenFromResponse(landed);
-    if (token != null && token.isNotEmpty) {
-      final candidates = _enTokenCandidates(token);
-      Response<dynamic>? lastExchanged;
-      for (final candidate in candidates) {
-        final openUri = Uri.https(
-          CampusHosts.webvpn,
-          '/enclient/api/users/url/open',
-          {'url': casLandingUri.toString(), 'entoken': candidate},
-        );
-        final exchanged = await transport.get(openUri, cancelToken: cancelToken);
-        lastExchanged = exchanged;
-        if (!isLandingFailed(exchanged)) {
-          return exchanged;
-        }
+    if (_landedOnEnlinkClient(landed)) {
+      final ssoUri = buildEnlinkSsoLoginUri(casLandingUri);
+      final exchanged = await transport.get(ssoUri, cancelToken: cancelToken);
+      if (!isLandingFailed(exchanged)) {
+        return exchanged;
       }
       throw PortalLoginError(
         '业务登录未完成，请稍后再试',
-        code: (lastExchanged?.statusCode ?? 0) >= 400
+        code: (exchanged.statusCode ?? 0) >= 400
             ? 'service_status_rejected'
             : 'service_returned_to_login',
         stage: 'service.establish',
-        context: {'status_code': lastExchanged?.statusCode},
+        context: {'status_code': exchanged.statusCode},
       );
     }
     if (isLandingFailed(landed)) {
