@@ -278,7 +278,7 @@ void main() {
       expect(next['week'], 14);
       expect((payload['prefs'] as Map)['showWeekend'], false);
       expect((payload['prefs'] as Map)['showLocation'], true);
-      expect(payload['periods'], hasLength(11));
+      expect(payload['periods'], hasLength(12));
       expect(payload['termStartMissing'], isFalse);
       expect(payload['today'], '2026-11-25');
     });
@@ -427,9 +427,9 @@ void main() {
             startNode: 11,
           ),
           widgetCourse(
-            '第十二节',
-            monday.add(const Duration(hours: 20)),
-            startNode: 12,
+            '第十三节',
+            monday.add(const Duration(hours: 21)),
+            startNode: 13,
           ),
         ],
       });
@@ -469,7 +469,7 @@ void main() {
       final weekdaysOnly = fullscreen(showWeekend: false);
       final tall = fullscreen(showWeekend: true);
       final geometry = tall.geometry;
-      final nodes = List.generate(11, (index) => index + 1);
+      final nodes = List.generate(12, (index) => index + 1);
       expect(weekdaysOnly.rows.map((row) => row.node), nodes);
       expect(tall.rows.map((row) => row.node), nodes);
       expect(geometry.rowHeight, greaterThan(geometry.unit));

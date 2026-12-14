@@ -896,7 +896,7 @@ abstract final class TimetableTheme {
 
   /// 设置「教务账号」行登录已过期时的「已过期」字色（同 [syncErrorDot]）。
   static const Color sessionExpiredText = syncErrorDot;
-  static const int defaultNodesPerDay = 11;
+  static const int defaultNodesPerDay = 12;
   static const int maxNodesPerDay = 20;
   static const int defaultMaxWeeks = 20;
 

@@ -250,7 +250,7 @@ class WeekWidgetWeek {
   final List<WeekWidgetDay> days;
 }
 
-/// 周组件只显示学校标准的 11 节作息。
+/// 周组件只显示学校标准的 12 节作息。
 const int kWeekWidgetMaxRows = TimetableTheme.defaultNodesPerDay;
 
 /// 周组件复用 App 的节次列与格子样式；表头和行高按桌面宿主尺寸计算。

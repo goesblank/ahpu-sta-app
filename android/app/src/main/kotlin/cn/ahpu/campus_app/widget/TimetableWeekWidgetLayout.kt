@@ -37,7 +37,7 @@ internal class WeekGeometry(widthDp: Float, heightDp: Float, days: Int, totalRow
     companion object {
         // 留出宿主布局的像素取整与卡片底边，不把最后一节压到裁切线上。
         private const val BOTTOM_INSET = 2f
-        const val MAX_ROWS = 11
+        const val MAX_ROWS = 12
         const val DEFAULT_ROWS = MAX_ROWS
     }
 }
