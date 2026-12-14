@@ -15,28 +15,36 @@ class CalendarController extends ChangeNotifier {
   List<OfficialCalendarLink> _officialLinks = const [];
   bool _loading = false;
   bool _loaded = false;
+  bool _disposed = false;
   String? _error;
 
   List<OfficialCalendarLink> get officialLinks => _officialLinks;
   bool get loading => _loading;
   String? get error => _error;
 
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
   /// 首次进入页面时拉取官方校历链接列表。
   Future<void> ensureLoaded() async {
-    if (_loaded || _loading) return;
+    if (_loaded || _loading || _disposed) return;
     await refreshOfficialLinks();
   }
 
   /// 主动刷新教务处官网校历链接列表。
   Future<void> refreshOfficialLinks() async {
-    if (_loading) return;
+    if (_loading || _disposed) return;
     _loading = true;
     _error = null;
-    notifyListeners();
+    _notify();
     try {
-      _officialLinks = await _api.fetchOfficialLinks();
+      final links = await _api.fetchOfficialLinks();
+      if (_disposed) return;
+      _officialLinks = links;
       _loaded = true;
     } catch (error, stackTrace) {
+      if (_disposed) return;
       _log.warning(
         'official_links.load_failed',
         error: error,
@@ -45,7 +53,13 @@ class CalendarController extends ChangeNotifier {
       _error = '暂时无法获取教务处校历原件列表，请稍后重试';
     } finally {
       _loading = false;
-      notifyListeners();
+      _notify();
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

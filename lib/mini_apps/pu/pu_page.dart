@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -40,6 +41,46 @@ class _PuPageState extends State<PuPage> {
   List<PuActivity> rows = [];
   final detailRequests = <int, Future<PuActivity>>{};
   String message = '';
+  int _activeDetailFetches = 0;
+  final List<(int id, Completer<PuActivity> completer)> _detailQueue = [];
+  static const _maxDetailConcurrency = 3;
+
+  Future<PuActivity> _requestActivityDetail(int id) {
+    final existing = detailRequests[id];
+    if (existing != null) return existing;
+    final session = PuController.instance.session.value;
+    if (session == null) {
+      return Future.error(StateError('PU 未登录'));
+    }
+    final completer = Completer<PuActivity>();
+    detailRequests[id] = completer.future;
+    _detailQueue.add((id, completer));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _drainDetailQueue();
+    });
+    return completer.future;
+  }
+
+  void _drainDetailQueue() {
+    while (_activeDetailFetches < _maxDetailConcurrency &&
+        _detailQueue.isNotEmpty) {
+      final (id, completer) = _detailQueue.removeAt(0);
+      final session = PuController.instance.session.value;
+      if (session == null) {
+        completer.completeError(StateError('PU 未登录'));
+        continue;
+      }
+      _activeDetailFetches++;
+      PuController.instance.client
+          .queries(session)
+          .activityDetail(id)
+          .then(completer.complete, onError: completer.completeError)
+          .whenComplete(() {
+            _activeDetailFetches--;
+            if (mounted) _drainDetailQueue();
+          });
+    }
+  }
   @override
   void initState() {
     super.initState();
@@ -207,9 +248,30 @@ class _PuPageState extends State<PuPage> {
   }
 
   @override
+  void dispose() {
+    for (final (_, completer) in _detailQueue) {
+      if (!completer.isCompleted) {
+        completer.completeError(StateError('页面已关闭'));
+      }
+    }
+    _detailQueue.clear();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final signed = PuController.instance.session.value != null;
     final palette = AppPalette.of(context);
+    final headerCount = signed ? 1 : 0;
+    final emptyCount = signed && rows.isEmpty && !busy && message.isEmpty ? 1 : 0;
+    final busyCount = busy ? 1 : 0;
+    final messageCount = message.isNotEmpty ? 1 : 0;
+    final totalCount =
+        headerCount +
+        (signed ? rows.length : 0) +
+        emptyCount +
+        busyCount +
+        messageCount;
     return Scaffold(
       backgroundColor: palette.pageBg,
       appBar: AppBar(
@@ -226,52 +288,52 @@ class _PuPageState extends State<PuPage> {
         onRefresh: () async {
           if (signed && !busy) await _query(manual: true);
         },
-        child: ListView(
+        child: ListView.builder(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
-          children: [
-            if (signed) ...[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Builder(
-                  builder: (anchor) => TextButton.icon(
-                    icon: const Icon(Icons.filter_list),
-                    label: Text(status?.label ?? '全部活动'),
-                    onPressed: () async {
-                      final choice = await showMiuixOptionMenu<int>(
-                        anchor,
-                        anchorBounds: miuixAnchorRect(anchor),
-                        items: [
-                          const MiuixOptionItem(value: -1, label: '全部活动'),
-                          for (final s in PuActivityStatus.values)
-                            MiuixOptionItem(value: s.index, label: s.label),
-                        ],
-                      );
-                      if (!mounted || choice == null) return;
-                      setState(() {
-                        status = choice < 0
-                            ? null
-                            : PuActivityStatus.values[choice];
-                        rows = personalRows;
-                      });
-                    },
+          itemCount: totalCount,
+          itemBuilder: (context, index) {
+            var cursor = index;
+            if (signed) {
+              if (cursor == 0) {
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Builder(
+                    builder: (anchor) => TextButton.icon(
+                      icon: const Icon(Icons.filter_list),
+                      label: Text(status?.label ?? '全部活动'),
+                      onPressed: () async {
+                        final choice = await showMiuixOptionMenu<int>(
+                          anchor,
+                          anchorBounds: miuixAnchorRect(anchor),
+                          items: [
+                            const MiuixOptionItem(value: -1, label: '全部活动'),
+                            for (final s in PuActivityStatus.values)
+                              MiuixOptionItem(value: s.index, label: s.label),
+                          ],
+                        );
+                        if (!mounted || choice == null) return;
+                        setState(() {
+                          status = choice < 0
+                              ? null
+                              : PuActivityStatus.values[choice];
+                          rows = personalRows;
+                        });
+                      },
+                    ),
                   ),
-                ),
-              ),
-              for (final row in rows)
-                Builder(
+                );
+              }
+              cursor -= 1;
+              if (cursor < rows.length) {
+                final row = rows[cursor];
+                final needsDetail =
+                    row.id != null &&
+                    (row.category == null || row.hours == null);
+                return Builder(
                   key: ValueKey(row),
                   builder: (_) => FutureBuilder<PuActivity>(
-                    future:
-                        row.id != null &&
-                            (row.category == null || row.hours == null)
-                        ? detailRequests.putIfAbsent(
-                            row.id!,
-                            () => PuController.instance.client
-                                .queries(PuController.instance.session.value!)
-                                .activityDetail(row.id!),
-                          )
-                        : null,
+                    future: needsDetail ? _requestActivityDetail(row.id!) : null,
                     builder: (_, snapshot) => _ActivityCard(
                       activity: row,
                       detail: snapshot.data,
@@ -283,12 +345,20 @@ class _PuPageState extends State<PuPage> {
                       ),
                     ),
                   ),
-                ),
-              if (rows.isEmpty && !busy && message.isEmpty) const Text('暂无活动'),
-            ],
-            if (busy) const LinearProgressIndicator(),
-            if (message.isNotEmpty) Text(message),
-          ],
+                );
+              }
+              cursor -= rows.length;
+              if (emptyCount > 0) {
+                if (cursor == 0) return const Text('暂无活动');
+                cursor -= 1;
+              }
+            }
+            if (busyCount > 0) {
+              if (cursor == 0) return const LinearProgressIndicator();
+              cursor -= 1;
+            }
+            return Text(message);
+          },
         ),
       ),
     );

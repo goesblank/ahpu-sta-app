@@ -88,7 +88,12 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
   // 系统在手势开始前就需要知道能否退出，不能等返回回调里再异步查询。
   Future<void> _syncBackHistory() async {
     final revision = ++_historyRevision;
-    final canGoBack = await _controller.canGoBack();
+    final bool canGoBack;
+    try {
+      canGoBack = await _controller.canGoBack();
+    } catch (_) {
+      return;
+    }
     if (!mounted || revision != _historyRevision || canGoBack == _canGoBack) {
       return;
     }
@@ -96,7 +101,12 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
   }
 
   Future<void> _onBack() async {
-    final canGoBack = await _controller.canGoBack();
+    final bool canGoBack;
+    try {
+      canGoBack = await _controller.canGoBack();
+    } catch (_) {
+      return;
+    }
     if (!mounted) return;
     if (canGoBack) {
       await _controller.goBack();
@@ -167,7 +177,11 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      rethrow;
+      if (mounted) {
+        setState(() {
+          _error = const PortalNetworkError('网页加载失败，请检查网络后重试');
+        });
+      }
     }
   }
 

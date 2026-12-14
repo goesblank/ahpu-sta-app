@@ -101,10 +101,15 @@ class BulletinController extends ChangeNotifier {
     if (_subscription.enabled) unawaited(refreshFeed(automatic: true));
   }
 
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
   /// 切换当前公告分类并加载首屏内容。
   Future<void> selectCategory(BulletinCategory category) async {
+    if (_disposed) return;
     _category = category;
-    notifyListeners();
+    _notify();
     await loadCategory(category);
   }
 
@@ -115,6 +120,7 @@ class BulletinController extends ChangeNotifier {
     bool automatic = false,
   }) async {
     await ensureStarted();
+    if (_disposed) return;
     final key = _categoryKey(category);
     final cacheKey = _pageKey(category, 1);
     if (!forceRefresh && _pages.containsKey(cacheKey)) return;
@@ -129,12 +135,13 @@ class BulletinController extends ChangeNotifier {
     if (!_loadingCategories.add(key)) return;
     if (automatic) _automaticCategoryAttempts[key] = now;
     _categoryErrors.remove(key);
-    notifyListeners();
+    _notify();
     try {
       await _log.operation(
         'category.load',
         () async {
           final page = await _api.fetchPage(category.uri, pageNumber: 1);
+          if (_disposed) return;
           _pages.removeWhere((entryKey, _) => entryKey.startsWith('$key|'));
           _pages[cacheKey] = page;
           _categoryItemsCache.remove(key);
@@ -146,10 +153,10 @@ class BulletinController extends ChangeNotifier {
       );
     } catch (_) {
       SilentRefresh.failCurrent();
-      _categoryErrors[key] = '公告加载失败，请稍后重试';
+      if (!_disposed) _categoryErrors[key] = '公告加载失败，请稍后重试';
     } finally {
       _loadingCategories.remove(key);
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -160,13 +167,14 @@ class BulletinController extends ChangeNotifier {
   /// 加载当前分类的下一页。
   Future<void> loadMore() async {
     await ensureStarted();
+    if (_disposed) return;
     final category = _category;
     final key = _categoryKey(category);
     final previous = _lastPage(category);
     final nextUrl = previous?.nextUrl;
     if (nextUrl == null || !_loadingCategories.add(key)) return;
     _categoryErrors.remove(key);
-    notifyListeners();
+    _notify();
     try {
       await _log.operation(
         'category.load_more',
@@ -175,6 +183,7 @@ class BulletinController extends ChangeNotifier {
             Uri.parse(nextUrl),
             pageNumber: (previous?.pageNumber ?? 0) + 1,
           );
+          if (_disposed) return;
           _pages[_pageKey(category, page.pageNumber)] = page;
           _categoryItemsCache.remove(key);
           await _save();
@@ -184,10 +193,10 @@ class BulletinController extends ChangeNotifier {
       );
     } catch (_) {
       SilentRefresh.failCurrent();
-      _categoryErrors[key] = '加载更多失败，请稍后重试';
+      if (!_disposed) _categoryErrors[key] = '加载更多失败，请稍后重试';
     } finally {
       _loadingCategories.remove(key);
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -197,6 +206,7 @@ class BulletinController extends ChangeNotifier {
     required Set<BulletinTopic> topics,
   }) async {
     await ensureStarted();
+    if (_disposed) return;
     _subscriptionRevision++;
     _lastAutomaticFeedAttempt = null;
     _feedUnavailable = false;
@@ -206,17 +216,19 @@ class BulletinController extends ChangeNotifier {
     );
     _feed = _recentMatches([...?_cachedFirstPage?.items, ..._feed]);
     await _save();
+    if (_disposed) return;
     _log.info(
       'subscription.updated',
       fields: {'enabled': enabled, 'topic_count': topics.length},
     );
-    notifyListeners();
+    _notify();
     if (enabled) unawaited(refreshFeed());
   }
 
   /// 检查最新公告，失败后最多尝试三次，持续失败时静默隐藏动态。
   Future<void> refreshFeed({bool automatic = false}) async {
     await ensureStarted();
+    if (_disposed) return;
     final revision = _subscriptionRevision;
     if (!_feedRequestIsCurrent(revision) || _feedLoading) {
       SilentRefresh.skipCurrent(
@@ -236,7 +248,7 @@ class BulletinController extends ChangeNotifier {
     // 失败也从本次尝试起冷却，回前台不能反复触发整轮重试。
     if (automatic) _lastAutomaticFeedAttempt = now;
     _feedLoading = true;
-    notifyListeners();
+    _notify();
     try {
       await _log.operation(
         'feed.refresh',
@@ -298,6 +310,8 @@ class BulletinController extends ChangeNotifier {
     return null;
   }
 
+  static const _maxFeedPages = 5;
+
   Future<({BulletinListPage firstPage, List<Bulletin> feed})?> _fetchRecentFeed(
     int revision,
   ) async {
@@ -308,6 +322,7 @@ class BulletinController extends ChangeNotifier {
     var feed = <Bulletin>[];
     while (_feedRequestIsCurrent(revision)) {
       feed = _recentMatches([...feed, ...page.items]);
+      if (visited.length >= _maxFeedPages) break;
       final next = Uri.tryParse(page.nextUrl ?? '');
       if (next == null || !isOfficialBulletinUri(next) || !visited.add(next)) {
         break;

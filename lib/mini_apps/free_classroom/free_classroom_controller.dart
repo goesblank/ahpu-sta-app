@@ -350,6 +350,9 @@ class FreeClassroomController extends ChangeNotifier {
     final building = _building;
     final cached = building == null ? null : _cache[_cacheKey(_date, building)];
     if (cached != null) {
+      _querySeq++;
+      _loading = false;
+      _error = null;
       _setResult(cached);
     } else {
       _result = null;

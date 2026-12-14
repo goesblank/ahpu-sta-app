@@ -28,6 +28,27 @@ class _BulletinPageState extends State<BulletinPage> {
   final _searchController = TextEditingController();
   String _query = '';
   String _queryLower = '';
+  List<Bulletin>? _memoSource;
+  String? _memoQuery;
+  List<Bulletin> _memoFiltered = const [];
+
+  List<Bulletin> _filterItems(List<Bulletin> allItems) {
+    if (identical(_memoSource, allItems) && _memoQuery == _queryLower) {
+      return _memoFiltered;
+    }
+    _memoSource = allItems;
+    _memoQuery = _queryLower;
+    _memoFiltered = _queryLower.isEmpty
+        ? allItems
+        : allItems
+              .where(
+                (item) =>
+                    item.title.toLowerCase().contains(_queryLower) ||
+                    item.publisher.toLowerCase().contains(_queryLower),
+              )
+              .toList(growable: false);
+    return _memoFiltered;
+  }
 
   @override
   void initState() {
@@ -286,15 +307,7 @@ class _BulletinPageState extends State<BulletinPage> {
         listenable: _controller,
         builder: (context, _) {
           final allItems = _controller.items;
-          final items = _queryLower.isEmpty
-              ? allItems
-              : allItems
-                    .where(
-                      (item) =>
-                          item.title.toLowerCase().contains(_queryLower) ||
-                          item.publisher.toLowerCase().contains(_queryLower),
-                    )
-                    .toList();
+          final items = _filterItems(allItems);
           return RefreshIndicator(
             onRefresh: _refresh,
             child: CustomScrollView(

@@ -171,7 +171,12 @@ String _attachmentName(String label, String url) {
   final path = pathSegments == null || pathSegments.isEmpty
       ? null
       : pathSegments.last;
-  return path == null || path.isEmpty ? '公告附件' : Uri.decodeComponent(path);
+  if (path == null || path.isEmpty) return '公告附件';
+  try {
+    return Uri.decodeComponent(path);
+  } on ArgumentError {
+    return path;
+  }
 }
 
 bool _isAttachmentLink(_HtmlNode node, String url) {
@@ -199,7 +204,12 @@ String? _resolveUrl(String? raw, Uri base) {
   if (raw == null || raw.trim().isEmpty) return null;
   final value = _decodeEntities(raw.trim());
   if (value.startsWith('#') || value.startsWith('javascript:')) return null;
-  final resolved = base.resolve(value);
+  final Uri resolved;
+  try {
+    resolved = base.resolve(value);
+  } on FormatException {
+    return null;
+  }
   if (!_httpSchemes.contains(resolved.scheme)) return null;
   return resolved.toString();
 }
@@ -473,7 +483,10 @@ String _decodeEntities(String text) {
     final number = code.toLowerCase().startsWith('x')
         ? int.tryParse(code.substring(1), radix: 16)
         : int.tryParse(code);
-    return number == null ? match.group(0)! : String.fromCharCode(number);
+    if (number == null || number < 0 || number > 0x10FFFF) {
+      return match.group(0)!;
+    }
+    return String.fromCharCode(number);
   });
   return value;
 }

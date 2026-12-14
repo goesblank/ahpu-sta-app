@@ -192,7 +192,7 @@ class StudentInfoController extends ChangeNotifier {
         SilentRefresh.skipCurrent(reason: 'not_bound');
         return;
       }
-      await SilentRefresh.run(
+      final succeeded = await SilentRefresh.run(
         'student_info.controller',
         action: () async {
           final info = await _fetch();
@@ -211,14 +211,18 @@ class StudentInfoController extends ChangeNotifier {
         userInitiated: userInitiated,
         fields: {'has_cache': _info != null},
       );
+      if (!succeeded && userInitiated && generation == _bindingGeneration) {
+        _error = '刷新失败，请稍后再试';
+      }
     } on PortalCredentialError catch (e) {
       SilentRefresh.failCurrent();
       // 凭据失效必须让用户重新绑定：这条提示不能跟着其他失败一起静默掉。
       if (generation == _bindingGeneration) _error = e.message;
-    } catch (_) {
+    } catch (e) {
       SilentRefresh.failCurrent();
-      // 其余失败（网络、登录跳转、解析）已由 SilentRefresh 重试并写日志，
-      // 界面上不再展示失败文案（issue #31）。
+      if (userInitiated && generation == _bindingGeneration) {
+        _error = e is PortalException ? e.message : '刷新失败，请稍后再试';
+      }
     } finally {
       if (generation == _bindingGeneration) {
         _loading = false;

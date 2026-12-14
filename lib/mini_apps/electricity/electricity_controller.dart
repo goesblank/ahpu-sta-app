@@ -288,6 +288,11 @@ class ElectricityController extends ChangeNotifier {
       _latest = _history.isEmpty ? null : _history.last;
       _error = null;
       notifyListeners();
+      if (_refreshing case final pending?) {
+        try {
+          await pending;
+        } catch (_) {}
+      }
       await refresh();
     });
   }

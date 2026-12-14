@@ -172,7 +172,13 @@ class BulletinPdfDocument {
     if (id is! int || ratios is! List || ratios.isEmpty) {
       throw const FormatException('PDF 无法预览');
     }
-    final pageAspectRatios = List<double>.unmodifiable(ratios.cast<double>());
+    final pageAspectRatios = List<double>.unmodifiable([
+      for (final raw in ratios)
+        if (raw is num && raw.toDouble().isFinite && raw.toDouble() > 0)
+          raw.toDouble()
+        else
+          throw const FormatException('PDF 页面尺寸无效'),
+    ]);
     final rawProbed = result?['probedPageCount'];
     final probedPageCount = rawProbed is int
         ? rawProbed.clamp(0, pageAspectRatios.length)

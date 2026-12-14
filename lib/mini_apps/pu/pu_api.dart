@@ -165,6 +165,8 @@ class PuApi {
       final finish = flags is Map ? flags['hasFinish'] : null;
       final label = base['statusName'];
       if (label == '已取消' || label == '已撤销') return null;
+      final start = DateTime.tryParse(activity.startTime ?? '');
+      final end = DateTime.tryParse(activity.endTime ?? '');
       final PuActivityStatus status;
       if (label == '已完结' || finish == 1 || finish == true || finish == '1') {
         status = PuActivityStatus.completed;
@@ -173,10 +175,11 @@ class PuApi {
       } else if (label == '进行中') {
         status = PuActivityStatus.ongoing;
       } else if (label == '未开始') {
+        if (row.id == null || start == null || end == null || !end.isAfter(start)) {
+          return null;
+        }
         status = PuActivityStatus.upcoming;
       } else {
-        final start = DateTime.tryParse(activity.startTime ?? '');
-        final end = DateTime.tryParse(activity.endTime ?? '');
         if (start == null || end == null || !end.isAfter(start)) {
           throw const FormatException('PU 活动缺少起止时间');
         }

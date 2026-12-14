@@ -87,6 +87,14 @@ class _BulletinAttachmentPreviewDialogState
       return null;
     } on MissingPluginException {
       return null;
+    } catch (error, stackTrace) {
+      _log.warning(
+        'preview.failed',
+        fields: const {'stage': 'attachment.open_office', 'outcome': 'degraded'},
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
     }
   }
 
@@ -234,7 +242,19 @@ class _BulletinAttachmentPreviewDialogState
       _loading = true;
     });
     final file = _file!;
-    final office = await (_officeRequest ??= _openOffice(file));
+    final BulletinOfficeDocument? office;
+    try {
+      office = await (_officeRequest ??= _openOffice(file));
+    } catch (error, stackTrace) {
+      _log.warning(
+        'preview.failed',
+        fields: const {'stage': 'attachment.open_office', 'outcome': 'degraded'},
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) _fallback();
+      return;
+    }
     if (!mounted) return;
     if (office?.sections.isNotEmpty != true) {
       _fallback();

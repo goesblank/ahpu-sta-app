@@ -116,7 +116,12 @@ class ElectricityChartSeries {
     final safeDays = math.max(1, days);
     final clock = now ?? DateTime.now();
     final today = DateTime(clock.year, clock.month, clock.day);
-    final windowStart = today.subtract(Duration(days: safeDays - 1));
+    final windowStart = DateTime(
+      today.year,
+      today.month,
+      today.day - (safeDays - 1),
+    );
+    final tomorrowStart = DateTime(today.year, today.month, today.day + 1);
 
     final valid = <ElecReading>[
       for (final r in readings)
@@ -125,7 +130,7 @@ class ElectricityChartSeries {
 
     final inWindow = <ElecReading>[
       for (final r in valid)
-        if (!r.time.isBefore(windowStart)) r,
+        if (!r.time.isBefore(windowStart) && r.time.isBefore(tomorrowStart)) r,
     ];
 
     if (inWindow.isEmpty) {
@@ -134,7 +139,7 @@ class ElectricityChartSeries {
         days: safeDays,
         startDate: windowStart,
         endDate: today,
-        hasOlderReadings: valid.isNotEmpty,
+        hasOlderReadings: valid.any((r) => r.time.isBefore(windowStart)),
         points: const [],
         spots: const [],
         xLabels: const {},
@@ -152,16 +157,20 @@ class ElectricityChartSeries {
       lastOfDay[DateTime(r.time.year, r.time.month, r.time.day)] = r;
     }
 
-    final lastDay = lastOfDay.keys.reduce((a, b) => a.isAfter(b) ? a : b);
     final start = windowStart;
-    final end = lastDay.isAfter(today) ? lastDay : today;
-    final dayCount = math.max(safeDays, end.difference(start).inDays + 1);
+    final end = today;
+    int calendarDaysBetween(DateTime from, DateTime to) => DateTime.utc(
+      to.year,
+      to.month,
+      to.day,
+    ).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+    final dayCount = math.max(safeDays, calendarDaysBetween(start, end) + 1);
 
     final points = List<ElecReading>.unmodifiable(
       lastOfDay.values.toList()..sort((a, b) => a.time.compareTo(b.time)),
     );
     int dayIndex(DateTime t) =>
-        DateTime(t.year, t.month, t.day).difference(start).inDays;
+        calendarDaysBetween(start, DateTime(t.year, t.month, t.day));
     final spots = [
       for (final r in points) FlSpot(dayIndex(r.time).toDouble(), r.kwh),
     ];

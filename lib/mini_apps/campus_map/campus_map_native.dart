@@ -395,11 +395,15 @@ class _CampusMapNativeState extends State<CampusMapNative>
   bool _appliedHeadingVisible = false;
   int? _headingImageEpoch;
 
+  String? _lastGlyphsStyle;
+  bool? _lastGlyphsResult;
+
   CampusMapCanvas get config => widget.configuration;
 
   @override
   void initState() {
     super.initState();
+    _appliedZoom = config.zoomDelta;
     _shuttleAnimation =
         AnimationController(
             vsync: this,
@@ -2285,17 +2289,25 @@ class _CampusMapNativeState extends State<CampusMapNative>
       );
 
   bool _styleHasGlyphs(String style) {
+    if (_lastGlyphsStyle == style && _lastGlyphsResult != null) {
+      return _lastGlyphsResult!;
+    }
+    bool result;
     try {
       final parsed = jsonDecode(style);
       if (parsed is Map) {
         final glyphs = parsed['glyphs'];
-        return glyphs is String && glyphs.trim().isNotEmpty;
+        result = glyphs is String && glyphs.trim().isNotEmpty;
+      } else {
+        result = false;
       }
     } catch (_) {
       // URL 样式默认为远端样式（含字形）。
-      return true;
+      result = true;
     }
-    return false;
+    _lastGlyphsStyle = style;
+    _lastGlyphsResult = result;
+    return result;
   }
 
   /// 离线无远程字形（glyphs）时，将核心建筑与地标名称用 Canvas 渲染成高分屏贴图，

@@ -77,7 +77,7 @@ class _LibraryDetailPageState extends State<LibraryDetailPage> {
     _copyFeedbackTimer?.cancel();
     setState(() => _isbnCopied = copied);
     _copyFeedbackTimer = Timer(const Duration(seconds: 2), () {
-      setState(() => _isbnCopied = null);
+      if (mounted) setState(() => _isbnCopied = null);
     });
   }
 

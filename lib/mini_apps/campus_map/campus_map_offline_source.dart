@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'campus_map_api.dart';
@@ -273,101 +274,48 @@ class OfflineCampusMapSource implements CampusMapSource, CampusMapRemoteSource {
   Future<CampusMapSnapshot> loadCampus() async {
     if (_cached != null) return _cached!;
 
-    final catalogRaw = await _loadAsset(kOfflineCampusCatalogAsset);
-    final styleRaw = await _loadAsset(kCampusBundledStyle);
-    final catalog = jsonDecode(catalogRaw) as Map<String, dynamic>;
-
-    final campuses = <CampusRegion>[
-      for (final item in (catalog['campuses'] as List? ?? const []))
+    final results = await Future.wait([
+      _loadAsset(kOfflineCampusCatalogAsset),
+      _loadAsset(kCampusBundledStyle),
+    ]);
+    final catalogRaw = results[0];
+    final styleRaw = results[1];
+    final catalogHead = jsonDecode(catalogRaw) as Map<String, dynamic>;
+    final rawCampuses = <CampusRegion>[
+      for (final item in (catalogHead['campuses'] as List? ?? const []))
         if (item is Map)
           CampusRegion.fromJson(Map<String, dynamic>.from(item)),
     ];
-    _campuses = campuses;
-
-    final places = <CampusPlace>[];
-    _placesById.clear();
-    for (final raw in (catalog['places'] as List? ?? const [])) {
-      if (raw is! Map) continue;
-      final place = CampusPlace.fromJson(Map<String, dynamic>.from(raw));
-      places.add(place);
-      _placesById[place.id] = place;
-    }
-
-    _roadGraphs.clear();
-    final rawGraphs = catalog['roadGraphs'];
-    if (rawGraphs is Map) {
-      for (final entry in rawGraphs.entries) {
-        if (entry.value is Map) {
-          _roadGraphs[entry.key.toString()] = _RoadGraph.parse(
-            Map<String, dynamic>.from(entry.value as Map),
-          );
-        }
-      }
-    }
-
-    final baseFeatures = <Map<String, dynamic>>[];
-    final buildingFeatures = <Map<String, dynamic>>[];
-    final clickableFeatures = <Map<String, dynamic>>[];
-
-    for (final campus in campuses) {
+    final geoAssets = <String, String>{};
+    final geoLoads = <Future<void>>[];
+    for (final campus in rawCampuses) {
       final asset = campus.geoJsonAsset;
-      if (asset == null || asset.isEmpty) continue;
-      final geoRaw = await _loadAsset(asset);
-      final geo = jsonDecode(geoRaw) as Map<String, dynamic>;
-      for (final item in (geo['features'] as List? ?? const [])) {
-        if (item is! Map) continue;
-        final feature = Map<String, dynamic>.from(item);
-        final props = Map<String, dynamic>.from(
-          feature['properties'] as Map? ?? const {},
+      if (asset != null && asset.isNotEmpty && !geoAssets.containsKey(asset)) {
+        geoAssets[asset] = '';
+        geoLoads.add(
+          _loadAsset(asset).then((raw) => geoAssets[asset] = raw),
         );
-        final layer = props['layer'] as String? ?? '';
-        if (layer != 'feature_hit') {
-          baseFeatures.add(feature);
-        }
-        if (props['building_id'] is String &&
-            (props['building_id'] as String).isNotEmpty) {
-          buildingFeatures.add(feature);
-        }
-        if (props['feature_id'] is num) {
-          clickableFeatures.add(feature);
-        }
       }
     }
+    await Future.wait(geoLoads);
 
-    final style = Map<String, dynamic>.from(
-      jsonDecode(styleRaw) as Map<String, dynamic>,
+    final built = await compute(
+      _buildOfflineMapBundle,
+      _OfflineBuildInput(
+        catalogRaw: catalogRaw,
+        styleRaw: styleRaw,
+        geoAssets: geoAssets,
+      ),
     );
-    final sources = Map<String, dynamic>.from(
-      style['sources'] as Map? ?? const {},
-    );
-    sources['campus_base'] = {
-      'type': 'geojson',
-      'data': {'type': 'FeatureCollection', 'features': baseFeatures},
-    };
-    style['sources'] = sources;
-    if (campuses.isNotEmpty) {
-      final initial = campuses.first;
-      style['center'] = [initial.center.longitude, initial.center.latitude];
-      style['zoom'] = initial.zoom;
-    }
-
-    final snapshot = CampusMapSnapshot(
-      places: List.unmodifiable(places),
-      campuses: List.unmodifiable(campuses),
-      buildingGeoJson: {
-        'type': 'FeatureCollection',
-        'features': buildingFeatures,
-      },
-      featuresGeoJson: {
-        'type': 'FeatureCollection',
-        'features': clickableFeatures,
-      },
-      styleString: jsonEncode(style),
-      attribution: catalog['attribution'] as String?,
-      bounds: campuses.isEmpty ? null : campuses.first.bounds,
-    );
-    _cached = snapshot;
-    return snapshot;
+    _campuses = built.campuses;
+    _placesById
+      ..clear()
+      ..addAll(built.placesById);
+    _roadGraphs
+      ..clear()
+      ..addAll(built.roadGraphs);
+    _cached = built.snapshot;
+    return built.snapshot;
   }
 
   @override
@@ -530,4 +478,131 @@ class OfflineCampusMapSource implements CampusMapSource, CampusMapRemoteSource {
     Map<String, dynamic> sample, {
     String? collectToken,
   }) async => const {};
+}
+
+class _OfflineBuildInput {
+  const _OfflineBuildInput({
+    required this.catalogRaw,
+    required this.styleRaw,
+    required this.geoAssets,
+  });
+
+  final String catalogRaw;
+  final String styleRaw;
+  final Map<String, String> geoAssets;
+}
+
+class _OfflineBuildResult {
+  const _OfflineBuildResult({
+    required this.campuses,
+    required this.placesById,
+    required this.roadGraphs,
+    required this.snapshot,
+  });
+
+  final List<CampusRegion> campuses;
+  final Map<String, CampusPlace> placesById;
+  final Map<String, _RoadGraph> roadGraphs;
+  final CampusMapSnapshot snapshot;
+}
+
+_OfflineBuildResult _buildOfflineMapBundle(_OfflineBuildInput input) {
+  final catalog = jsonDecode(input.catalogRaw) as Map<String, dynamic>;
+
+  final campuses = <CampusRegion>[
+    for (final item in (catalog['campuses'] as List? ?? const []))
+      if (item is Map)
+        CampusRegion.fromJson(Map<String, dynamic>.from(item)),
+  ];
+
+  final places = <CampusPlace>[];
+  final placesById = <String, CampusPlace>{};
+  for (final raw in (catalog['places'] as List? ?? const [])) {
+    if (raw is! Map) continue;
+    final place = CampusPlace.fromJson(Map<String, dynamic>.from(raw));
+    places.add(place);
+    placesById[place.id] = place;
+  }
+
+  final roadGraphs = <String, _RoadGraph>{};
+  final rawGraphs = catalog['roadGraphs'];
+  if (rawGraphs is Map) {
+    for (final entry in rawGraphs.entries) {
+      if (entry.value is Map) {
+        roadGraphs[entry.key.toString()] = _RoadGraph.parse(
+          Map<String, dynamic>.from(entry.value as Map),
+        );
+      }
+    }
+  }
+
+  final baseFeatures = <Map<String, dynamic>>[];
+  final buildingFeatures = <Map<String, dynamic>>[];
+  final clickableFeatures = <Map<String, dynamic>>[];
+
+  for (final campus in campuses) {
+    final asset = campus.geoJsonAsset;
+    if (asset == null || asset.isEmpty) continue;
+    final geoRaw = input.geoAssets[asset];
+    if (geoRaw == null || geoRaw.isEmpty) continue;
+    final geo = jsonDecode(geoRaw) as Map<String, dynamic>;
+    for (final item in (geo['features'] as List? ?? const [])) {
+      if (item is! Map) continue;
+      final feature = Map<String, dynamic>.from(item);
+      final props = Map<String, dynamic>.from(
+        feature['properties'] as Map? ?? const {},
+      );
+      final layer = props['layer'] as String? ?? '';
+      if (layer != 'feature_hit') {
+        baseFeatures.add(feature);
+      }
+      if (props['building_id'] is String &&
+          (props['building_id'] as String).isNotEmpty) {
+        buildingFeatures.add(feature);
+      }
+      if (props['feature_id'] is num) {
+        clickableFeatures.add(feature);
+      }
+    }
+  }
+
+  final style = Map<String, dynamic>.from(
+    jsonDecode(input.styleRaw) as Map<String, dynamic>,
+  );
+  final sources = Map<String, dynamic>.from(
+    style['sources'] as Map? ?? const {},
+  );
+  sources['campus_base'] = {
+    'type': 'geojson',
+    'data': {'type': 'FeatureCollection', 'features': baseFeatures},
+  };
+  style['sources'] = sources;
+  if (campuses.isNotEmpty) {
+    final initial = campuses.first;
+    style['center'] = [initial.center.longitude, initial.center.latitude];
+    style['zoom'] = initial.zoom;
+  }
+
+  final snapshot = CampusMapSnapshot(
+    places: List.unmodifiable(places),
+    campuses: List.unmodifiable(campuses),
+    buildingGeoJson: {
+      'type': 'FeatureCollection',
+      'features': buildingFeatures,
+    },
+    featuresGeoJson: {
+      'type': 'FeatureCollection',
+      'features': clickableFeatures,
+    },
+    styleString: jsonEncode(style),
+    attribution: catalog['attribution'] as String?,
+    bounds: campuses.isEmpty ? null : campuses.first.bounds,
+  );
+
+  return _OfflineBuildResult(
+    campuses: campuses,
+    placesById: placesById,
+    roadGraphs: roadGraphs,
+    snapshot: snapshot,
+  );
 }

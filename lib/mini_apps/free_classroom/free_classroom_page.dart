@@ -40,6 +40,35 @@ class _FreeClassroomPageState extends State<FreeClassroomPage> {
   /// 收起的段。全占用的教室对找空教室的人没用，默认收着。
   final _collapsed = <_Section>{_Section.busy};
 
+  ClassroomDay? _memoDay;
+  Set<int> _memoGroups = const {};
+  int? _memoFloor;
+  String? _memoZone;
+  String? _memoType;
+  int _memoMinSeats = -1;
+  List<RoomMatch> _memoMatches = const [];
+
+  List<RoomMatch> _matchesFor(FreeClassroomController c, ClassroomDay day) {
+    final sameGroups =
+        _memoGroups.length == c.selectedGroups.length &&
+        _memoGroups.containsAll(c.selectedGroups);
+    if (identical(_memoDay, day) &&
+        sameGroups &&
+        _memoFloor == c.floor &&
+        _memoZone == c.zone &&
+        _memoType == c.type &&
+        _memoMinSeats == c.minSeats) {
+      return _memoMatches;
+    }
+    _memoDay = day;
+    _memoGroups = Set<int>.of(c.selectedGroups);
+    _memoFloor = c.floor;
+    _memoZone = c.zone;
+    _memoType = c.type;
+    _memoMinSeats = c.minSeats;
+    return _memoMatches = c.matches();
+  }
+
   void _toggleSection(_Section section) {
     setState(() {
       if (!_collapsed.remove(section)) _collapsed.add(section);
@@ -153,7 +182,7 @@ class _FreeClassroomPageState extends State<FreeClassroomPage> {
 
   Widget _buildBody(BuildContext context, FreeClassroomController c) {
     final day = c.result;
-    final matches = c.matches();
+    final matches = day == null ? const <RoomMatch>[] : _matchesFor(c, day);
     final available = matches.where((m) => !m.fullyBusy).length;
     // 表头和每行的状态格宽度：屏幕越宽格子越大，但教室名那列至少留够。
     final rowWidth = MediaQuery.sizeOf(context).width - 32 - 24;
@@ -190,6 +219,7 @@ class _FreeClassroomPageState extends State<FreeClassroomPage> {
                 day: day,
                 matched: available,
                 cellWidth: cellWidth,
+                selectedGroups: Set<int>.of(c.selectedGroups),
               ),
             ),
             if (matches.isEmpty)
@@ -565,12 +595,14 @@ class _PeriodHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.day,
     required this.matched,
     required this.cellWidth,
+    required this.selectedGroups,
   });
 
   final FreeClassroomController controller;
   final ClassroomDay day;
   final int matched;
   final double cellWidth;
+  final Set<int> selectedGroups;
 
   @override
   double get minExtent => _PeriodHeader.height;
@@ -595,7 +627,13 @@ class _PeriodHeaderDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(covariant _PeriodHeaderDelegate oldDelegate) => true;
+  bool shouldRebuild(covariant _PeriodHeaderDelegate oldDelegate) =>
+      !identical(oldDelegate.controller, controller) ||
+      !identical(oldDelegate.day, day) ||
+      oldDelegate.matched != matched ||
+      oldDelegate.cellWidth != cellWidth ||
+      oldDelegate.selectedGroups.length != selectedGroups.length ||
+      !oldDelegate.selectedGroups.containsAll(selectedGroups);
 }
 
 /// 五个时段格子：点一下切换是否纳入查询；它们同时是列表每行状态格的列标题。

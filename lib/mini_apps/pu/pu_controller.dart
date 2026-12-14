@@ -94,17 +94,26 @@ class PuController {
   set groups(Map<PuActivityStatus, List<PuActivity>> value) =>
       activityGroups.value = value;
 
-  /// 未开始活动的时间信息，按当前活动缓存派生。
-  List<PuCalendarEntry> get upcomingEntries => [
-    for (final item in groups[PuActivityStatus.upcoming] ?? <PuActivity>[])
-      (
-        id: item.id!,
+  /// 未开始活动的时间信息，按当前活动缓存派生；脏数据安全跳过，不崩溃学习页卡片。
+  List<PuCalendarEntry> get upcomingEntries {
+    final entries = <PuCalendarEntry>[];
+    for (final item in groups[PuActivityStatus.upcoming] ?? <PuActivity>[]) {
+      final id = item.id;
+      final start = DateTime.tryParse(item.startTime ?? '');
+      final end = DateTime.tryParse(item.endTime ?? '');
+      if (id == null || start == null || end == null || !end.isAfter(start)) {
+        continue;
+      }
+      entries.add((
+        id: id,
         title: item.name ?? 'PU 活动',
         address: item.address ?? '',
-        start: DateTime.parse(item.startTime!),
-        end: DateTime.parse(item.endTime!),
-      ),
-  ];
+        start: start,
+        end: end,
+      ));
+    }
+    return entries;
+  }
   Future<List<PuCalendarEntry>?>? _pendingSync;
   PuSession? _syncOwner;
 
@@ -153,18 +162,24 @@ class PuController {
       return null;
     }
     final entries = <PuCalendarEntry>[];
-    for (final item in groups[PuActivityStatus.upcoming]!) {
-      final start = DateTime.parse(item.startTime!);
-      final end = DateTime.parse(item.endTime!);
-      if (!end.isAfter(start)) throw const FormatException('活动结束时间无效');
+    final validUpcoming = <PuActivity>[];
+    for (final item in groups[PuActivityStatus.upcoming] ?? <PuActivity>[]) {
+      final id = item.id;
+      final start = DateTime.tryParse(item.startTime ?? '');
+      final end = DateTime.tryParse(item.endTime ?? '');
+      if (id == null || start == null || end == null || !end.isAfter(start)) {
+        continue;
+      }
+      validUpcoming.add(item);
       entries.add((
-        id: item.id!,
+        id: id,
         title: item.name ?? 'PU 活动',
         address: item.address ?? '',
         start: start,
         end: end,
       ));
     }
+    groups[PuActivityStatus.upcoming] = validUpcoming;
     this.groups = groups;
     lastActivitySync = DateTime.now();
     await saveCache();

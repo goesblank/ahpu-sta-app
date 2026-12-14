@@ -2119,6 +2119,7 @@ class _CampusMapPageState extends State<CampusMapPage>
             label: '手绘',
             active: illustrated,
             onTap: () => setState(() {
+              if (!_preferIllustrated) _zoomDelta = 0;
               _preferIllustrated = true;
               _layer = CampusMapLayer.standard;
             }),
@@ -2126,7 +2127,10 @@ class _CampusMapPageState extends State<CampusMapPage>
           item(
             label: '矢量',
             active: !illustrated,
-            onTap: () => setState(() => _preferIllustrated = false),
+            onTap: () => setState(() {
+              if (_preferIllustrated) _zoomDelta = 0;
+              _preferIllustrated = false;
+            }),
           ),
         ],
       ),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -190,7 +191,16 @@ class BulletinApi {
     ), debugLabel: 'bulletin.parse_detail');
   }
 
-  /// 下载公告附件到独立的临时目录，供预览、外部打开和分享复用。
+  static String _attachmentUrlKey(String url) {
+    var hash = 0x811c9dc5;
+    for (final byte in utf8.encode(url)) {
+      hash ^= byte;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
+
+  /// 下载公告附件到按 URL 哈希复用的临时目录，供预览、外部打开和分享复用。
   Future<File> downloadAttachment(BulletinAttachment attachment) async {
     final paths = Uri.tryParse(attachment.url)?.pathSegments ?? const [];
     final sourceName = paths.isEmpty ? '' : paths.last;
@@ -200,6 +210,29 @@ class BulletinApi {
       '${cache.path}${separator}bulletin_attachments',
     );
     await directory.create(recursive: true);
+    final urlDir = Directory(
+      '${directory.path}${separator}url-${_attachmentUrlKey(attachment.url)}',
+    );
+    if (await urlDir.exists()) {
+      final cachedFiles = <File>[];
+      var inProgress = false;
+      await for (final entity in urlDir.list(followLinks: false)) {
+        final name = entity.uri.pathSegments.isEmpty
+            ? ''
+            : entity.uri.pathSegments.last;
+        if (name == '.downloading') {
+          inProgress = true;
+          break;
+        }
+        if (entity is File && !name.endsWith('.tmp')) {
+          if (await entity.length() > 0) cachedFiles.add(entity);
+        }
+      }
+      if (!inProgress && cachedFiles.length == 1) {
+        await trimAttachmentCache(directory, preserve: urlDir);
+        return cachedFiles.single;
+      }
+    }
     final target = await directory.createTemp('attachment-');
     late File file;
     try {
@@ -216,14 +249,24 @@ class BulletinApi {
       }, deleteOnError: true);
     } catch (_) {
       try {
-        await target.delete();
+        await target.delete(recursive: true);
       } on FileSystemException {
         // 清理失败时保留原始下载错误。
       }
       rethrow;
     }
-    await trimAttachmentCache(directory, preserve: target);
-    return file;
+    File persisted = file;
+    if (!await urlDir.exists()) {
+      try {
+        await target.rename(urlDir.path);
+        final fileName = file.uri.pathSegments.last;
+        persisted = File('${urlDir.path}$separator$fileName');
+      } on FileSystemException {
+        // 并发或跨卷无法改名时沿用当前临时目录。
+      }
+    }
+    await trimAttachmentCache(directory, preserve: persisted.parent);
+    return persisted;
   }
 
   /// 清理过期的或超出容量上限的公告附件缓存目录。
@@ -399,7 +442,8 @@ BulletinListPage parseBulletinPage(
 
     final attributes = _attributes(articleAnchor.group(1) ?? '');
     final href = _decodeHtml(attributes['href'] ?? '');
-    final url = currentUri.resolve(href);
+    final url = _tryResolve(currentUri, href);
+    if (url == null) continue;
     final id = _articleId(url);
     if (id.isEmpty || !seenIds.add(id)) continue;
 
@@ -440,7 +484,8 @@ BulletinListPage parseBulletinPage(
       if (articleAnchor == null) continue;
       final attrs = _attributes(articleAnchor.group(1) ?? '');
       final href = _decodeHtml(attrs['href'] ?? '');
-      final url = currentUri.resolve(href);
+      final url = _tryResolve(currentUri, href);
+      if (url == null) continue;
       final id = _articleId(url);
       if (id.isEmpty || !seenIds.add(id)) continue;
 
@@ -501,8 +546,10 @@ BulletinListPage parseBulletinPage(
 
       final attrs = _attributes(articleAnchor.group(1) ?? '');
       final href = _decodeHtml(attrs['href'] ?? '').trim();
-      final url = currentUri.resolve(href);
-      if (url.scheme != 'http' && url.scheme != 'https') continue;
+      final url = _tryResolve(currentUri, href);
+      if (url == null || (url.scheme != 'http' && url.scheme != 'https')) {
+        continue;
+      }
       final id = _articleId(url);
       if (id.isEmpty || !seenIds.add(id)) continue;
 
@@ -541,8 +588,11 @@ BulletinListPage parseBulletinPage(
     if ((label.contains('下页') || cls.split(' ').contains('next')) &&
         href.isNotEmpty &&
         !href.startsWith('javascript:')) {
-      nextUrl = currentUri.resolve(_decodeHtml(href)).toString();
-      break;
+      final resolved = _tryResolve(currentUri, _decodeHtml(href));
+      if (resolved != null) {
+        nextUrl = resolved.toString();
+        break;
+      }
     }
   }
   final totalText = _totalCountPattern.firstMatch(paging)?.group(1);
@@ -584,6 +634,14 @@ String _plainText(String html) => _decodeHtml(
   html.replaceAll(_brTagPattern, ' ').replaceAll(_htmlTagPattern, ' '),
 ).replaceAll(_whitespacePattern, ' ');
 
+Uri? _tryResolve(Uri base, String raw) {
+  try {
+    return base.resolve(raw);
+  } on FormatException {
+    return null;
+  }
+}
+
 String _decodeHtml(String text) {
   var value = text
       .replaceAll('&nbsp;', ' ')
@@ -596,7 +654,10 @@ String _decodeHtml(String text) {
     final value = code.toLowerCase().startsWith('x')
         ? int.tryParse(code.substring(1), radix: 16)
         : int.tryParse(code);
-    return value == null ? match.group(0)! : String.fromCharCode(value);
+    if (value == null || value < 0 || value > 0x10FFFF) {
+      return match.group(0)!;
+    }
+    return String.fromCharCode(value);
   });
   return value.replaceAll('&amp;', '&');
 }

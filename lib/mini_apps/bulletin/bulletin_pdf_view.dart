@@ -184,7 +184,8 @@ class _BulletinPdfViewState extends State<BulletinPdfView> {
     _pageWidth = width;
     final offsets = [_gap];
     for (final ratio in _pageAspectRatios) {
-      offsets.add(offsets.last + width / ratio + _gap);
+      final safeRatio = ratio.isFinite && ratio > 0 ? ratio : (1 / 1.414);
+      offsets.add(offsets.last + width / safeRatio + _gap);
     }
     _pageOffsets = offsets;
   }

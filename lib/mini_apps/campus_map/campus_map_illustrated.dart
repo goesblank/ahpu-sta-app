@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -221,6 +222,7 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
   static const double _maxScale = 8.0;
 
   final TransformationController _transform = TransformationController();
+  final ValueNotifier<double> _scaleNotifier = ValueNotifier<double>(1.0);
   late final AnimationController _animController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 280),
@@ -234,9 +236,20 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
       IllustratedCampusSpec.forCampus(widget.campusId) ??
       IllustratedCampusSpec.main;
 
+  void _syncScaleFromTransform() {
+    final scale = _transform.value.getMaxScaleOnAxis().clamp(
+      _minScale,
+      _maxScale,
+    );
+    if ((scale - _scaleNotifier.value).abs() > 0.005) {
+      _scaleNotifier.value = scale;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _transform.addListener(_syncScaleFromTransform);
     _animController.addListener(() {
       final anim = _matrixAnim;
       if (anim != null) {
@@ -248,13 +261,19 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
   @override
   void didUpdateWidget(covariant CampusMapIllustratedView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.campusId != widget.campusId) {
+      final oldSpec = IllustratedCampusSpec.forCampus(oldWidget.campusId);
+      if (oldSpec != null) {
+        unawaited(AssetImage(oldSpec.assetPath).evict());
+      }
+    }
     if (oldWidget.campusId != widget.campusId ||
         oldWidget.resetToken != widget.resetToken) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _resetView(animate: oldWidget.campusId == widget.campusId);
       });
     }
-    if (oldWidget.zoomDelta != widget.zoomDelta && widget.zoomDelta != 0) {
+    if (oldWidget.zoomDelta != widget.zoomDelta) {
       final step = widget.zoomDelta > oldWidget.zoomDelta ? 1.38 : 1 / 1.38;
       _zoomBy(step);
     }
@@ -268,6 +287,9 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
 
   @override
   void dispose() {
+    _transform.removeListener(_syncScaleFromTransform);
+    unawaited(AssetImage(_spec.assetPath).evict());
+    _scaleNotifier.dispose();
     _animController.dispose();
     _transform.dispose();
     super.dispose();
@@ -477,14 +499,11 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
               child: SizedBox(
                 width: canvas.width,
                 height: canvas.height,
-                child: ValueListenableBuilder<Matrix4>(
-                  valueListenable: _transform,
-                  builder: (context, matrix, child) {
-                    final scale = matrix.getMaxScaleOnAxis().clamp(
-                      _minScale,
-                      _maxScale,
-                    );
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _scaleNotifier,
+                  builder: (context, scale, child) {
                     // 反向缩放标点，保证放大查看手绘细节时标点小巧精致不遮挡插画。
+                    // 仅在缩放比例实际变化时重建标点，纯平移拖动零重建。
                     final inv = 1 / scale;
                     return Stack(
                       clipBehavior: Clip.none,
@@ -537,6 +556,46 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
     final color = _pinColor(place);
 
     if (selected) {
+      final flipDown = anchor.dy < 0.08;
+      final dot = Container(
+        width: 10,
+        height: 10,
+        margin: flipDown
+            ? const EdgeInsets.only(bottom: 2)
+            : const EdgeInsets.only(top: 2),
+        decoration: BoxDecoration(
+          color: palette.accent,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 2),
+        ),
+      );
+      final bubble = Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 9,
+          vertical: 4,
+        ),
+        decoration: BoxDecoration(
+          color: palette.accent,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white, width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x40000000),
+              blurRadius: 6,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Text(
+          _shortName(place),
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+            height: 1.1,
+          ),
+        ),
+      );
       return Positioned(
         left: x,
         top: y,
@@ -544,50 +603,12 @@ class _CampusMapIllustratedViewState extends State<CampusMapIllustratedView>
           scale: invScale,
           alignment: Alignment.topLeft,
           child: FractionalTranslation(
-            translation: const Offset(-0.5, -1.0),
+            translation: Offset(-0.5, flipDown ? 0.0 : -1.0),
             child: GestureDetector(
               onTap: () => widget.onPlaceSelected(place),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white, width: 1.5),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x40000000),
-                          blurRadius: 6,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Text(
-                      _shortName(place),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    width: 10,
-                    height: 10,
-                    margin: const EdgeInsets.only(top: 2),
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                    ),
-                  ),
-                ],
+                children: flipDown ? [dot, bubble] : [bubble, dot],
               ),
             ),
           ),

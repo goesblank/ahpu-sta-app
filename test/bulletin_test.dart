@@ -1116,6 +1116,44 @@ void main() {
       expect(find.textContaining('DioException'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    test('订阅抓取无匹配时在最大页数上限处停止而非全站遍历', () async {
+      final base = BulletinCategory.all.first.uri;
+      final pages = <String, BulletinListPage>{};
+      for (var i = 1; i <= 10; i++) {
+        final uri = i == 1 ? base : base.resolve('list_$i.htm');
+        final next = base.resolve('list_${i + 1}.htm').toString();
+        pages[uri.toString()] = BulletinListPage(
+          items: [
+            Bulletin(
+              id: 'b$i',
+              title: '普通校内公告 $i',
+              url: base.resolve('a$i.htm').toString(),
+              officialCategory: '学校要闻',
+              publisher: '党委宣传部',
+              publishedAt: '2026-12-0${i.clamp(1, 9)}',
+            ),
+          ],
+          pageNumber: i,
+          nextUrl: next,
+        );
+      }
+      var fetched = 0;
+      final api = _CountingPagedApi(pages, () => fetched++);
+      final controller = BulletinController(
+        api: api,
+        store: _MemoryStore()
+          ..data = const BulletinLocalData(
+            subscription: BulletinSubscription(
+              enabled: true,
+              topics: {BulletinTopic.exam},
+            ),
+          ),
+      );
+      addTearDown(controller.dispose);
+      await controller.refreshFeed();
+      expect(fetched, 5);
+    });
   });
 }
 
@@ -1214,5 +1252,16 @@ class _HomeCardFakeApi extends BulletinApi {
       throw TimeoutException('DioException: 测试连接超时');
     }
     return page;
+  }
+}
+
+class _CountingPagedApi extends _PagedFixtureApi {
+  _CountingPagedApi(super.pages, this._onFetch);
+  final void Function() _onFetch;
+
+  @override
+  Future<BulletinListPage> fetchPage(Uri uri, {required int pageNumber}) {
+    _onFetch();
+    return super.fetchPage(uri, pageNumber: pageNumber);
   }
 }

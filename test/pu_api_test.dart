@@ -183,4 +183,29 @@ void main() {
     expect(hours.activity, 0);
     expect(hours.practice, isNull);
   });
+
+  test('未开始活动缺少有效起止时间时安全跳过不抛异常', () async {
+    final api = PuApi((_) => throw UnimplementedError(), (uri, body) async {
+      if (uri.path.endsWith('/myList')) {
+        return {
+          'code': 0,
+          'data': {
+            'list': [
+              if (body['type'] == 2 && body['page'] == 1) {'id': '99'},
+            ],
+            'pageInfo': {'total': 1},
+          },
+        };
+      }
+      return {
+        'code': 0,
+        'data': {
+          'baseInfo': {'name': '缺时间活动', 'statusName': '未开始'},
+          'userStatus': {'hasFinish': 0, 'hasJoin': 1},
+        },
+      };
+    });
+    final groups = await api.myActivities(now: DateTime.utc(2030, 1, 1));
+    expect(groups[PuActivityStatus.upcoming], isEmpty);
+  });
 }
