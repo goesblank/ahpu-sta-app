@@ -142,6 +142,160 @@ class CampusPortalWebViewPage extends StatefulWidget {
       _CampusPortalWebViewPageState();
 }
 
+/// 追踪 WebView 逻辑浏览栈，吸收入口自动重定向并阻断「返回→反弹」死循环。
+///
+/// 例如座位预约入口 `/tsgintf/main2/index` 打开后会立刻自动跳转到
+/// `/tsgintf/wechat/seat/html/notice.html?version=2.2`；若直接信任
+/// `WebViewController.canGoBack()`，按返回会退回 `main2/index` 并瞬间再次弹回
+/// `notice.html`，导致需要反复点击返回仍无法退出页面。
+class WebViewBackTracker {
+  WebViewBackTracker({
+    this.autoRedirectWindow = const Duration(milliseconds: 1600),
+    this.bounceBackWindow = const Duration(milliseconds: 1800),
+  });
+
+  /// 入口加载完成后，该时间窗内发生的自动跳转视为入口重定向，不计入可回退层级。
+  final Duration autoRedirectWindow;
+
+  /// 执行 `goBack()` 后，该时间窗内若又自动弹回原 URL，则判定为反弹死循环。
+  final Duration bounceBackWindow;
+
+  final List<String> _stack = [];
+  DateTime? _lastPageFinishedAt;
+  bool _hasSettledLanding = false;
+  bool _pendingGoBack = false;
+  String? _lastBackFromUrl;
+  DateTime? _lastBackAt;
+
+  /// 当前是否存在真正可回退的页面内历史（不含入口自动重定向跳数）。
+  bool get canGoBack => _stack.length > 1;
+
+  /// 当前位于逻辑栈顶的页面地址。
+  String? get currentUrl => _stack.isEmpty ? null : _stack.last;
+
+  /// 打开新入口（首次进入、切换微应用或点顶栏「回首页」）时重置逻辑栈。
+  void resetForEntry(String url, {DateTime? at}) {
+    final key = _canonical(url);
+    _stack.clear();
+    if (key.isNotEmpty) _stack.add(key);
+    _lastPageFinishedAt = null;
+    _hasSettledLanding = false;
+    _pendingGoBack = false;
+    _lastBackFromUrl = null;
+    _lastBackAt = null;
+  }
+
+  /// 记录一次即将执行的网页内返回；若短时间内在同一页因反弹被重复触发，返回 true 表示应直接退出。
+  bool recordBackAttempt({DateTime? at}) {
+    final now = at ?? DateTime.now();
+    final cur = currentUrl;
+    if (cur != null &&
+        _lastBackFromUrl == cur &&
+        _lastBackAt != null &&
+        now.difference(_lastBackAt!) <= bounceBackWindow) {
+      _stack
+        ..clear()
+        ..add(cur);
+      _pendingGoBack = false;
+      _lastBackFromUrl = null;
+      _lastBackAt = null;
+      return true;
+    }
+    _pendingGoBack = true;
+    _lastBackFromUrl = cur;
+    _lastBackAt = now;
+    return false;
+  }
+
+  /// 页面开始加载或 URL 变更（含 SPA Hash 路由）时更新逻辑栈。
+  ///
+  /// 若检测到 `goBack()` 后立刻被前页弹回原 URL，会截断死循环历史并返回 true。
+  bool onNavigated(String url, {DateTime? at}) {
+    final key = _canonical(url);
+    if (key.isEmpty) return false;
+    final now = at ?? DateTime.now();
+
+    if (_stack.isEmpty) {
+      _stack.add(key);
+      return false;
+    }
+
+    if (!_pendingGoBack &&
+        _lastBackFromUrl != null &&
+        _lastBackAt != null &&
+        now.difference(_lastBackAt!) <= bounceBackWindow &&
+        key == _lastBackFromUrl) {
+      final idx = _stack.indexOf(key);
+      if (idx >= 0) {
+        _stack.removeRange(0, idx);
+      } else {
+        _stack
+          ..clear()
+          ..add(key);
+      }
+      _lastBackFromUrl = null;
+      _lastBackAt = null;
+      return true;
+    }
+
+    if (_pendingGoBack) {
+      _pendingGoBack = false;
+      final existingIdx = _stack.lastIndexOf(key);
+      if (existingIdx >= 0) {
+        _stack.removeRange(existingIdx + 1, _stack.length);
+      } else if (_stack.length > 1) {
+        _stack.removeLast();
+        _stack.add(key);
+      } else {
+        _stack[0] = key;
+      }
+      return false;
+    }
+
+    if (_stack.last == key) return false;
+
+    final isAutoEntryRedirect =
+        _stack.length == 1 &&
+        (!_hasSettledLanding ||
+            (_lastPageFinishedAt != null &&
+                now.difference(_lastPageFinishedAt!) <= autoRedirectWindow));
+    if (isAutoEntryRedirect) {
+      _stack[0] = key;
+      _lastPageFinishedAt = null;
+      return false;
+    }
+
+    final prevIdx = _stack.lastIndexOf(key);
+    if (prevIdx >= 0) {
+      _stack.removeRange(prevIdx + 1, _stack.length);
+      return false;
+    }
+
+    _stack.add(key);
+    return false;
+  }
+
+  /// 页面加载完成时记录时间戳，用于区分自动重定向与用户停留后的主动跳转。
+  void onPageFinished(String url, {DateTime? at}) {
+    final key = _canonical(url);
+    if (key.isEmpty) return;
+    final now = at ?? DateTime.now();
+    if (_stack.isEmpty) {
+      _stack.add(key);
+    } else if (_stack.length == 1 && !_hasSettledLanding) {
+      _stack[0] = key;
+    }
+    _lastPageFinishedAt = now;
+    _hasSettledLanding = true;
+  }
+
+  static String _canonical(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed == 'about:blank') return '';
+    return trimmed;
+  }
+}
+
 class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
   static final _log = AppLog.logger('core.ui.campus_portal_webview');
 
@@ -149,6 +303,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
   WebDiagnostics? _diagnostics;
   final _vpn = CampusWebVpn.instance.register(useCampusVpn: false);
   final _searchController = TextEditingController();
+  final _backTracker = WebViewBackTracker();
 
   bool? _portalBound;
   bool _preparing = false;
@@ -228,13 +383,29 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
           onHttpError: (error) => _diagnostics?.httpError(error),
           onPageStarted: (url) {
             _diagnostics?.pageStarted(url);
-            if (mounted && _error != null) {
-              setState(() => _error = null);
+            _backTracker.onNavigated(url);
+            if (mounted &&
+                (_error != null || (_canGoBack && !_backTracker.canGoBack))) {
+              setState(() {
+                _error = null;
+                if (!_backTracker.canGoBack) _canGoBack = false;
+              });
             }
+            unawaited(_refreshCanGoBack());
           },
-          onUrlChange: (_) => unawaited(_refreshCanGoBack()),
+          onUrlChange: (change) {
+            final url = change.url;
+            if (url != null) {
+              _backTracker.onNavigated(url);
+              if (mounted && _canGoBack && !_backTracker.canGoBack) {
+                setState(() => _canGoBack = false);
+              }
+            }
+            unawaited(_refreshCanGoBack());
+          },
           onPageFinished: (url) {
             _diagnostics?.pageFinished(url);
+            _backTracker.onPageFinished(url);
             unawaited(_refreshCanGoBack());
           },
         ),
@@ -374,6 +545,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
       useWebVpn: _useWebVpn,
     );
     _entryUri = routedUri;
+    _backTracker.resetForEntry(routedUri.toString());
 
     if (syncPortalCookies) {
       final wxsmartDirect = 'http://${CampusHosts.wxsmart}/';
@@ -412,6 +584,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
     setState(() {
       _preparing = false;
       _showingPicker = false;
+      _canGoBack = false;
       _error = null;
     });
     await controller.loadRequest(routedUri);
@@ -458,7 +631,8 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
     final controller = _controller;
     if (controller == null) return;
     try {
-      final can = await controller.canGoBack();
+      final webCan = await controller.canGoBack();
+      final can = webCan && _backTracker.canGoBack && _error == null;
       if (mounted && can != _canGoBack) {
         setState(() => _canGoBack = can);
       }
@@ -474,8 +648,10 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
       await _start(forceRefreshCatalog: true);
       return;
     }
+    _backTracker.resetForEntry(uri.toString());
     setState(() {
       _showingPicker = false;
+      _canGoBack = false;
       _error = null;
     });
     await controller.loadRequest(uri);
@@ -512,8 +688,10 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
     final scheme = Theme.of(context).colorScheme;
     final controller = _controller;
     final canDismissPickerToWeb = _showingPicker && controller != null;
+    final canWebBack =
+        _canGoBack && _backTracker.canGoBack && _error == null && !_preparing;
     return PopScope(
-      canPop: !canDismissPickerToWeb && !_canGoBack,
+      canPop: !canDismissPickerToWeb && !canWebBack,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_showingPicker && _controller != null) {
@@ -522,7 +700,14 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
         }
         final navigator = Navigator.of(context);
         final active = _controller;
-        if (active == null) {
+        if (active == null || _error != null || !_backTracker.canGoBack) {
+          if (mounted) {
+            setState(() => _canGoBack = false);
+            navigator.pop();
+          }
+          return;
+        }
+        if (_backTracker.recordBackAttempt()) {
           if (mounted) {
             setState(() => _canGoBack = false);
             navigator.pop();
@@ -530,7 +715,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
           return;
         }
         unawaited(() async {
-          if (await active.canGoBack()) {
+          if (await active.canGoBack() && _backTracker.canGoBack) {
             await active.goBack();
             await _refreshCanGoBack();
           } else if (mounted) {

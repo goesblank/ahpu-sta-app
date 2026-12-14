@@ -847,7 +847,15 @@ class AhpuWxsmartSpec extends ServiceAuthSpec<void> {
         AhpuWebVpnSpec._isEnclientPath(response.realUri)) {
       return true;
     }
+    final wentThroughCas = response.redirects.any((record) {
+      final locPath = record.location.path.toLowerCase();
+      return locPath.contains('/authserver/login') ||
+          locPath.contains('/usercas/waplogin');
+    });
     final body = _json(response.data);
+    if (wentThroughCas && (response.statusCode != 200 || body == null)) {
+      return true;
+    }
     return '${body?['code'] ?? ''}' == '2020';
   }
 }

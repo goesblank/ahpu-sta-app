@@ -547,20 +547,7 @@ class CampusTransport {
       final Uri target;
       try {
         final resolved = current.realUri.resolve(location);
-        final unwrapped = _unwrapAuthServerRedirect(resolved);
-        target =
-            unwrapped.scheme == 'http' &&
-                unwrapped.host.toLowerCase() ==
-                    CampusHosts.authserver.toLowerCase() &&
-                unwrapped.path.startsWith('/authserver/')
-            ? Uri(
-                scheme: 'https',
-                host: unwrapped.host,
-                path: unwrapped.path,
-                query: unwrapped.hasQuery ? unwrapped.query : null,
-                fragment: unwrapped.hasFragment ? unwrapped.fragment : null,
-              )
-            : unwrapped;
+        target = normalizeRedirectTarget(resolved);
       } on FormatException catch (error, stack) {
         Error.throwWithStackTrace(
           PortalLoginError(
@@ -660,21 +647,62 @@ class CampusTransport {
   /// 仅关闭本传输持有的客户端。
   void close({bool force = false}) => dio.close(force: force);
 
-  /// Enlink `:10443` 跳转 SSO 时会把 `ids` 包装成代理地址，导致无法携带直连域的 `CASTGC`；
-  /// 识别指向统一身份认证服务器的代理跳转并解包回 `https://<authserver>/authserver/...`。
-  static Uri _unwrapAuthServerRedirect(Uri resolved) {
+  /// 规范化手动重定向目标，阻断校外 Enlink 与微校园网关引起的死循环：
+  /// 1) Enlink `:10443` 包装的 `authserver` 解包回直连 `https://<authserver>/authserver/...`；
+  /// 2) 明文 `http://<authserver>/authserver/...` 升级为 `https`；
+  /// 3) CAS 返回的 `wxy` `/microcampus/...` 票据落地（直连或 WebVPN 包装）一律还原回
+  ///    `http://<wxsmart>/microcampus/...`，避免 `wxy` 无条件回跳丢票导致重定向超限。
+  static Uri normalizeRedirectTarget(Uri resolved) {
     final codec = WebVpnUrlCodec.instance;
-    if (!codec.isWebVpnUri(resolved)) return resolved;
-    final restored = codec.restoreUri(resolved);
-    if (codec.isWebVpnUri(restored)) return resolved;
-    if (restored.host.toLowerCase() == CampusHosts.authserver.toLowerCase() &&
-        restored.path.startsWith('/authserver/')) {
+    if (codec.isWebVpnUri(resolved)) {
+      final restored = codec.restoreUri(resolved);
+      if (!codec.isWebVpnUri(restored)) {
+        final restoredHost = restored.host.toLowerCase();
+        if (restoredHost == CampusHosts.authserver.toLowerCase() &&
+            restored.path.startsWith('/authserver/')) {
+          return Uri(
+            scheme: 'https',
+            host: restored.host,
+            path: restored.path,
+            query: restored.hasQuery ? restored.query : null,
+            fragment: restored.hasFragment ? restored.fragment : null,
+          );
+        }
+        if (restoredHost == CampusHosts.wxy.toLowerCase() &&
+            restoredHost != CampusHosts.wxsmart.toLowerCase() &&
+            restored.path.startsWith('/microcampus/')) {
+          return Uri(
+            scheme: 'http',
+            host: CampusHosts.wxsmart,
+            path: restored.path,
+            query: restored.hasQuery ? restored.query : null,
+            fragment: restored.hasFragment ? restored.fragment : null,
+          );
+        }
+      }
+      return resolved;
+    }
+    final host = resolved.host.toLowerCase();
+    if (resolved.scheme.toLowerCase() == 'http' &&
+        host == CampusHosts.authserver.toLowerCase() &&
+        resolved.path.startsWith('/authserver/')) {
       return Uri(
         scheme: 'https',
-        host: restored.host,
-        path: restored.path,
-        query: restored.hasQuery ? restored.query : null,
-        fragment: restored.hasFragment ? restored.fragment : null,
+        host: resolved.host,
+        path: resolved.path,
+        query: resolved.hasQuery ? resolved.query : null,
+        fragment: resolved.hasFragment ? resolved.fragment : null,
+      );
+    }
+    if (host == CampusHosts.wxy.toLowerCase() &&
+        host != CampusHosts.wxsmart.toLowerCase() &&
+        resolved.path.startsWith('/microcampus/')) {
+      return Uri(
+        scheme: 'http',
+        host: CampusHosts.wxsmart,
+        path: resolved.path,
+        query: resolved.hasQuery ? resolved.query : null,
+        fragment: resolved.hasFragment ? resolved.fragment : null,
       );
     }
     return resolved;

@@ -516,5 +516,106 @@ void main() {
         WebVpnUrlCodec.instance.rewriteUri(expectedWxsmartTicket).toString(),
       );
     });
+
+    test('CampusTransport.normalizeRedirectTarget 将 wxy 票据跳转还原回 wxsmart 防重定向超限', () {
+      final directWxy = Uri.parse(
+        'https://${CampusHosts.wxy}/microcampus/api/getUserInfo?ticket=ST-99',
+      );
+      final normalizedDirect = CampusTransport.normalizeRedirectTarget(
+        directWxy,
+      );
+      expect(normalizedDirect.scheme, 'http');
+      expect(normalizedDirect.host, CampusHosts.wxsmart);
+      expect(normalizedDirect.path, '/microcampus/api/getUserInfo');
+      expect(normalizedDirect.queryParameters['ticket'], 'ST-99');
+
+      final proxiedWxy = WebVpnUrlCodec.instance.rewriteUri(directWxy);
+      final normalizedProxied = CampusTransport.normalizeRedirectTarget(
+        proxiedWxy,
+      );
+      expect(normalizedProxied.scheme, 'http');
+      expect(normalizedProxied.host, CampusHosts.wxsmart);
+      expect(normalizedProxied.path, '/microcampus/api/getUserInfo');
+      expect(normalizedProxied.queryParameters['ticket'], 'ST-99');
+
+      final proxiedAuth = WebVpnUrlCodec.instance.rewriteUri(
+        Uri.parse('http://${CampusHosts.authserver}/authserver/login?service=x'),
+      );
+      expect(
+        CampusTransport.normalizeRedirectTarget(proxiedAuth).toString(),
+        'https://${CampusHosts.authserver}/authserver/login?service=x',
+      );
+
+      // 经过 CAS 重定向导致 POST 降级为非 JSON 响应时，识别为会话过期以触发原 POST 重放。
+      const spec = AhpuWxsmartSpec();
+      final casRedirected = Response<String>(
+        requestOptions: RequestOptions(
+          path: WxsmartServiceHall.functionListUri.toString(),
+          method: 'POST',
+        ),
+        statusCode: 405,
+        data: '<html>Method Not Allowed</html>',
+        redirects: [
+          RedirectRecord(
+            302,
+            'POST',
+            Uri.parse('https://${CampusHosts.authserver}/authserver/login'),
+          ),
+        ],
+      );
+      expect(spec.isSubsystemExpired(casRedirected), isTrue);
+    });
+
+    test('WebViewBackTracker 吸收入口自动重定向并阻断返回反弹死循环', () {
+      final tracker = WebViewBackTracker();
+      final t0 = DateTime(2026, 12, 14, 18, 19, 25);
+      const indexUrl = 'https://example.invalid/tsgintf/main2/index';
+      const noticeUrl =
+          'https://example.invalid/tsgintf/wechat/seat/html/notice.html?version=2.2';
+      const myUrl =
+          'https://example.invalid/tsgintf/wechat/seat/html/my.html?version=2.2';
+
+      // 入口加载 main2/index 后 13ms 内自动跳到 notice.html：应吸收为落地页，允许一键退出。
+      tracker.resetForEntry(indexUrl, at: t0);
+      tracker.onPageFinished(indexUrl, at: t0.add(const Duration(milliseconds: 280)));
+      tracker.onNavigated(noticeUrl, at: t0.add(const Duration(milliseconds: 295)));
+      tracker.onPageFinished(noticeUrl, at: t0.add(const Duration(milliseconds: 560)));
+      expect(tracker.canGoBack, isFalse);
+      expect(tracker.currentUrl, noticeUrl);
+
+      // 用户停留后主动点击进入「我的」子页：允许退回 notice.html。
+      tracker.onNavigated(myUrl, at: t0.add(const Duration(seconds: 8)));
+      tracker.onPageFinished(myUrl, at: t0.add(const Duration(seconds: 8, milliseconds: 260)));
+      expect(tracker.canGoBack, isTrue);
+
+      // 正常退回 notice.html 后立即恢复可一键退出，不再退入 main2/index。
+      expect(
+        tracker.recordBackAttempt(at: t0.add(const Duration(seconds: 10))),
+        isFalse,
+      );
+      tracker.onNavigated(
+        noticeUrl,
+        at: t0.add(const Duration(seconds: 10, milliseconds: 120)),
+      );
+      expect(tracker.canGoBack, isFalse);
+
+      // 若某子页退回中间页后瞬间被弹回原页，应主动截断死循环历史。
+      tracker.onNavigated(myUrl, at: t0.add(const Duration(seconds: 15)));
+      expect(tracker.canGoBack, isTrue);
+      expect(
+        tracker.recordBackAttempt(at: t0.add(const Duration(seconds: 16))),
+        isFalse,
+      );
+      tracker.onNavigated(
+        indexUrl,
+        at: t0.add(const Duration(seconds: 16, milliseconds: 100)),
+      );
+      final bounced = tracker.onNavigated(
+        myUrl,
+        at: t0.add(const Duration(seconds: 16, milliseconds: 250)),
+      );
+      expect(bounced, isTrue);
+      expect(tracker.canGoBack, isFalse);
+    });
   });
 }
