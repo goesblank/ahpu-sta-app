@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ahpu_campus_app/core/app_manifest.dart';
 import 'package:ahpu_campus_app/core/app_registry.dart';
 import 'package:ahpu_campus_app/mini_apps/academic/academic_models.dart';
+import 'package:ahpu_campus_app/core/logging/diagnostic_error.dart';
+import 'package:ahpu_campus_app/mini_apps/free_classroom/free_classroom_api.dart';
 import 'package:ahpu_campus_app/mini_apps/free_classroom/free_classroom_models.dart';
 import 'package:ahpu_campus_app/mini_apps/pu/pu_models.dart';
 import 'package:ahpu_campus_app/mini_apps/registry.dart';
@@ -284,7 +286,7 @@ void main() {
       expect(groups.first.isOver(DateTime(2026, 9, 22, 9, 40)), isTrue);
     });
 
-    test('cxjcqk 为空时退回内置五个大节', () {
+    test('cxjcqk 为空时退回安工程内置五个大节（12 节）', () {
       final groups = PeriodGroup.fromRows(const []);
       expect(groups.length, 5);
       expect(
@@ -294,7 +296,7 @@ void main() {
           weekday: 1,
           groups: groups,
         ).maxPeriod,
-        11,
+        12,
       );
     });
 
@@ -386,6 +388,50 @@ void main() {
         fetchedAt: DateTime(2026, 9, 22, 8),
       );
       expect(day.zones, ['N', 'C', 'S', 'A']);
+    });
+
+    test('resolveAhpuCalendar 按安工程校历计算教学周与 12 节大节，假期抛出明确异常', () {
+      final cal = FreeClassroomApi.resolveAhpuCalendar(DateTime(2026, 9, 1));
+      expect(cal.termCode, '2026-2027-1');
+      expect(cal.week, 1);
+      expect(cal.weekday, 2);
+      expect(cal.maxPeriod, 12);
+      expect(cal.groups.map((g) => g.label), [
+        '1-2',
+        '3-5',
+        '6-7',
+        '8-9',
+        '10-12',
+      ]);
+
+      expect(
+        () => FreeClassroomApi.resolveAhpuCalendar(DateTime(2027, 2, 1)),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (e) => e.code,
+            'code',
+            'calendar_date_outside_term',
+          ),
+        ),
+      );
+    });
+
+    test('extractClassroomCandidatePaths 提取并按相关度排序候选空教室入口，自动还原 WebVPN 前缀', () {
+      const html = '''
+        <ul class="menu">
+          <li><a href="/http/webvpn0123456789abcdef0123456789abcdef/ahpu/stdDetail.action">学籍信息</a></li>
+          <li><a href="/http/webvpn0123456789abcdef0123456789abcdef/ahpu/classroom/apply/roomApply.action">教室借用</a></li>
+          <li><a href="/http/webvpn0123456789abcdef0123456789abcdef/ahpu/classroom/apply/free.action">空教室查询</a></li>
+          <li><a href="/ahpu/logout.action">退出</a></li>
+          <li><a href="javascript:void(0)" onclick="bg.Go('/ahpu/publicFreeRoom.action?mode=1','main')">空闲</a></li>
+        </ul>
+      ''';
+      final paths = FreeClassroomApi.extractClassroomCandidatePaths(html);
+      expect(paths, [
+        '/ahpu/classroom/apply/free.action',
+        '/ahpu/publicFreeRoom.action?mode=1',
+        '/ahpu/classroom/apply/roomApply.action',
+      ]);
     });
   });
 

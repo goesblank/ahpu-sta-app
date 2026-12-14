@@ -55,7 +55,7 @@ class Building {
   int get hashCode => code.hashCode;
 }
 
-/// 教务定义的一个大节（`cxjcqk.do`）：1-2、3-4、5-6、7-8、9-11，带起止时间。
+/// 教务定义的一个大节（安工程 12 节标准作息：1-2、3-5、6-7、8-9、10-12），带起止时间。
 class PeriodGroup {
   const PeriodGroup({
     required this.start,
@@ -92,13 +92,13 @@ class PeriodGroup {
     return int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
   }
 
-  /// 接口没返回大节时的兜底（2026-09 实测值）。
+  /// 接口没返回大节时的兜底（安徽工程大学官方 12 节作息表）。
   static const List<PeriodGroup> defaults = [
-    PeriodGroup(start: 1, end: 2, startTime: '08:00', endTime: '09:40'),
-    PeriodGroup(start: 3, end: 4, startTime: '10:10', endTime: '11:50'),
-    PeriodGroup(start: 5, end: 6, startTime: '13:45', endTime: '15:25'),
-    PeriodGroup(start: 7, end: 8, startTime: '15:55', endTime: '17:35'),
-    PeriodGroup(start: 9, end: 11, startTime: '18:45', endTime: '21:20'),
+    PeriodGroup(start: 1, end: 2, startTime: '08:00', endTime: '09:35'),
+    PeriodGroup(start: 3, end: 5, startTime: '09:55', endTime: '12:20'),
+    PeriodGroup(start: 6, end: 7, startTime: '14:30', endTime: '16:05'),
+    PeriodGroup(start: 8, end: 9, startTime: '16:15', endTime: '17:50'),
+    PeriodGroup(start: 10, end: 12, startTime: '19:00', endTime: '21:25'),
   ];
 
   /// 从 `cxjcqk` 的行构建，按起始节次排序；解析不出任何一行就用 [defaults]。

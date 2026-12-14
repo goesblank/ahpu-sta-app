@@ -10,7 +10,10 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/auth/portal_session.dart';
 import '../../core/config/campus_config.dart';
+import '../../core/logging/app_log.dart';
 import '../../core/logging/diagnostic_error.dart';
+import '../../core/network/webvpn_url_codec.dart';
+import '../../core/schedule/ahpu_calendar.dart';
 import 'free_classroom_models.dart';
 import '../../core/auth/safe_message.dart';
 
@@ -21,6 +24,8 @@ class FreeClassroomApi {
   FreeClassroomApi._();
 
   static final _base = 'https://${CampusHosts.jwxt}';
+  static final _ahpuBase = 'http://${CampusHosts.jwxt}';
+  static final _log = AppLog.logger('free_classroom.api');
 
   /// 校区代码，教务只开放了本部一个校区，写死。
   static const _campusCode = '01';
@@ -38,6 +43,11 @@ class FreeClassroomApi {
     refererUrl: _indexUrl.toString(),
   );
 
+  static const _ahpuSpec = AhpuJwxtSpec(
+    moduleId: 'free_classroom',
+    refererPath: '/ahpu/homeExt.action',
+  );
+
   /// 测试时替换统一鉴权执行器。
   @visibleForTesting
   static SessionExecutor? debugExecutor;
@@ -53,9 +63,200 @@ class FreeClassroomApi {
     }
   }
 
+  /// 基于安工程官方校历计算 [date] 所在学期、周次、星期与 12 节大节定义。
+  @visibleForTesting
+  static TermCalendar resolveAhpuCalendar(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    for (final semester in AhpuCalendar.semesters) {
+      if (!day.isBefore(semester.start) && !day.isAfter(semester.end)) {
+        return TermCalendar(
+          termCode: semester.termCode,
+          week: semester.weekOf(day),
+          weekday: day.weekday,
+          groups: PeriodGroup.defaults,
+        );
+      }
+    }
+    throw const DiagnosticException(
+      '该日期不在校历教学周范围内，可能处于假期',
+      code: 'calendar_date_outside_term',
+      stage: 'calendar.resolve',
+      context: {'endpoint': 'free_classroom.term', 'service': 'jwxt'},
+    );
+  }
+
+  /// 从树维 EAMS 菜单 HTML 中提取疑似空教室/教室查询 `.action` 相对路径并按相关度排序。
+  @visibleForTesting
+  static List<String> extractClassroomCandidatePaths(String html) {
+    final scored = <String, int>{};
+    void consider(String rawPath, String label) {
+      final normalized = _normalizeAhpuActionPath(rawPath);
+      if (normalized == null) return;
+      final lowerPath = normalized.toLowerCase();
+      final lowerLabel = label.toLowerCase();
+      var score = 0;
+      if (lowerLabel.contains('空教室') || lowerLabel.contains('空闲教室')) {
+        score += 100;
+      } else if (lowerLabel.contains('教室查询') ||
+          lowerLabel.contains('教室占用') ||
+          lowerLabel.contains('教室借用') ||
+          lowerLabel.contains('教室')) {
+        score += 60;
+      }
+      if (lowerPath.contains('free') ||
+          lowerPath.contains('empty') ||
+          lowerPath.contains('kxjs')) {
+        score += 80;
+      }
+      if (lowerPath.contains('classroom') ||
+          lowerPath.contains('roomapply') ||
+          lowerPath.contains('roomuse') ||
+          lowerPath.contains('room')) {
+        score += 50;
+      }
+      if (score <= 0) return;
+      final prev = scored[normalized] ?? 0;
+      if (score > prev) scored[normalized] = score;
+    }
+
+    // 匹配 <a ... href="...action...">标签文本</a>
+    for (final match in RegExp(
+      r'''<a\b[^>]*href\s*=\s*["']([^"']+\.action[^"']*)["'][^>]*>([\s\S]*?)</a>''',
+      caseSensitive: false,
+    ).allMatches(html)) {
+      final href = match.group(1) ?? '';
+      final text = (match.group(2) ?? '').replaceAll(RegExp(r'<[^>]+>'), ' ');
+      consider(href, text);
+    }
+
+    // 匹配 JS 调用（如 bg.Go('/ahpu/...action', ...) 或 menu.url）中的 .action 路径
+    for (final match in RegExp(
+      r'''["']([^"'\s<>]*?/ahpu/[^"'\s<>]+\.action[^"'\s<>]*)["']''',
+      caseSensitive: false,
+    ).allMatches(html)) {
+      consider(match.group(1) ?? '', '');
+    }
+
+    final entries = scored.entries.toList()
+      ..sort((a, b) {
+        final byScore = b.value.compareTo(a.value);
+        return byScore != 0 ? byScore : a.key.compareTo(b.key);
+      });
+    return [for (final e in entries) e.key];
+  }
+
+  static String? _normalizeAhpuActionPath(String raw) {
+    final trimmed = raw.trim().replaceAll('&amp;', '&');
+    if (trimmed.isEmpty || trimmed.startsWith('javascript:')) return null;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null) return null;
+    var path = parsed.path;
+    final restored = parsed.hasScheme
+        ? WebVpnUrlCodec.instance.restoreUri(parsed)
+        : Uri(
+            path: path.replaceFirst(
+              RegExp(r'^/https?/webvpn[0-9a-fA-F]{32,}'),
+              '',
+            ),
+            query: parsed.hasQuery ? parsed.query : null,
+          );
+    path = restored.path;
+    if (!path.startsWith('/ahpu/') || !path.toLowerCase().contains('.action')) {
+      return null;
+    }
+    if (path.toLowerCase().contains('logout.action') ||
+        path.toLowerCase().contains('login.action')) {
+      return null;
+    }
+    return restored.hasQuery ? '$path?${restored.query}' : path;
+  }
+
+  /// 探测安工程树维 EAMS 学生菜单与候选空教室入口，将完整脱敏响应写入本机诊断日志。
+  @visibleForTesting
+  static Future<List<String>> probeAhpuClassroomMenus({
+    SessionExecutor? executor,
+  }) async {
+    final runner = executor ?? PortalSession.instance.executor;
+    final menuResponse = await runner.execute(
+      _ahpuSpec,
+      () => RequestOptions(
+        path: '$_ahpuBase/ahpu/homeExt!submenus.action?menu.id=',
+        method: 'GET',
+        responseType: ResponseType.plain,
+        headers: const {
+          'Accept': 'text/html, */*; q=0.01',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      ),
+      idempotent: true,
+    );
+    requireServiceSuccess(
+      menuResponse,
+      endpoint: 'free_classroom.eams_submenus',
+      service: 'jwxt',
+    );
+    final menuHtml = '${menuResponse.data ?? ''}';
+    final candidates = extractClassroomCandidatePaths(menuHtml);
+
+    // 跟进前 2 个最相关的候选入口页，采集表单与教学楼列表 HTML 供精准适配。
+    final probed = <String>[];
+    for (final path in candidates.take(2)) {
+      try {
+        final page = await runner.execute(
+          _ahpuSpec,
+          () => RequestOptions(
+            path: '$_ahpuBase$path',
+            method: 'GET',
+            responseType: ResponseType.plain,
+            headers: const {
+              'Accept': 'text/html, */*; q=0.01',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+          ),
+          idempotent: true,
+        );
+        if ((page.statusCode ?? 0) >= 200 && (page.statusCode ?? 0) < 300) {
+          probed.add(path);
+        }
+      } catch (error, stackTrace) {
+        _log.warning(
+          'eams_probe.entry_failed',
+          error: error,
+          stackTrace: stackTrace,
+          fields: {'stage': 'free_classroom.probe'},
+        );
+      }
+    }
+
+    _log.info(
+      'eams_probe.completed',
+      fields: {
+        'stage': 'free_classroom.probe',
+        'details': {
+          'candidate_count': candidates.length,
+          'probed_count': probed.length,
+          'candidates': candidates,
+          'probed': probed,
+        },
+      },
+    );
+    return candidates;
+  }
+
   /// 教学楼列表，按教务给的排序。
   static Future<List<Building>> listBuildings() async {
-    _ensureAdapted();
+    if (debugExecutor == null) {
+      final candidates = await probeAhpuClassroomMenus();
+      throw DiagnosticException(
+        '安工程空教室接口适配中：已采集教务菜单信息，请前往「设置 → 诊断与日志」导出日志反馈',
+        code: 'free_classroom_not_adapted',
+        stage: 'free_classroom.probe',
+        context: {
+          'service': 'jwxt',
+          'candidate_count': candidates.length,
+        },
+      );
+    }
     final rows = await _rows('jxlcx', {
       'XXXQDM': _campusCode,
       '*order': '+PX,+JXLDM',
@@ -91,7 +292,9 @@ class FreeClassroomApi {
   ///
   /// 日期不在任何学期范围内（寒暑假）时抛 [DiagnosticException] 说明原因。
   static Future<TermCalendar> calendar(DateTime date) async {
-    _ensureAdapted();
+    if (debugExecutor == null) {
+      return resolveAhpuCalendar(date);
+    }
     final key = dateKeyOf(date);
     final termRows = await _rows('gjrqcxdyxnxq', {'KSRQ': key, 'JSRQ': key});
     final termCode = termRows.isEmpty

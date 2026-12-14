@@ -854,7 +854,7 @@ void main() {
 
       expect(find.text('文德楼'), findsOneWidget);
       expect(find.text('今天'), findsOneWidget);
-      for (final label in ['1-2', '3-4', '5-6', '7-8', '9-11']) {
+      for (final label in ['1-2', '3-5', '6-7', '8-9', '10-12']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.text('所选时段全部空闲'), findsOneWidget);
@@ -1019,6 +1019,7 @@ ClassroomDay _fakeClassroomDay() {
     null,
     null,
     null,
+    null,
   ];
   final rows = <Map<String, dynamic>>[
     row('文德N101A', '多媒体教室', 1, 180, [
@@ -1033,6 +1034,7 @@ ClassroomDay _fakeClassroomDay() {
       '1_01',
       '1_01',
       '0_01',
+      '0_01',
     ]),
     row('文德N102', '多媒体教室', 1, 120, [
       '1_01',
@@ -1043,6 +1045,7 @@ ClassroomDay _fakeClassroomDay() {
       null,
       '1_04',
       '1_04',
+      null,
       null,
       null,
       null,
@@ -1061,14 +1064,16 @@ ClassroomDay _fakeClassroomDay() {
       null,
       null,
       null,
+      null,
     ]),
-    row('文德N203', '多媒体教室', 2, 90, List<String?>.filled(11, '1_02')),
+    row('文德N203', '多媒体教室', 2, 90, List<String?>.filled(12, '1_02')),
     row('文德N301', '大外部语音室', 3, 48, free),
     row('文德N302', '多媒体教室', 3, 150, [
       null,
       null,
       '1_01',
       '1_01',
+      null,
       null,
       null,
       null,
@@ -1086,7 +1091,7 @@ ClassroomDay _fakeClassroomDay() {
     date: today,
     building: building,
     calendar: calendar,
-    rooms: [for (final r in rows) Classroom.fromRow(r, 11)],
+    rooms: [for (final r in rows) Classroom.fromRow(r, 12)],
     fetchedAt: now,
   );
 }
