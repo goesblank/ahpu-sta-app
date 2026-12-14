@@ -217,7 +217,7 @@ class _TimetablePageState extends State<TimetablePage> {
     } else if (widget.focusNextWeek) {
       _controller.setViewingWeek(_controller.currentWeek + 1);
     } else if (widget.focusTomorrow) {
-      final now = DateTime.now();
+      final now = _controller.now;
       final tomorrow = DateTime(now.year, now.month, now.day + 1);
       _controller.setViewingWeek(_controller.actualWeek(tomorrow) ?? 1);
     }
@@ -301,7 +301,7 @@ class _TimetablePageState extends State<TimetablePage> {
             widget.focusTomorrowToken != oldWidget.focusTomorrowToken)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final now = DateTime.now();
+        final now = _controller.now;
         final tomorrow = DateTime(now.year, now.month, now.day + 1);
         _controller.setViewingWeek(_controller.actualWeek(tomorrow) ?? 1);
         _queuePendingChangeAlert();

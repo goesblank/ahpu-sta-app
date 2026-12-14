@@ -747,11 +747,15 @@ void main() {
       final jwxtProxied = codec.rewriteUri(
         Uri.parse('http://${CampusHosts.jwxt}/ahpu/home.action'),
       );
+      final jwxtPath = jwxtProxied.path.substring(
+        0,
+        jwxtProxied.path.lastIndexOf('/'),
+      );
       await store.runRefreshing([CampusHosts.webvpn], () async {
         await store.saveForRevision(
           jwxtProxied,
           [
-            Cookie('JSESSIONID', 'jwxt-ok')..path = '/ahpu',
+            Cookie('JSESSIONID', 'jwxt-ok')..path = jwxtPath,
             Cookie('GUESTSESSIONID', 'gateway-dropped-by-lock')..path = '/',
           ],
           generation: store.generation,
@@ -764,6 +768,7 @@ void main() {
         loaded.where((c) => c.name == 'JSESSIONID').map((c) => c.value),
         contains('jwxt-ok'),
       );
+      expect(loaded.where((c) => c.name == 'GUESTSESSIONID'), isEmpty);
     });
   });
 }

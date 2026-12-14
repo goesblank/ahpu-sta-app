@@ -2066,7 +2066,7 @@ class TimetableController extends ChangeNotifier {
     if (_jwxtExamsBaselinePending) return true;
     final at = _snapshot.syncedAt;
     if (at == null) return true;
-    final now = clock();
+    final now = DateTime.now();
     return at.year != now.year || at.month != now.month || at.day != now.day;
   }
 

@@ -121,7 +121,6 @@ class ElectricityChartSeries {
       today.month,
       today.day - (safeDays - 1),
     );
-    final tomorrowStart = DateTime(today.year, today.month, today.day + 1);
 
     final valid = <ElecReading>[
       for (final r in readings)
@@ -130,7 +129,7 @@ class ElectricityChartSeries {
 
     final inWindow = <ElecReading>[
       for (final r in valid)
-        if (!r.time.isBefore(windowStart) && r.time.isBefore(tomorrowStart)) r,
+        if (!r.time.isBefore(windowStart)) r,
     ];
 
     if (inWindow.isEmpty) {
@@ -139,7 +138,7 @@ class ElectricityChartSeries {
         days: safeDays,
         startDate: windowStart,
         endDate: today,
-        hasOlderReadings: valid.any((r) => r.time.isBefore(windowStart)),
+        hasOlderReadings: valid.isNotEmpty,
         points: const [],
         spots: const [],
         xLabels: const {},
@@ -157,8 +156,9 @@ class ElectricityChartSeries {
       lastOfDay[DateTime(r.time.year, r.time.month, r.time.day)] = r;
     }
 
+    final lastDay = lastOfDay.keys.reduce((a, b) => a.isAfter(b) ? a : b);
     final start = windowStart;
-    final end = today;
+    final end = lastDay.isAfter(today) ? lastDay : today;
     int calendarDaysBetween(DateTime from, DateTime to) => DateTime.utc(
       to.year,
       to.month,
