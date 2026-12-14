@@ -45,6 +45,10 @@ final _webplusItemPattern = RegExp(
   r'''<(?:li|tr|div)\b[^>]*>([\s\S]*?<a\b[^>]*href=["'][^"']*?/c\d+a\d+/page\.htm[^"']*["'][^>]*>[\s\S]*?</a>[\s\S]*?)</(?:li|tr|div)>''',
   caseSensitive: false,
 );
+final _llinkTableItemPattern = RegExp(
+  r'''<td\b[^>]*class=["'][^"']*\bllink\b[^"']*["'][^>]*>\s*<table\b[^>]*>([\s\S]*?)</table>''',
+  caseSensitive: false,
+);
 final _datePattern = RegExp(r'\b(20\d{2}-\d{2}-\d{2})\b');
 final _wzlyPattern = RegExp(
   r'''<td\b[^>]*class=["'][^"']*\bwzly\b[^"']*["'][^>]*>([\s\S]*?)</td>''',
@@ -465,6 +469,60 @@ BulletinListPage parseBulletinPage(
             officialCategory: currentUri.host == CampusHosts.jwc
                 ? '教务通知'
                 : '校内动态',
+            publisher: publisher.isNotEmpty ? publisher : defaultPublisher,
+            publishedAt: date,
+          ),
+        ),
+      );
+    }
+  }
+
+  // 安工程「媒体聚焦」等外链汇总栏目：位于 `<td class="llink"><table>...</table></td>` 内，
+  // 链接多指向新华网、人民日报等外部新闻页而非 `/c...a.../page.htm`。
+  if (items.isEmpty) {
+    final defaultPublisher =
+        currentUri.host == CampusHosts.jwc ? '教务处' : '安徽工程大学';
+    final categoryLabel = currentUri.path.contains('/3402/') ? '媒体聚焦' : '校内动态';
+    for (final rowMatch in _llinkTableItemPattern.allMatches(html)) {
+      final row = rowMatch.group(1) ?? '';
+      RegExpMatch? articleAnchor;
+      for (final anchor in _anchorPattern.allMatches(row)) {
+        final attrs = _attributes(anchor.group(1) ?? '');
+        final href = _decodeHtml(attrs['href'] ?? '').trim();
+        if (href.isEmpty ||
+            href.startsWith('#') ||
+            href.toLowerCase().startsWith('javascript:')) {
+          continue;
+        }
+        articleAnchor = anchor;
+        break;
+      }
+      if (articleAnchor == null) continue;
+
+      final attrs = _attributes(articleAnchor.group(1) ?? '');
+      final href = _decodeHtml(attrs['href'] ?? '').trim();
+      final url = currentUri.resolve(href);
+      if (url.scheme != 'http' && url.scheme != 'https') continue;
+      final id = _articleId(url);
+      if (id.isEmpty || !seenIds.add(id)) continue;
+
+      final title = _decodeHtml(
+        attrs['title'] ?? _plainText(articleAnchor.group(2) ?? ''),
+      ).trim();
+      if (title.isEmpty) continue;
+
+      final publisher = _plainText(
+        _wzlyPattern.firstMatch(row)?.group(1) ?? '',
+      ).trim();
+      final date = _datePattern.firstMatch(row)?.group(1) ?? '';
+
+      items.add(
+        tagBulletin(
+          Bulletin(
+            id: id,
+            title: title,
+            url: url.toString(),
+            officialCategory: categoryLabel,
             publisher: publisher.isNotEmpty ? publisher : defaultPublisher,
             publishedAt: date,
           ),

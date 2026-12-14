@@ -1,6 +1,7 @@
 // 公告接口、模型与控制器单元测试。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -195,6 +196,59 @@ void main() {
       final result = await api.fetch();
       expect(result.notModified, isFalse);
       expect(result.items, isEmpty);
+    });
+
+    test('未配置自有后端时零服务器直连 GitHub 静态公告 JSON（含 304 与 404 处理）', () async {
+      debugApiBaseOverride = '';
+      var status = 200;
+      final adapter = FakeAdapter((req) {
+        if (status == 304) return ResponseBody.fromString('', 304);
+        if (status == 404) return ResponseBody.fromString('Not Found', 404);
+        return ResponseBody.fromString(
+          jsonEncode({
+            'version': 1,
+            'items': [
+              {'id': 'gh-1', 'title': '使用说明', 'pinned': true},
+            ],
+          }),
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['text/plain; charset=utf-8'],
+            'etag': ['"gh-v1"'],
+          },
+        );
+      });
+      final githubDio = Dio()..httpClientAdapter = adapter;
+      final api = AnnouncementApi(githubDio: githubDio);
+      addTearDown(api.close);
+
+      final first = await api.fetch();
+      expect(first.notModified, isFalse);
+      expect(first.items?.single.id, 'gh-1');
+      expect(first.etag, '"gh-v1"');
+      expect(
+        adapter.requests.single.uri.toString(),
+        kGithubAnnouncementEndpoint,
+      );
+      expect(adapter.requests.single.headers['Authorization'], isNull);
+      expect(adapter.requests.single.headers['Cookie'], isNull);
+
+      status = 304;
+      final second = await api.fetch(etag: '"gh-v1"');
+      expect(second.notModified, isTrue);
+      expect(adapter.requests.last.headers['If-None-Match'], '"gh-v1"');
+
+      status = 404;
+      final missing = await api.fetch();
+      expect(missing.notModified, isFalse);
+      expect(missing.items, isEmpty);
+    });
+
+    test('仓库根目录 announcements.json 格式合法且可解析', () {
+      final raw = File('announcements.json').readAsStringSync();
+      final parsed = parseAnnouncementResponse(raw);
+      expect(parsed, isNotEmpty);
+      expect(parsed.first.title, isNotEmpty);
     });
   });
 

@@ -44,6 +44,11 @@ String get kContributorsEndpoint =>
 String get kAnnouncementEndpoint =>
     kHasOwnedApi ? '$kApiBase/announcement' : '';
 
+/// 零服务器 GitHub 静态公告地址（托管于仓库主分支 `announcements.json`，不携带任何个人凭据）。
+String get kGithubAnnouncementEndpoint => kHasGithubRelease
+    ? 'https://raw.githubusercontent.com/$kGithubReleaseOwner/$kGithubReleaseRepo/main/announcements.json'
+    : '';
+
 /// 课表 WakeUp 分享口令生成接口。
 String get kTimetableWakeupEndpoint =>
     kHasOwnedApi ? '$kApiBase/timetable/wakeup-share' : '';

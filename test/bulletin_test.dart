@@ -322,6 +322,31 @@ void main() {
       expect(xwzxPage.items.single.id, 'c3403a284563');
       expect(xwzxPage.items.single.publisher, '科技处');
       expect(xwzxPage.items.single.publishedAt, '2026-12-11');
+
+      const mediaHtml = '''
+      <table id="newslist">
+        <tbody><tr>
+          <td class="llink">
+            <table><tbody><tr>
+              <td align="left" class="wzly">新华网</td>
+              <td align="left"><a href="https://example.invalid/news/1.html" target="_blank" title="媒体报道标题">媒体报道...</a></td>
+              <td align="left"><span>2026-03-18</span></td>
+            </tr></tbody></table>
+          </td>
+        </tr></tbody>
+      </table>
+      ''';
+      final mediaPage = parseBulletinPage(
+        mediaHtml,
+        currentUri: Uri.parse('https://${CampusHosts.www}/xwzx/3402/list.htm'),
+        pageNumber: 1,
+      );
+      expect(mediaPage.items, hasLength(1));
+      expect(mediaPage.items.single.title, '媒体报道标题');
+      expect(mediaPage.items.single.publisher, '新华网');
+      expect(mediaPage.items.single.officialCategory, '媒体聚焦');
+      expect(mediaPage.items.single.publishedAt, '2026-03-18');
+      expect(mediaPage.items.single.url, 'https://example.invalid/news/1.html');
     });
   });
 
