@@ -398,6 +398,9 @@ internal object AppIconStore {
         "mascot" to "MascotIcon",
         "mascot_color" to "MascotColorIcon",
         "starry" to "StarryIcon",
+        "crest_ivory" to "CrestIvoryIcon",
+        "crest_crimson" to "CrestCrimsonIcon",
+        "crest_minimal" to "CrestMinimalIcon",
     )
 
     fun isBuiltin(id: String): Boolean = aliases.containsKey(id)
@@ -421,6 +424,9 @@ internal object AppIconStore {
         "mascot" -> R.mipmap.ic_launcher_mascot
         "mascot_color" -> R.mipmap.ic_launcher_mascot_color
         "starry" -> R.mipmap.ic_launcher_starry
+        "crest_ivory" -> R.mipmap.ic_launcher_crest_ivory
+        "crest_crimson" -> R.mipmap.ic_launcher_crest_crimson
+        "crest_minimal" -> R.mipmap.ic_launcher_crest_minimal
         else -> R.mipmap.ic_launcher
     }
 
@@ -940,8 +946,8 @@ internal object AppIconStore {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
         return ShortcutInfo.Builder(context, shortcutId)
-            .setShortLabel("NUIST++")
-            .setLongLabel("NUIST++ 自定义图标")
+            .setShortLabel("AHPU++")
+            .setLongLabel("AHPU++ 自定义图标")
             .setIcon(Icon.createWithBitmap(bitmap))
             .setIntent(intent)
             // 官方要求 activity 自身提供 MAIN + LAUNCHER；绑定当前 enabled 的 alias，避免切换后失效。

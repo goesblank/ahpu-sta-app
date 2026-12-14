@@ -4,4 +4,7 @@
     <color name="ic_launcher_mascot_background">#FFFFFF</color>
     <color name="ic_launcher_mascot_color_background">#FFFFFF</color>
     <color name="ic_launcher_starry_background">#FFFFFF</color>
+    <color name="ic_launcher_crest_ivory_background">#F8F5EB</color>
+    <color name="ic_launcher_crest_crimson_background">#91281F</color>
+    <color name="ic_launcher_crest_minimal_background">#B23C24</color>
 </resources>

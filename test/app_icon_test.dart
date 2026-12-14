@@ -162,6 +162,9 @@ void main() {
       AppIconIds.mascotColor,
       AppIconIds.alt,
       AppIconIds.starry,
+      AppIconIds.crestIvory,
+      AppIconIds.crestCrimson,
+      AppIconIds.crestMinimal,
     ]);
     for (final choice in appIconChoices) {
       final state = AppIconState.fromPlatform({
@@ -176,7 +179,7 @@ void main() {
     );
   });
 
-  testWidgets('窄屏大字号内置五款图标自动换行不溢出并支持切换', (tester) async {
+  testWidgets('窄屏大字号内置八款图标自动换行不溢出、支持切换且不展示快捷方式创建入口', (tester) async {
     tester.view.physicalSize = const Size(640, 1280);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -195,10 +198,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('自定义桌面图标'), findsNothing);
+    expect(find.byKey(const Key('app_icon_choose_image')), findsNothing);
+    expect(find.byKey(const Key('app_icon_pin_custom')), findsNothing);
+
     for (final choice in appIconChoices) {
-      final rect = tester.getRect(
-        find.byKey(ValueKey('app_icon_choice_${choice.id}')),
-      );
+      final finder = find.byKey(ValueKey('app_icon_choice_${choice.id}'));
+      await tester.ensureVisible(finder);
+      final rect = tester.getRect(finder);
       expect(rect.left, greaterThanOrEqualTo(0));
       expect(rect.right, lessThanOrEqualTo(320));
     }
@@ -210,11 +217,13 @@ void main() {
     expect(controller.state.builtinId, AppIconIds.alt);
     expect(find.text('已切换为「齿轮」图标'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('app_icon_choice_starry')));
+    final ivory = find.byKey(const ValueKey('app_icon_choice_crest_ivory'));
+    await tester.ensureVisible(ivory);
+    await tester.tap(ivory);
     await tester.pumpAndSettle();
-    expect(bridge.builtinIds, [AppIconIds.alt, AppIconIds.starry]);
-    expect(controller.state.builtinId, AppIconIds.starry);
-    expect(find.text('已切换为「星空」图标'), findsOneWidget);
+    expect(bridge.builtinIds, [AppIconIds.alt, AppIconIds.crestIvory]);
+    expect(controller.state.builtinId, AppIconIds.crestIvory);
+    expect(find.text('已切换为「素雅校徽」图标'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -240,127 +249,28 @@ void main() {
     expect(bridge.settingsCalls, 0);
   });
 
-  testWidgets('无法读取权限的手机也先引导，取消不选图，打开设置后再次检查再选图', (tester) async {
-    final bridge = _FakeBridge();
-    final controller = AppIconController(bridge: bridge);
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(home: AppIconPage(controller: controller)),
-    );
-    await tester.pumpAndSettle();
-    final choose = find.byKey(const Key('app_icon_choose_image'));
-    await tester.ensureVisible(choose);
-    await tester.tap(choose);
-    await tester.pumpAndSettle();
-    expect(find.text('开启桌面快捷方式'), findsOneWidget);
-    await tester.tap(find.text('暂不开启'));
-    await tester.pumpAndSettle();
-    expect(bridge.pickCalls, 0);
-    expect(bridge.settingsCalls, 0);
-    await tester.tap(choose);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('去开启权限'));
-    await tester.pumpAndSettle();
-    expect(bridge.settingsCalls, 1);
-    expect(bridge.pickCalls, 0);
-    await tester.tap(choose);
-    await tester.pumpAndSettle();
-    expect(bridge.permissionCalls, 3);
-    expect(bridge.pickCalls, 1);
-    expect(bridge.setCustomCalls, 0);
-    expect(bridge.pinCalls, 0);
-  });
-
-  testWidgets('已授权手机首次添加保存图片仍展示引导并打开设置，再次操作才请求添加', (tester) async {
-    final bridge = _FakeBridge(state: _state(customIcon: _wideImage()))
-      ..permission = true;
-    final controller = AppIconController(bridge: bridge);
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(home: AppIconPage(controller: controller)),
-    );
-    await tester.pumpAndSettle();
-    final pin = find.byKey(const Key('app_icon_pin_custom'));
-    await tester.ensureVisible(pin);
-    await tester.tap(pin);
-    await tester.pumpAndSettle();
-    expect(find.text('开启桌面快捷方式'), findsOneWidget);
-    expect(bridge.pinCalls, 0);
-    await tester.tap(find.text('去开启权限'));
-    await tester.pumpAndSettle();
-    expect(bridge.settingsCalls, 1);
-    expect(bridge.pinCalls, 0);
-    await tester.tap(pin);
-    await tester.pumpAndSettle();
-    expect(bridge.permissionCalls, 2);
-    expect(bridge.pinCalls, 1);
-    expect(bridge.pickCalls, 0);
-  });
-
-  testWidgets('打开设置后仍未授权继续引导，授权后重新检查并允许添加', (tester) async {
-    final bridge = _FakeBridge(state: _state(customIcon: _wideImage()))
-      ..permission = false;
-    final controller = AppIconController(bridge: bridge);
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(home: AppIconPage(controller: controller)),
-    );
-    await tester.pumpAndSettle();
-    final pin = find.byKey(const Key('app_icon_pin_custom'));
-    await tester.ensureVisible(pin);
-    await tester.tap(pin);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('去开启权限'));
-    await tester.pumpAndSettle();
-    await tester.tap(pin);
-    await tester.pumpAndSettle();
-    expect(find.text('开启桌面快捷方式'), findsOneWidget);
-    expect(bridge.pinCalls, 0);
-    await tester.tap(find.text('暂不开启'));
-    await tester.pumpAndSettle();
-    bridge.permission = true;
-    await tester.tap(pin);
-    await tester.pumpAndSettle();
-    expect(bridge.permissionCalls, 3);
-    expect(bridge.settingsCalls, 1);
-    expect(bridge.pinCalls, 1);
-  });
-
-  testWidgets('权限查询和设置打开失败可重试，失败期间不选择图片或添加', (tester) async {
+  testWidgets('内置图标切换失败后展示提示并支持原位重试', (tester) async {
     final bridge = _FakeBridge()
-      ..permissionError = const AppIconBridgeException('platform_error');
+      ..builtinError = const AppIconBridgeException('icon_failed');
     final controller = AppIconController(bridge: bridge);
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(home: AppIconPage(controller: controller)),
     );
     await tester.pumpAndSettle();
-    final choose = find.byKey(const Key('app_icon_choose_image'));
-    await tester.ensureVisible(choose);
-    await tester.tap(choose);
+
+    final crimson = find.byKey(const ValueKey('app_icon_choice_crest_crimson'));
+    await tester.ensureVisible(crimson);
+    await tester.tap(crimson);
     await tester.pumpAndSettle();
-    expect(find.text('无法检查桌面快捷方式权限，请稍后重试'), findsWidgets);
-    expect(find.text('开启桌面快捷方式'), findsNothing);
-    expect(bridge.settingsCalls, 0);
-    bridge.permissionError = null;
-    bridge.settingsOpened = false;
+    expect(find.text('图标保存失败，请稍后重试'), findsWidgets);
+    expect(controller.state.builtinId, AppIconIds.defaultIcon);
+
+    bridge.builtinError = null;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('去开启权限'));
-    await tester.pumpAndSettle();
-    expect(bridge.settingsCalls, 1);
-    expect(bridge.pickCalls, 0);
-    bridge.settingsOpened = true;
-    await tester.tap(find.text('重试'));
-    await tester.pumpAndSettle();
-    expect(find.text('开启桌面快捷方式'), findsOneWidget);
-    await tester.tap(find.text('去开启权限'));
-    await tester.pumpAndSettle();
-    expect(bridge.settingsCalls, 2);
-    await tester.tap(choose);
-    await tester.pumpAndSettle();
-    expect(bridge.pickCalls, 1);
-    expect(bridge.pinCalls, 0);
+    expect(controller.state.builtinId, AppIconIds.crestCrimson);
+    expect(find.text('已切换为「绯红校徽」图标'), findsOneWidget);
   });
 
   test('删除图片失败可重试，成功保留内置图标与已固定快捷方式状态', () async {
@@ -385,29 +295,6 @@ void main() {
     expect(controller.state.customPinned, isTrue);
     expect(controller.state.pending, isFalse);
     expect(bridge.clearCalls, 2);
-  });
-
-  testWidgets('删除上次图片后隐藏删除按钮并禁用直接添加', (tester) async {
-    final bridge = _FakeBridge(state: _state(customIcon: _wideImage()));
-    final controller = AppIconController(bridge: bridge);
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(home: AppIconPage(controller: controller)),
-    );
-    await tester.pumpAndSettle();
-    final delete = find.byKey(const Key('app_icon_delete_custom'));
-    await tester.ensureVisible(delete);
-    await tester.tap(delete);
-    await tester.pumpAndSettle();
-    expect(bridge.clearCalls, 1);
-    expect(delete, findsNothing);
-    expect(find.text('已删除上次图片'), findsOneWidget);
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const Key('app_icon_pin_custom')))
-          .onPressed,
-      isNull,
-    );
   });
 
   test('控制器失败后可用同一实例重试并恢复', () async {

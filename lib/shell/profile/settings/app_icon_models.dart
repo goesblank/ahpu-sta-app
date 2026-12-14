@@ -7,6 +7,9 @@ abstract final class AppIconIds {
   static const mascot = 'mascot';
   static const mascotColor = 'mascot_color';
   static const starry = 'starry';
+  static const crestIvory = 'crest_ivory';
+  static const crestCrimson = 'crest_crimson';
+  static const crestMinimal = 'crest_minimal';
 }
 
 /// 一个内置图标的展示信息。
@@ -49,6 +52,21 @@ const appIconChoices = <AppIconChoice>[
     label: '星空',
     assetPath: 'assets/images/app_icon_starry.png',
   ),
+  AppIconChoice(
+    id: AppIconIds.crestIvory,
+    label: '素雅校徽',
+    assetPath: 'assets/images/app_icon_crest_ivory.png',
+  ),
+  AppIconChoice(
+    id: AppIconIds.crestCrimson,
+    label: '绯红校徽',
+    assetPath: 'assets/images/app_icon_crest_crimson.png',
+  ),
+  AppIconChoice(
+    id: AppIconIds.crestMinimal,
+    label: '朱红校徽',
+    assetPath: 'assets/images/app_icon_crest_minimal.png',
+  ),
 ];
 
 /// 原生端返回的图标状态。字段全部做了防御性解析，避免版本不一致时页面崩溃。
@@ -86,6 +104,9 @@ class AppIconState {
     AppIconIds.mascot,
     AppIconIds.mascotColor,
     AppIconIds.starry,
+    AppIconIds.crestIvory,
+    AppIconIds.crestCrimson,
+    AppIconIds.crestMinimal,
   };
 
   /// 不支持平台时的保守状态。
