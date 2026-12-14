@@ -74,8 +74,8 @@ class FreeClassroomMobilePage extends StatefulWidget {
 class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
   static final _log = AppLog.logger('mini_apps.free_classroom.mobile');
 
-  late final WebViewController _controller;
-  late final WebDiagnostics _diagnostics;
+  WebViewController? _controller;
+  WebDiagnostics? _diagnostics;
   final _vpn = CampusWebVpn.instance.register(useCampusVpn: false);
 
   bool _portalBound = true;
@@ -88,7 +88,16 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
+    unawaited(_start());
+  }
+
+  /// 仅在确认进入网页视图时按需初始化 WebViewController，
+  /// 避免未绑定门户展示引导页或测试环境无平台实现时提前构造 WebView。
+  WebViewController _ensureController() {
+    final existing = _controller;
+    if (existing != null) return existing;
+    late final WebViewController created;
+    created = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(
@@ -105,13 +114,13 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
               request.url,
             );
             if (normalized != null) {
-              unawaited(_controller.loadRequest(Uri.parse(normalized)));
+              unawaited(created.loadRequest(Uri.parse(normalized)));
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
           },
           onWebResourceError: (error) {
-            _diagnostics.resourceError(error);
+            _diagnostics?.resourceError(error);
             if (error.isForMainFrame == false || !mounted) return;
             final url = error.url;
             if (url != null) {
@@ -119,7 +128,7 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
                 url,
               );
               if (normalized != null) {
-                unawaited(_controller.loadRequest(Uri.parse(normalized)));
+                unawaited(created.loadRequest(Uri.parse(normalized)));
                 return;
               }
             }
@@ -127,22 +136,23 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
               _error = '移动教务加载失败，请检查网络或切换校内外选路后重试';
             });
           },
-          onHttpError: (error) => _diagnostics.httpError(error),
+          onHttpError: (error) => _diagnostics?.httpError(error),
           onPageStarted: (url) {
-            _diagnostics.pageStarted(url);
+            _diagnostics?.pageStarted(url);
             if (mounted && _error != null) {
               setState(() => _error = null);
             }
           },
           onUrlChange: (_) => unawaited(_refreshCanGoBack()),
           onPageFinished: (url) {
-            _diagnostics.pageFinished(url);
+            _diagnostics?.pageFinished(url);
             unawaited(_refreshCanGoBack());
           },
         ),
       );
-    _diagnostics = WebDiagnostics(_controller, scope: 'free_classroom.mobile');
-    unawaited(_start());
+    _controller = created;
+    _diagnostics = WebDiagnostics(created, scope: 'free_classroom.mobile');
+    return created;
   }
 
   Future<void> _start({bool allowUnbound = false}) async {
@@ -168,8 +178,9 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
     }
     setState(() => _portalBound = true);
 
+    final controller = _ensureController();
     try {
-      await _diagnostics.attach();
+      await _diagnostics?.attach();
     } catch (error, stackTrace) {
       _log.warning(
         'diagnostics.attach_failed',
@@ -223,7 +234,7 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
 
     if (!mounted) return;
     setState(() => _preparing = false);
-    await _controller.loadRequest(entryUri);
+    await controller.loadRequest(entryUri);
   }
 
   Future<void> _goBindPortal() async {
@@ -233,8 +244,10 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
   }
 
   Future<void> _refreshCanGoBack() async {
+    final controller = _controller;
+    if (controller == null) return;
     try {
-      final can = await _controller.canGoBack();
+      final can = await controller.canGoBack();
       if (mounted && can != _canGoBack) {
         setState(() => _canGoBack = can);
       }
@@ -245,23 +258,26 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
 
   Future<void> _goHome() async {
     final uri = _entryUri;
-    if (uri == null) {
+    final controller = _controller;
+    if (uri == null || controller == null) {
       await _start(allowUnbound: true);
       return;
     }
     setState(() => _error = null);
-    await _controller.loadRequest(uri);
+    await controller.loadRequest(uri);
   }
 
   Future<void> _reload() async {
+    final controller = _controller;
+    if (controller == null) return;
     setState(() => _error = null);
-    await _controller.reload();
+    await controller.reload();
   }
 
   @override
   void dispose() {
     unawaited(_vpn.release());
-    _diagnostics.dispose();
+    _diagnostics?.dispose();
     super.dispose();
   }
 
@@ -269,14 +285,23 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final controller = _controller;
     return PopScope(
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final navigator = Navigator.of(context);
+        final active = _controller;
+        if (active == null) {
+          if (mounted) {
+            setState(() => _canGoBack = false);
+            navigator.pop();
+          }
+          return;
+        }
         unawaited(() async {
-          if (await _controller.canGoBack()) {
-            await _controller.goBack();
+          if (await active.canGoBack()) {
+            await active.goBack();
             await _refreshCanGoBack();
           } else if (mounted) {
             setState(() => _canGoBack = false);
@@ -352,7 +377,7 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
                       ),
                     ),
                   Expanded(
-                    child: _preparing
+                    child: _preparing || controller == null
                         ? Center(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -375,7 +400,7 @@ class _FreeClassroomMobilePageState extends State<FreeClassroomMobilePage> {
                               ],
                             ),
                           )
-                        : WebViewWidget(controller: _controller),
+                        : WebViewWidget(controller: controller),
                   ),
                 ],
               ),
