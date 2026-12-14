@@ -404,10 +404,15 @@ internal object AppIconStore {
 
     private val iconBitmaps = mutableMapOf<Int, Bitmap>()
 
-    /** 小组件使用当前启用的桌面入口，使系统任务的启动组件携带所选图标。 */
+    /** 小组件使用当前启用的桌面入口，使系统任务的启动组件携带所选图标；后台冷启动状态异常时回退默认入口避免崩溃。 */
     @Synchronized
-    fun currentLauncherComponent(context: Context): ComponentName =
-        aliasComponent(context, checkNotNull(currentBuiltin(context)) { "没有唯一启用的内置图标入口" })
+    fun currentLauncherComponent(context: Context): ComponentName {
+        val active = currentBuiltin(context) ?: run {
+            val stored = prefs(context).getString(KEY_BUILTIN, null)?.takeIf(::isBuiltin)
+            stored ?: "default"
+        }
+        return aliasComponent(context, active)
+    }
 
     /** 从实际启用的桌面入口读取当前内置图标资源。 */
     @Synchronized

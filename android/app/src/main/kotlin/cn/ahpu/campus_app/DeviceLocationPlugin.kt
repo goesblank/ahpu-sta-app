@@ -39,6 +39,7 @@ class DeviceLocationPlugin :
     private var activityBinding: ActivityPluginBinding? = null
     private var pendingPermission: MethodChannel.Result? = null
     private var watchListeners: List<LocationListener> = emptyList()
+    private val activeGetCurrentCancellers = mutableListOf<() -> Unit>()
 
     private val manager: LocationManager?
         get() = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -54,6 +55,8 @@ class DeviceLocationPlugin :
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
+        cancelActiveGetCurrent()
+        main.removeCallbacksAndMessages(null)
         stopWatching()
     }
 
@@ -70,6 +73,9 @@ class DeviceLocationPlugin :
     override fun onDetachedFromActivity() {
         activityBinding?.removeRequestPermissionsResultListener(this)
         activityBinding = null
+        val pending = pendingPermission
+        pendingPermission = null
+        pending?.error("no_activity", "页面已关闭，无法请求定位权限", null)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -199,13 +205,26 @@ class DeviceLocationPlugin :
         var finished = false
         val listeners = mutableListOf<LocationListener>()
         lateinit var timeout: Runnable
+        lateinit var cancelHandle: () -> Unit
+        fun cleanup() {
+            main.removeCallbacks(timeout)
+            listeners.forEach { manager.removeUpdates(it) }
+            activeGetCurrentCancellers.remove(cancelHandle)
+        }
         fun finish(location: Location?) {
             if (finished) return
             finished = true
-            main.removeCallbacks(timeout)
-            listeners.forEach { manager.removeUpdates(it) }
+            cleanup()
             result.success(location?.let(::encode))
         }
+        cancelHandle = {
+            if (!finished) {
+                finished = true
+                main.removeCallbacks(timeout)
+                listeners.forEach { manager.removeUpdates(it) }
+            }
+        }
+        activeGetCurrentCancellers.add(cancelHandle)
         timeout = Runnable { finish(null) }
         for (provider in providers) {
             val listener = SimpleListener { location -> finish(location) }
@@ -217,6 +236,11 @@ class DeviceLocationPlugin :
             }
         }
         main.postDelayed(timeout, timeoutMs)
+    }
+
+    private fun cancelActiveGetCurrent() {
+        activeGetCurrentCancellers.toList().forEach { it() }
+        activeGetCurrentCancellers.clear()
     }
 
     @Suppress("MissingPermission")

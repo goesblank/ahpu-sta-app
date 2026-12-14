@@ -315,7 +315,7 @@ internal class TimetableWeekWidgetContent(
 
     /** 列的总权重固定为可见节数；由 Launcher 给每个块分配真实高度。 */
     private fun slot(span: Int, content: RemoteViews? = null, margin: Int = 0): RemoteViews =
-        views(weekSlotLayouts[span - 1]).apply {
+        views(weekSlotLayouts[(span - 1).coerceIn(0, weekSlotLayouts.lastIndex)]).apply {
             if (content != null) {
                 if (margin != 0) setViewPadding(R.id.wg_week_slot_content, margin, margin, margin, margin)
                 addView(R.id.wg_week_slot_content, content)
@@ -380,7 +380,7 @@ private class WeekPixels(size: SizeF, private val density: Float, private val pl
     fun x(column: Int) = periodWidth + ((width - periodWidth) * column / plan.weekdays.size.toFloat()).roundToInt()
 }
 
-// RemoteViews 不能动态设置 layout_weight。模板的权重对应 1 至 11 节。
+// RemoteViews 不能动态设置 layout_weight。模板的权重对应 1 至 12 节。
 private val weekSlotLayouts = intArrayOf(
     R.layout.widget_timetable_week_slot,
     R.layout.widget_timetable_week_slot_2,
@@ -393,6 +393,7 @@ private val weekSlotLayouts = intArrayOf(
     R.layout.widget_timetable_week_slot_9,
     R.layout.widget_timetable_week_slot_10,
     R.layout.widget_timetable_week_slot_11,
+    R.layout.widget_timetable_week_slot_12,
 )
 
 private fun RemoteViews.visible(id: Int, visible: Boolean) = setViewVisibility(id, if (visible) View.VISIBLE else View.GONE)
