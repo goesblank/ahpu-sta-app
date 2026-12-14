@@ -1419,7 +1419,10 @@ class _CampusMapPageState extends State<CampusMapPage>
                       key: const ValueKey('campus-map-sheet'),
                       controller: _sheet,
                       initialChildSize: .33,
-                      minChildSize: 0,
+                      minChildSize: _minSheetSize(
+                        constraints.maxHeight,
+                        safe.bottom,
+                      ),
                       maxChildSize: _sheetMaxSize = _maxSheetSize(
                         constraints.maxHeight,
                         safe.bottom,
@@ -1471,11 +1474,15 @@ class _CampusMapPageState extends State<CampusMapPage>
                                             button: true,
                                             child: InkWell(
                                               onTap: () => _expandSheet(
-                                                _sheet.size < .5 ? .88 : .33,
+                                                _sheet.size < .2
+                                                    ? .33
+                                                    : (_sheet.size < .5
+                                                          ? _sheetMaxSize
+                                                          : .33),
                                               ),
                                               child: SizedBox(
-                                                width: 64,
-                                                height: 28,
+                                                width: 96,
+                                                height: 32,
                                                 child: Center(
                                                   child: Container(
                                                     width: 36,
@@ -1546,9 +1553,8 @@ class _CampusMapPageState extends State<CampusMapPage>
                         return Positioned(
                           left: 16,
                           bottom:
-                              safe.bottom +
-                              12 +
-                              (size < .02 ? 0 : size * constraints.maxHeight),
+                              max(safe.bottom, size * constraints.maxHeight) +
+                              12,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1893,12 +1899,19 @@ class _CampusMapPageState extends State<CampusMapPage>
       _category == null &&
       _search.text.trim().isEmpty;
 
+  /// 面板收起时的最小可见高度（占屏比例）：始终保留圆角顶边与拖动手柄，
+  /// 避免拉到底部变为 0 像素后无法再次上拉或点击展开。
+  double _minSheetSize(double screenHeight, double bottomInset) {
+    if (screenHeight <= 0) return .08;
+    return ((bottomInset + 44.0) / screenHeight).clamp(.06, .16);
+  }
+
   /// 面板最大高度（占屏比例）：总览时 = 拖动条 + 内容 + 底部留白，
   /// 夹在 [.33, .88] 之间；其余情况保持 .88。
   double _maxSheetSize(double screenHeight, double bottomInset) {
     final content = _homeContentHeight;
     if (!_isHomePanel || content == null || screenHeight <= 0) return .88;
-    const handle = 28.0, bottomPadding = 24.0;
+    const handle = 32.0, bottomPadding = 24.0;
     final fraction =
         (handle + content + bottomPadding + bottomInset) / screenHeight;
     return fraction.clamp(.33, .88);
