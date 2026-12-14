@@ -88,7 +88,7 @@ void _load({
   _c.debugSetSnapshot(
     TimetableSnapshot(
       courses: jwxt,
-      periods: TimetableController.defaultPeriods(),
+      periods: TimetableController.legacyDefaultPeriods(),
       settings: TimetableSettings(
         termStartDate: _termStart,
         showExams: showExams,

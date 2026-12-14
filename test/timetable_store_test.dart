@@ -1117,7 +1117,7 @@ void main() {
         await c.deleteScheduleEvent('o1');
         expect(
           c.lastVisibleItemEndToday(now: now),
-          const TimeOfDayMinutes(9, 40),
+          const TimeOfDayMinutes(9, 35),
         );
         expect(c.lastVisibleItemEndToday(now: DateTime(2026, 9, 9, 7)), isNull);
       },

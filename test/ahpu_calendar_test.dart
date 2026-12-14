@@ -167,7 +167,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('全部成绩'));
+      await tester.tap(find.text('全部成绩').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('体测成绩'));
       await tester.pumpAndSettle();

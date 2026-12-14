@@ -1216,7 +1216,7 @@ void main() {
         expect(item.name, kind == CourseKind.pe ? '体育·篮球' : '体育（3）');
         expect(
           item.end,
-          DateTime(2026, 9, 7 + i, 9, kind == CourseKind.standard ? 40 : 30),
+          DateTime(2026, 9, 7 + i, 9, kind == CourseKind.standard ? 35 : 30),
         );
       }
     });
@@ -1427,7 +1427,7 @@ void main() {
         formatDate(mon2),
       ).singleWhere((item) => item['name'] == '小组讨论');
       expect(item['kind'], 'schedule');
-      expect([item['startNode'], item['endNode']], [5, 6]);
+      expect([item['startNode'], item['endNode']], [6, 7]);
       expect(item['weekTag'], isNull);
     });
 

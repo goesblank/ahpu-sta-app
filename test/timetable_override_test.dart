@@ -1344,8 +1344,8 @@ void main() {
               week: week,
               scope: MoveScope.thisWeek,
             );
-        expect((await mv(1, 11, 1)).error, MoveError.pastLastPeriod);
-        expect((await mv(1, 10, 1)).status, MoveStatus.moved);
+        expect((await mv(1, 12, 1)).error, MoveError.pastLastPeriod);
+        expect((await mv(1, 11, 1)).status, MoveStatus.moved);
         expect((await mv(8, 1, 2)).error, MoveError.invalidTarget);
         expect((await mv(1, 0, 2)).error, MoveError.invalidTarget);
         expect((await mv(1, 1, 12)).error, MoveError.notInWeek);

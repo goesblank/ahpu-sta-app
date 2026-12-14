@@ -1019,7 +1019,7 @@ class TimetableSettings {
     termCode: '${json['termCode'] ?? ''}',
     termStartDate: _parseDate(json['termStartDate']?.toString()),
     maxWeeks: _asInt(json['maxWeeks']) ?? 30,
-    nodesPerDay: _asInt(json['nodesPerDay']) ?? 11,
+    nodesPerDay: _asInt(json['nodesPerDay']) ?? 12,
     periodHeight: _parsePeriodHeight(json['periodHeight']),
     cellRadius: (json['cellRadius'] as num?)?.toDouble() ?? 4,
     showSaturday: json['showSaturday'] != false,

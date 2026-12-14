@@ -713,7 +713,7 @@ void _expectResult(Object? result) {
     case StudentInfo info:
       expect(info.user.studentId, '202512340001');
       expect(info.user.categoryName, '学生/本科生');
-      expect(info.semester, isNull);
+      expect(info.semester, isNotNull);
     case List<ElecOption> options:
       expect(options.single.value, 'mock-campus');
     case LibraryResultPage<LibraryLoan> loans:
