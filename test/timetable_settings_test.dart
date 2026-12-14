@@ -120,7 +120,7 @@ void main() {
         'showLocation': true,
         'showTeacher': true,
         'showPeriod': true,
-        'nodesPerDay': 11,
+        'nodesPerDay': 12,
         'weekStartsSunday': false,
         'showGridLines': true,
         'headerTextSize': 11,

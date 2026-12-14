@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 
+import '../../core/schedule/ahpu_calendar.dart';
 import 'timetable_date_edits.dart';
 
 /// 课程的教学类型；未显式指定时沿用教务实验标记与体育识别规则。
@@ -558,7 +559,7 @@ class TimetableSettings {
     this.termCode = '',
     this.termStartDate,
     this.maxWeeks = 30,
-    this.nodesPerDay = 11,
+    this.nodesPerDay = 12,
     this.periodHeight = 64,
     this.cellRadius = 4,
     this.showSaturday = true,
@@ -1737,9 +1738,8 @@ String _dateKey(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// 内置学期配置：教务 dqzc 不可用且无可信缓存时的开学日（第 1 周周一）。
-const Map<String, String> kBuiltinTermStartDates = {
-  '2026-2027-1': '2026-08-31',
-};
+const Map<String, String> kBuiltinTermStartDates =
+    AhpuCalendar.builtinTermStartDates;
 
 /// 开学日来源。
 enum TermStartSource { jwxt, cache, builtin, none }

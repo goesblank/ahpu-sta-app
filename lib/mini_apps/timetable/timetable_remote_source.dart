@@ -9,6 +9,7 @@ import '../../core/auth/service_auth_spec.dart';
 import '../../core/auth/session_executor.dart';
 import '../../core/config/campus_config.dart';
 import '../../core/html_table.dart';
+import '../../core/schedule/ahpu_calendar.dart';
 import 'timetable_api.dart';
 import 'timetable_exam_parser.dart';
 import 'timetable_models.dart';
@@ -774,10 +775,13 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
       );
     }
 
-    final settings = (baseSettings ?? const TimetableSettings()).copyWith(
+    final calendar = AhpuCalendar.semesterForCode(termCode);
+    final base = baseSettings ?? const TimetableSettings();
+    final settings = base.copyWith(
       termCode: termCode,
       scheduleName: formatTermScheduleName(termCode),
       nodesPerDay: units,
+      termStartDate: base.termStartDate ?? calendar?.start,
     );
     return TimetableSnapshot(
       courses: courses,

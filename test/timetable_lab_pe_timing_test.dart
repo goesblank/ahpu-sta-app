@@ -38,7 +38,7 @@ CourseSlot _slot({bool isLab = false, int start = 5, int end = 6}) =>
     );
 
 void main() {
-  final periods = TimetableController.defaultPeriods();
+  final periods = TimetableController.legacyDefaultPeriods();
 
   group('显式课程类型', () {
     test('普通类型覆盖教务实验和体育识别，体育项目名也跟随类型', () {
@@ -410,7 +410,7 @@ void main() {
       ctl.debugSetSnapshot(
         TimetableSnapshot(
           courses: courses,
-          periods: TimetableController.defaultPeriods(),
+          periods: TimetableController.legacyDefaultPeriods(),
           settings: TimetableSettings(
             termStartDate: termStart,
             homeMaxItems: 4,

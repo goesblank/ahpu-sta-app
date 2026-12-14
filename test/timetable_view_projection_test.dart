@@ -8,7 +8,7 @@ import 'package:ahpu_campus_app/mini_apps/timetable/timetable_view_projection.da
 import 'package:ahpu_campus_app/mini_apps/timetable/timetable_week_layout.dart';
 
 void main() {
-  final periods = TimetableController.defaultPeriods();
+  final periods = TimetableController.legacyDefaultPeriods();
   final termStart = DateTime(2026, 9, 7); // 2026-09-07 is Monday (Week 1)
 
   Course makeCourse({

@@ -1550,8 +1550,14 @@ class TimetableController extends ChangeNotifier {
             : _snapshot.settings,
       ),
     );
-    if (_snapshot.periods.isEmpty) {
-      _snapshot = _snapshot.copyWith(periods: defaultPeriods());
+    if (_snapshot.periods.isEmpty ||
+        _isLegacyDefaultPeriods(_snapshot.periods)) {
+      _snapshot = _snapshot.copyWith(
+        periods: defaultPeriods(),
+        settings: _snapshot.settings.nodesPerDay == 11
+            ? _snapshot.settings.copyWith(nodesPerDay: 12)
+            : _snapshot.settings,
+      );
     }
     _scheduleVersion++;
     if (_isPrimaryHost) {
@@ -2199,7 +2205,9 @@ class TimetableController extends ChangeNotifier {
       if (bindingRevision != host._portalBindingRevision) return;
       if (snapshot.periods.isEmpty) {
         snapshot = snapshot.copyWith(
-          periods: _snapshot.periods.isEmpty
+          periods:
+              _snapshot.periods.isEmpty ||
+                  _isLegacyDefaultPeriods(_snapshot.periods)
               ? defaultPeriods()
               : _snapshot.periods,
         );
@@ -2383,7 +2391,9 @@ class TimetableController extends ChangeNotifier {
           }
           if (snapshot.periods.isEmpty) {
             snapshot = snapshot.copyWith(
-              periods: _snapshot.periods.isEmpty
+              periods:
+                  _snapshot.periods.isEmpty ||
+                      _isLegacyDefaultPeriods(_snapshot.periods)
                   ? defaultPeriods()
                   : _snapshot.periods,
             );
@@ -7514,7 +7524,25 @@ class TimetableController extends ChangeNotifier {
     today: _today,
   );
 
+  /// 安徽工程大学官方 12 节标准作息表（每节 45 分钟，与校历作息表一致）。
   static List<PeriodTime> defaultPeriods() => const [
+    PeriodTime(node: 1, start: '08:00', end: '08:45'),
+    PeriodTime(node: 2, start: '08:50', end: '09:35'),
+    PeriodTime(node: 3, start: '09:55', end: '10:40'),
+    PeriodTime(node: 4, start: '10:45', end: '11:30'),
+    PeriodTime(node: 5, start: '11:35', end: '12:20'),
+    PeriodTime(node: 6, start: '14:30', end: '15:15'),
+    PeriodTime(node: 7, start: '15:20', end: '16:05'),
+    PeriodTime(node: 8, start: '16:15', end: '17:00'),
+    PeriodTime(node: 9, start: '17:05', end: '17:50'),
+    PeriodTime(node: 10, start: '19:00', end: '19:45'),
+    PeriodTime(node: 11, start: '19:50', end: '20:35'),
+    PeriodTime(node: 12, start: '20:40', end: '21:25'),
+  ];
+
+  /// 历史旧版 11 节默认作息表（用于老用户磁盘缓存平滑迁移及历史算法回归测试）。
+  @visibleForTesting
+  static List<PeriodTime> legacyDefaultPeriods() => const [
     PeriodTime(node: 1, start: '08:00', end: '08:45'),
     PeriodTime(node: 2, start: '08:55', end: '09:40'),
     PeriodTime(node: 3, start: '10:10', end: '10:55'),
@@ -7527,6 +7555,19 @@ class TimetableController extends ChangeNotifier {
     PeriodTime(node: 10, start: '19:40', end: '20:25'),
     PeriodTime(node: 11, start: '20:35', end: '21:20'),
   ];
+
+  static bool _isLegacyDefaultPeriods(List<PeriodTime> periods) {
+    final legacy = legacyDefaultPeriods();
+    if (periods.length != legacy.length) return false;
+    for (var i = 0; i < legacy.length; i++) {
+      final a = periods[i];
+      final b = legacy[i];
+      if (a.node != b.node || a.start != b.start || a.end != b.end) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   @override
   void dispose() {

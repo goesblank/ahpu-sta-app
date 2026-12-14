@@ -1102,7 +1102,7 @@ void main() {
               ],
             ),
           ],
-          periods: TimetableController.defaultPeriods(),
+          periods: TimetableController.legacyDefaultPeriods(),
           syncedAt: mon2,
           settings: TimetableSettings(
             termStartDate: termStart,

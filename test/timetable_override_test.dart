@@ -329,7 +329,7 @@ void main() {
         expect(exam.title, '测试考试');
         expect(exam.date, _monday);
         expect(exam.start.format(), '08:00');
-        expect(exam.end.format(), '09:40');
+        expect(exam.end.format(), '09:35');
         expect(exam.location, '教二-201');
         expect(exam.note, '带计算器');
         expect(
@@ -581,7 +581,7 @@ void main() {
       expect(c.userColorOf(standard.course), isNull);
       expect(
         c.timeForSlot(standard.course, standard.slot, date: _monday).end,
-        '10:55',
+        '10:40',
       );
     });
 

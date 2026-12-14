@@ -445,16 +445,17 @@ class WakeupImportParser {
 
   static const List<PeriodTime> _fallbackPeriodTimes = [
     PeriodTime(node: 1, start: '08:00', end: '08:45'),
-    PeriodTime(node: 2, start: '08:55', end: '09:40'),
-    PeriodTime(node: 3, start: '10:10', end: '10:55'),
-    PeriodTime(node: 4, start: '11:05', end: '11:50'),
-    PeriodTime(node: 5, start: '13:45', end: '14:30'),
-    PeriodTime(node: 6, start: '14:40', end: '15:25'),
-    PeriodTime(node: 7, start: '15:55', end: '16:40'),
-    PeriodTime(node: 8, start: '16:50', end: '17:35'),
-    PeriodTime(node: 9, start: '18:45', end: '19:30'),
-    PeriodTime(node: 10, start: '19:40', end: '20:25'),
-    PeriodTime(node: 11, start: '20:35', end: '21:20'),
+    PeriodTime(node: 2, start: '08:50', end: '09:35'),
+    PeriodTime(node: 3, start: '09:55', end: '10:40'),
+    PeriodTime(node: 4, start: '10:45', end: '11:30'),
+    PeriodTime(node: 5, start: '11:35', end: '12:20'),
+    PeriodTime(node: 6, start: '14:30', end: '15:15'),
+    PeriodTime(node: 7, start: '15:20', end: '16:05'),
+    PeriodTime(node: 8, start: '16:15', end: '17:00'),
+    PeriodTime(node: 9, start: '17:05', end: '17:50'),
+    PeriodTime(node: 10, start: '19:00', end: '19:45'),
+    PeriodTime(node: 11, start: '19:50', end: '20:35'),
+    PeriodTime(node: 12, start: '20:40', end: '21:25'),
   ];
 
   static bool _isExamEntry({

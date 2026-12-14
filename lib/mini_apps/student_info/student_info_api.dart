@@ -7,6 +7,7 @@ import '../../core/auth/session_executor.dart';
 import '../../core/config/campus_config.dart';
 import '../../core/html_table.dart';
 import '../../core/logging/diagnostic_error.dart';
+import '../../core/schedule/ahpu_calendar.dart';
 import 'student_info_models.dart';
 
 /// 安徽工程大学学籍信息接口（树维 EAMS `/ahpu/stdDetail.action`）。
@@ -52,9 +53,17 @@ class StudentInfoApi {
       service: 'jwxt',
     );
     final user = parseEamsStudentDetailHtml('${response.data ?? ''}');
+    final cal = AhpuCalendar.semesterForDate(now);
+    final semester = SemesterInfo(
+      year: cal.year,
+      term: cal.term,
+      start: cal.start,
+      end: cal.end,
+      maxWeeks: cal.maxWeeks,
+    );
     return StudentInfo(
       user: user,
-      semester: null,
+      semester: semester,
       fetchedAt: now,
     );
   }

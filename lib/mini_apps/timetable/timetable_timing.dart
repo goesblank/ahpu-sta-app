@@ -169,8 +169,16 @@ List<CourseTimingSegment> resolveTimingSegments({
     if (aP == null || bP == null) continue;
     final endMinutes = _hhmmToMinutes(bP.end);
     if (endMinutes == null) continue;
-    final cancelled = b - a; // 段内相邻节对数 = 取消的小课间数
-    final adjusted = endMinutes - kCancelledShortBreakMinutes * cancelled;
+    var cancelledMinutes = 0;
+    for (var n = a; n < b; n++) {
+      final cur = _periodOf(periods, n);
+      final nxt = _periodOf(periods, n + 1);
+      final gap = cur != null && nxt != null
+          ? breakMinutesBetween(cur, nxt)
+          : null;
+      cancelledMinutes += gap ?? kCancelledShortBreakMinutes;
+    }
+    final adjusted = endMinutes - cancelledMinutes;
     out.add(
       CourseTimingSegment(
         startNode: a,

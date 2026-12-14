@@ -502,20 +502,20 @@ void main() {
       expect(() => registry.byId.clear(), throwsUnsupportedError);
     });
 
-    test('学习页注册三张核心卡片，第二课堂提供首页入口', () {
+    test('学习页注册三张核心卡片，第二课堂与校历提供首页入口', () {
       expect(appRegistry.studyApps.map((app) => app.id), [
         'student-info',
         'academic',
         'scores',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(8));
+      expect(appRegistry.homeGridApps, hasLength(9));
       expect(
         appRegistry.homeGridApps.map((app) => app.id),
-        contains('second-class'),
+        containsAll(['second-class', 'calendar']),
       );
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);
-      for (final id in ['scores', 'second-class']) {
+      for (final id in ['scores', 'second-class', 'calendar']) {
         expect(appRegistry.byId[id]?.hasEntry, isTrue);
       }
     });

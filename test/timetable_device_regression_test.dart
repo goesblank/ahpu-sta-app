@@ -94,7 +94,7 @@ void main() {
   void load(List<Course> courses, {int count = 3}) => ctl.debugSetSnapshot(
     TimetableSnapshot(
       courses: courses,
-      periods: TimetableController.defaultPeriods(),
+      periods: TimetableController.legacyDefaultPeriods(),
       settings: TimetableSettings(
         termStartDate: termStart,
         widgetCourseCount: count,

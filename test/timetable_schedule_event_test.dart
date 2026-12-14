@@ -475,7 +475,7 @@ void main() {
 
   group('EV/EX 周视图显示', () {
     test('EV05/EV06/EV-2 时间映射：覆盖所有有重叠的节次；不与任何节次重叠 → 不进网格（不取整）', () {
-      final p = TimetableController.defaultPeriods();
+      final p = TimetableController.legacyDefaultPeriods();
       TimeOfDayMinutes t(int h, int m) => TimeOfDayMinutes(h, m);
       ({int startNode, int endNode}) r(int a, int b) =>
           (startNode: a, endNode: b);
@@ -503,7 +503,7 @@ void main() {
     });
 
     test('EV22 EV23 非整节日程按实际时间比例映射，实验课/体育课保持整节渲染', () async {
-      final p = TimetableController.defaultPeriods();
+      final p = TimetableController.legacyDefaultPeriods();
       TimeOfDayMinutes t(int h, int m) => TimeOfDayMinutes(h, m);
       // EV22：14:00–16:10 碰到第 5（13:45–14:30）、6、7（15:55–16:40）节；
       // 比例坐标为 4 + 15/45 .. 6 + 15/45（跨度恰好 2.0 节高，而非吸附占满 3 整节）。
