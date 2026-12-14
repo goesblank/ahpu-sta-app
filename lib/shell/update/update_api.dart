@@ -188,10 +188,12 @@ class UpdateApi implements UpdateClient {
       repo: _githubRepo,
     );
     if (tagName == null || tagName.isEmpty) return null;
+    final currentVersion = current.appVersion ?? '';
+    final currentVersionCode = current.appVersionCode ?? 0;
     if (!isRemoteNewer(
       tagName,
-      currentVersion: current.appVersion,
-      currentVersionCode: current.appVersionCode,
+      currentVersion: currentVersion,
+      currentVersionCode: currentVersionCode,
     )) {
       return null;
     }
@@ -229,7 +231,7 @@ class UpdateApi implements UpdateClient {
         ? tagName.replaceFirst(RegExp(r'^[vV]'), '')
         : '${semver.$1}.${semver.$2}.${semver.$3}';
     final versionCode = semver == null
-        ? current.appVersionCode + 1
+        ? currentVersionCode + 1
         : versionCodeFromSemver(semver);
 
     return UpdateRelease(
@@ -414,10 +416,12 @@ class UpdateApi implements UpdateClient {
     if (raw['draft'] == true || raw['prerelease'] == true) return null;
     final tagName = '${raw['tag_name'] ?? ''}'.trim();
     if (tagName.isEmpty) throw const FormatException('更新版本号缺失');
+    final currentVersion = current.appVersion ?? '';
+    final currentVersionCode = current.appVersionCode ?? 0;
     if (!isRemoteNewer(
       tagName,
-      currentVersion: current.appVersion,
-      currentVersionCode: current.appVersionCode,
+      currentVersion: currentVersion,
+      currentVersionCode: currentVersionCode,
     )) {
       return null;
     }
@@ -454,7 +458,7 @@ class UpdateApi implements UpdateClient {
         ? tagName.replaceFirst(RegExp(r'^[vV]'), '')
         : '${semver.$1}.${semver.$2}.${semver.$3}';
     final versionCode = semver == null
-        ? current.appVersionCode + 1
+        ? currentVersionCode + 1
         : versionCodeFromSemver(semver);
     final publishedAt =
         DateTime.tryParse('${raw['published_at'] ?? raw['created_at'] ?? ''}') ??
