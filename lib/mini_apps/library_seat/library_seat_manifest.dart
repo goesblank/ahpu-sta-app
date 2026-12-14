@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
@@ -18,9 +16,9 @@ final librarySeatManifest = AppManifest(
 
 Widget _entry(BuildContext context) => const LibrarySeatPage();
 
-void _onPortalBindingChanged(bool bound) {
+Future<void> _onPortalBindingChanged(bool bound) async {
   WxsmartServiceHall.instance.clearCache();
   if (!bound) {
-    unawaited(WxsmartSelectionStore.clearAll());
+    await WxsmartSelectionStore.clearAll();
   }
 }
