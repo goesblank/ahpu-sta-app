@@ -210,11 +210,12 @@ void main() {
     expect(find.text('今日课表'), findsOneWidget);
     expect(find.text('课表'), findsOneWidget);
     expect(find.text('第二课堂'), findsOneWidget);
-    expect(find.text('空教室'), findsOneWidget);
+    expect(find.text('移动教务'), findsOneWidget);
+    expect(find.text('座位预约'), findsOneWidget);
     expect(find.text('首页'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
     expect(find.text('学习通作业'), findsOneWidget);
-    expect(find.byType(AppGridItem), findsNWidgets(9));
+    expect(find.byType(AppGridItem), findsNWidgets(10));
 
     await tester.tap(find.text('学习'));
     await tester.pumpAndSettle();
@@ -231,16 +232,28 @@ void main() {
     }
   });
 
-  testWidgets('点击空教室进入全屏小程序页（无底部页签）', (WidgetTester tester) async {
+  testWidgets('点击移动教务与座位预约分别进入全屏小程序页（无底部页签且可返回）', (
+    WidgetTester tester,
+  ) async {
     await _pumpPhone(tester);
 
-    final entry = find.text('空教室');
-    await tester.ensureVisible(entry);
-    await tester.pumpAndSettle();
-    await tester.tap(entry);
-    await tester.pumpAndSettle();
+    for (final (gridLabel, pageTitle) in const [
+      ('移动教务', '移动教务'),
+      ('座位预约', '图书馆座位预约'),
+    ]) {
+      final entry = find.text(gridLabel);
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
 
-    expect(find.byType(BottomNavigationBar), findsNothing);
+      expect(find.byType(BottomNavigationBar), findsNothing);
+      expect(find.text(pageTitle), findsOneWidget);
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('AHPU++'), findsOneWidget);
+    }
   });
 
   testWidgets('我的页进入设置并切换深色模式', (WidgetTester tester) async {

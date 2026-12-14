@@ -33,6 +33,10 @@ abstract final class PortalServices {
   /// 融合门户 / 网上办事大厅（精确 CAS 回调地址）。
   static final ehall = 'https://${CampusHosts.ehall}/login';
 
+  /// 微校园服务大厅（精确 CAS 回调地址，支持移动教务、图书馆座位预约等微应用入口分发）。
+  static final wxsmart =
+      'http://${CampusHosts.wxsmart}/microcampus/api/usercas/wapLogin';
+
   /// 教务管理系统（树维 EAMS）。
   static final jwxt = 'http://${CampusHosts.jwxt}/ahpu/login.action';
 

@@ -597,14 +597,20 @@ void main() {
         'academic',
         'scores',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(9));
+      expect(appRegistry.homeGridApps, hasLength(10));
       expect(
         appRegistry.homeGridApps.map((app) => app.id),
-        containsAll(['second-class', 'calendar']),
+        containsAll(['second-class', 'calendar', 'mobile-jwxt', 'library-seat']),
       );
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);
-      for (final id in ['scores', 'second-class', 'calendar']) {
+      for (final id in [
+        'scores',
+        'second-class',
+        'calendar',
+        'mobile-jwxt',
+        'library-seat',
+      ]) {
         expect(appRegistry.byId[id]?.hasEntry, isTrue);
       }
     });

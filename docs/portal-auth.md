@@ -8,7 +8,7 @@
 |---|---|---|
 | `PortalSession` | `portal_session.dart` | 全局单例门面，对外提供 `request()`、`clientFor()`、`ensureLoggedIn()`、`executor`、`verifyCredential()` |
 | `SessionExecutor` | `session_executor.dart` | 会话调度核心，单飞刷新（并发只登一次）、修订号去重、多域主机锁与非幂等写请求保护 |
-| `ServiceAuthSpec` | `service_auth_spec.dart` | 声明式业务鉴权契约（`AhpuWebVpnSpec`、`AhpuEhallSpec`、`AhpuJwxtSpec`、`AhpuSecondClassSpec` 等） |
+| `ServiceAuthSpec` | `service_auth_spec.dart` | 声明式业务鉴权契约（`AhpuWebVpnSpec`、`AhpuEhallSpec`、`AhpuJwxtSpec`、`AhpuSecondClassSpec`、`AhpuWxsmartSpec` 等） |
 | `AhpuCasLogin` / `WiseduAes` | `ahpu_cas_login.dart`、`wisedu_aes.dart` | 金智 CAS 登录表单解析、验证码检测与 AES-128-CBC + PKCS7 密码加密 |
 | `CasSession` / `CampusTransport` | `cas_session.dart`、`campus_transport.dart` | 串行与 CAS 交互取 ST，挂载 `WebVpnRoutingInterceptor`、`AiaTrustInterceptor` 与 `PortalCookieManager` |
 

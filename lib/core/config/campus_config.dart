@@ -27,7 +27,7 @@ const String _webVpnIvHex = '4341534232303231456e4c696e6b2121';
 const String _mapBaseUrlHex = '';
 
 // 仅支持明文 HTTP 的校内固定主机列表（逗号分隔后整体 hex 编码；Gradle 构建期同步写入 NSC）
-const String _cleartextHostsHex = '6964732e616870752e6564752e636e2c786a7778742e616870752e6564752e636e2c692e616870752e6564752e636e2c326e64632e616870752e6564752e636e2c747973662e616870752e6564752e636e2c79642e786a7778742e616870752e6564752e636e';
+const String _cleartextHostsHex = '6964732e616870752e6564752e636e2c786a7778742e616870752e6564752e636e2c692e616870752e6564752e636e2c326e64632e616870752e6564752e636e2c747973662e616870752e6564752e636e2c79642e786a7778742e616870752e6564752e636e2c7778736d6172742e616870752e6564752e636e';
 
 // 通行凭据导出用的内置 AES 密钥（16 个 ASCII 字符）
 const String _passkeyExportKeyHex = '41485055323032364b65795661756c74';
@@ -78,6 +78,9 @@ abstract final class CampusHosts {
 
   /// 移动教务系统（树维移动教务 / 空教室查询，主机前缀 yd.xjwxt）。
   static final mobileJwxt = 'yd.xjwxt.$kCampusRootDomain';
+
+  /// 微校园服务大厅（统一身份认证分发移动教务、图书馆座位预约等入口，主机前缀 wxsmart）。
+  static final wxsmart = 'wxsmart.$kCampusRootDomain';
 
   /// 教务处官网（公告抓取源之一）。
   static final jwc = 'jwc.$kCampusRootDomain';

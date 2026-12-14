@@ -793,3 +793,39 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<void> {
   bool isSubsystemExpired(Response<dynamic> response) =>
       isGlobalAuthExpired(response);
 }
+
+/// 安徽工程大学微校园服务大厅会话契约（`/microcampus/api/*`）。
+///
+/// 通过统一身份认证 CAS 单点登录 `/microcampus/api/usercas/wapLogin`，
+/// 校外自动经 Enlink WebVPN `:10443` 透明代理；会话过期时服务端返回 302 跳转
+/// 或 JSON `code == "2020"`。
+class AhpuWxsmartSpec extends ServiceAuthSpec<void> {
+  const AhpuWxsmartSpec();
+
+  @override
+  String get id => 'ahpu.wxsmart';
+
+  @override
+  String get casServiceUrl => PortalServices.wxsmart;
+
+  @override
+  List<String> get cookieHosts => [CampusHosts.wxsmart];
+
+  @override
+  Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
+    await AhpuWebVpnSpec.landWithEnlinkFallback(transport, casLandingUri);
+  }
+
+  @override
+  bool isSubsystemExpired(Response<dynamic> response) {
+    if (isGlobalAuthExpired(response)) return true;
+    final path = response.realUri.path.toLowerCase();
+    if (path.contains('/authserver/login') ||
+        path.contains('/usercas/waplogin') ||
+        AhpuWebVpnSpec._isEnclientPath(response.realUri)) {
+      return true;
+    }
+    final body = _json(response.data);
+    return '${body?['code'] ?? ''}' == '2020';
+  }
+}
