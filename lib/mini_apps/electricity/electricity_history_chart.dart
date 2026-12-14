@@ -13,13 +13,7 @@ enum ElectricityChartMode {
   /// 时间窗口内无任何记录。
   empty,
 
-  /// 仅有一条有效记录：居中展示高亮圆点与参考基线。
-  singlePoint,
-
-  /// 窗口内记录落在同一天且不少于两条：按当天时间点绘制日内趋势折线。
-  intraday,
-
-  /// 窗口内跨越多天：按天取每日最后一条记录绘制多日趋势折线。
+  /// 按天聚合展示最近 N 天（如近 7 天 / 近 30 天）的日级电量趋势。
   daily,
 }
 
@@ -28,6 +22,9 @@ enum ElectricityChartMode {
 class ElectricityChartSeries {
   const ElectricityChartSeries({
     required this.mode,
+    required this.days,
+    required this.startDate,
+    required this.endDate,
     required this.hasOlderReadings,
     required this.points,
     required this.spots,
@@ -42,12 +39,21 @@ class ElectricityChartSeries {
 
   final ElectricityChartMode mode;
 
+  /// 当前展示的统计窗口天数（如 7 或 30）。
+  final int days;
+
+  /// X 轴起始日期（零点）。
+  final DateTime startDate;
+
+  /// X 轴结束日期（零点）。
+  final DateTime endDate;
+
   /// 总记录非空，但全部早于当前选择的 `days` 窗口。
   final bool hasOlderReadings;
   final List<ElecReading> points;
   final List<FlSpot> spots;
 
-  /// X 轴整数刻度对应的标签（key 为刻度整数值）。
+  /// X 轴整数刻度对应的日期标签（key 为相对 [startDate] 的天数索引）。
   final Map<int, String> xLabels;
   final double minX;
   final double maxX;
@@ -57,12 +63,11 @@ class ElectricityChartSeries {
   final double yInterval;
 
   bool get isEmpty => mode == ElectricityChartMode.empty;
+  bool get isSingleDay => points.length == 1;
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
-  static String _dayLabel(DateTime t) => '${_two(t.month)}-${_two(t.day)}';
-
-  static String _clockLabel(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
+  static String dayLabel(DateTime t) => '${_two(t.month)}-${_two(t.day)}';
 
   /// 为纵轴挑选 3~5 档整洁刻度间距，保证严格大于 0。
   static double _niceInterval(double span) {
@@ -80,7 +85,29 @@ class ElectricityChartSeries {
     return math.max(0.5, step * magnitude);
   }
 
-  /// 按时间窗口构建图表坐标与刻度，防御单点、同日多次刷新、负电量与时钟偏移。
+  /// 生成起止日完整、间距均匀且不重叠的 X 轴日期刻度。
+  static Map<int, String> _buildDayTicks(DateTime start, int dayCount) {
+    final labels = <int, String>{};
+    if (dayCount <= 0) return labels;
+    if (dayCount <= 5) {
+      for (var i = 0; i < dayCount; i++) {
+        labels[i] = dayLabel(start.add(Duration(days: i)));
+      }
+      return labels;
+    }
+    final step = dayCount <= 10 ? 2 : math.max(5, (dayCount / 5).round());
+    final lastIdx = dayCount - 1;
+    final minGapToLast = math.max(2, (step * 0.65).round());
+    for (var i = 0; i < lastIdx; i += step) {
+      if (lastIdx - i < minGapToLast) break;
+      labels[i] = dayLabel(start.add(Duration(days: i)));
+    }
+    labels[lastIdx] = dayLabel(start.add(Duration(days: lastIdx)));
+    return labels;
+  }
+
+  /// 按近 N 天自然日窗口构建图表坐标与刻度：始终按天聚合（每日取最后一条），
+  /// 固定展开完整 `days` 天日期轴，确保切换近 7 天 / 近 30 天立即呈现范围变化。
   static ElectricityChartSeries build(
     List<ElecReading> readings, {
     required int days,
@@ -104,12 +131,15 @@ class ElectricityChartSeries {
     if (inWindow.isEmpty) {
       return ElectricityChartSeries(
         mode: ElectricityChartMode.empty,
+        days: safeDays,
+        startDate: windowStart,
+        endDate: today,
         hasOlderReadings: valid.isNotEmpty,
         points: const [],
         spots: const [],
         xLabels: const {},
         minX: 0,
-        maxX: 1,
+        maxX: math.max(1, safeDays - 1).toDouble(),
         xInterval: 1,
         minY: 0,
         maxY: 4,
@@ -122,59 +152,22 @@ class ElectricityChartSeries {
       lastOfDay[DateTime(r.time.year, r.time.month, r.time.day)] = r;
     }
 
-    final ElectricityChartMode mode;
-    final List<ElecReading> points;
-    final List<FlSpot> spots;
-    final Map<int, String> xLabels = {};
-    final double minX;
-    final double maxX;
-    final double xInterval;
+    final lastDay = lastOfDay.keys.reduce((a, b) => a.isAfter(b) ? a : b);
+    final start = windowStart;
+    final end = lastDay.isAfter(today) ? lastDay : today;
+    final dayCount = math.max(safeDays, end.difference(start).inDays + 1);
 
-    if (inWindow.length == 1) {
-      mode = ElectricityChartMode.singlePoint;
-      points = List.unmodifiable(inWindow);
-      spots = [FlSpot(0, points.first.kwh)];
-      xLabels[0] = _dayLabel(points.first.time);
-      minX = -1.0;
-      maxX = 1.0;
-      xInterval = 1.0;
-    } else if (lastOfDay.length == 1) {
-      // 同一天有多条记录：展示日内变化趋势，避免折叠成孤立单点。
-      mode = ElectricityChartMode.intraday;
-      points = List.unmodifiable(inWindow);
-      spots = [
-        for (var i = 0; i < points.length; i++)
-          FlSpot(i.toDouble(), points[i].kwh),
-      ];
-      for (var i = 0; i < points.length; i++) {
-        xLabels[i] = _clockLabel(points[i].time);
-      }
-      minX = -0.35;
-      maxX = (points.length - 1) + 0.35;
-      xInterval = math.max(1, ((points.length + 4) ~/ 5)).toDouble();
-    } else {
-      mode = ElectricityChartMode.daily;
-      final firstDay = lastOfDay.keys.reduce((a, b) => a.isBefore(b) ? a : b);
-      final lastDay = lastOfDay.keys.reduce((a, b) => a.isAfter(b) ? a : b);
-      final start = firstDay.isAfter(windowStart) ? firstDay : windowStart;
-      final end = lastDay.isAfter(today) ? lastDay : today;
-      final dayCount = math.max(1, end.difference(start).inDays + 1);
-
-      points = List.unmodifiable(
-        lastOfDay.values.toList()..sort((a, b) => a.time.compareTo(b.time)),
-      );
-      int dayIndex(DateTime t) =>
-          DateTime(t.year, t.month, t.day).difference(start).inDays;
-      spots = [
-        for (final r in points) FlSpot(dayIndex(r.time).toDouble(), r.kwh),
-      ];
-      for (var i = 0; i < dayCount; i++) {
-        xLabels[i] = _dayLabel(start.add(Duration(days: i)));
-      }
-      minX = -0.5;
-      maxX = dayCount - 0.5;
-      xInterval = math.max(1, ((dayCount + 5) ~/ 6)).toDouble();
-    }
+    final points = List<ElecReading>.unmodifiable(
+      lastOfDay.values.toList()..sort((a, b) => a.time.compareTo(b.time)),
+    );
+    int dayIndex(DateTime t) =>
+        DateTime(t.year, t.month, t.day).difference(start).inDays;
+    final spots = [
+      for (final r in points) FlSpot(dayIndex(r.time).toDouble(), r.kwh),
+    ];
+    final xLabels = _buildDayTicks(start, dayCount);
+    final minX = -0.45;
+    final maxX = (dayCount - 1) + 0.45;
 
     final dataMin = points.map((r) => r.kwh).reduce(math.min);
     final dataMax = points.map((r) => r.kwh).reduce(math.max);
@@ -186,14 +179,17 @@ class ElectricityChartSeries {
     final yInterval = _niceInterval(maxY - minY);
 
     return ElectricityChartSeries(
-      mode: mode,
+      mode: ElectricityChartMode.daily,
+      days: safeDays,
+      startDate: start,
+      endDate: end,
       hasOlderReadings: false,
       points: points,
       spots: spots,
       xLabels: xLabels,
       minX: minX,
       maxX: maxX,
-      xInterval: xInterval,
+      xInterval: 1.0,
       minY: minY,
       maxY: maxY,
       yInterval: yInterval,
@@ -201,7 +197,7 @@ class ElectricityChartSeries {
   }
 }
 
-/// 历史电量折线图：跨天按日展示，同日多次刷新自动展示日内趋势，单条记录清晰标注基准线。
+/// 历史电量折线图：固定按近 7 天 / 近 30 天自然日横轴展示，每日取最新余额。
 class ElectricityHistoryChart extends StatelessWidget {
   const ElectricityHistoryChart({
     super.key,
@@ -242,18 +238,16 @@ class ElectricityHistoryChart extends StatelessWidget {
     const threshold = ElectricityController.lowKwhThreshold;
     final showThreshold = threshold > series.minY && threshold < series.maxY;
     final accent = palette.accent;
-    final isSingle = series.mode == ElectricityChartMode.singlePoint;
+    final isSingle = series.isSingleDay;
     final minKwh = series.points.map((r) => r.kwh).reduce(math.min);
     final maxKwh = series.points.map((r) => r.kwh).reduce(math.max);
-    final modeCaption = switch (series.mode) {
-      ElectricityChartMode.singlePoint =>
-        '已记录 1 次 · ${formatShortTime(series.points.first.time)}（${formatKwh(series.points.first.kwh)} 度）',
-      ElectricityChartMode.intraday =>
-        '今日 ${series.points.length} 次记录 · 最高 ${formatKwh(maxKwh)} / 最低 ${formatKwh(minKwh)} 度',
-      ElectricityChartMode.daily =>
-        '共 ${series.points.length} 天记录 · 最高 ${formatKwh(maxKwh)} / 最低 ${formatKwh(minKwh)} 度',
-      ElectricityChartMode.empty => '',
-    };
+    final rangeText =
+        '${ElectricityChartSeries.dayLabel(series.startDate)} ~ '
+        '${ElectricityChartSeries.dayLabel(series.endDate)}';
+    final modeCaption = isSingle
+        ? '近 $days 天（$rangeText）· 已有 1 天记录（${formatKwh(series.points.first.kwh)} 度）'
+        : '近 $days 天（$rangeText）· 已有 ${series.points.length} 天记录 · '
+              '最高 ${formatKwh(maxKwh)} / 最低 ${formatKwh(minKwh)} 度';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -268,6 +262,7 @@ class ElectricityHistoryChart extends StatelessWidget {
         SizedBox(
           height: 200,
           child: LineChart(
+            duration: const Duration(milliseconds: 200),
             LineChartData(
               minX: series.minX,
               maxX: series.maxX,

@@ -520,6 +520,7 @@ class _RangeSelector extends StatelessWidget {
   Widget _segment(int days, AppPalette palette) {
     final selected = days == value;
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => onChanged(days),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),

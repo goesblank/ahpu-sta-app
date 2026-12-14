@@ -332,20 +332,9 @@ void main() {
       expect(older.hasOlderReadings, isTrue);
     });
 
-    test('单条记录、同日多条记录、多日记录与未来时钟偏移均生成合法坐标轴', () {
-      final single = ElectricityChartSeries.build(
-        [ElecReading(time: DateTime(2026, 12, 14, 9, 15), kwh: 88.5)],
-        days: 7,
-        now: now,
-      );
-      expect(single.mode, ElectricityChartMode.singlePoint);
-      expect(single.spots, hasLength(1));
-      expect(single.maxX, greaterThan(single.minX));
-      expect(single.maxY, greaterThan(single.minY));
-      expect(single.minY, greaterThanOrEqualTo(0));
-      expect(single.yInterval, greaterThan(0));
-
-      final intraday = ElectricityChartSeries.build(
+    test('始终按自然日聚合且固定展开近 7 天 / 近 30 天日期轴', () {
+      // 同日多次刷新也只按天取当日最新值，不切回按小时展示。
+      final sameDay7 = ElectricityChartSeries.build(
         [
           ElecReading(time: DateTime(2026, 12, 14, 8, 0), kwh: 90.0),
           ElecReading(time: DateTime(2026, 12, 14, 12, 30), kwh: 87.5),
@@ -354,12 +343,31 @@ void main() {
         days: 7,
         now: now,
       );
-      expect(intraday.mode, ElectricityChartMode.intraday);
-      expect(intraday.spots, hasLength(3));
-      expect(intraday.xLabels[0], '08:00');
-      expect(intraday.xLabels[2], '16:20');
+      expect(sameDay7.mode, ElectricityChartMode.daily);
+      expect(sameDay7.isSingleDay, isTrue);
+      expect(sameDay7.spots, hasLength(1));
+      expect(sameDay7.spots.first.x, 6.0);
+      expect(sameDay7.spots.first.y, 85.2);
+      expect(sameDay7.xLabels[0], '12-08');
+      expect(sameDay7.xLabels[6], '12-14');
+      expect(sameDay7.xLabels.values.every((v) => !v.contains(':')), isTrue);
 
-      final daily = ElectricityChartSeries.build(
+      // 切换到近 30 天后，X 轴起点、跨度与数据点横坐标立刻变化。
+      final sameDay30 = ElectricityChartSeries.build(
+        [
+          ElecReading(time: DateTime(2026, 12, 14, 8, 0), kwh: 90.0),
+          ElecReading(time: DateTime(2026, 12, 14, 16, 20), kwh: 85.2),
+        ],
+        days: 30,
+        now: now,
+      );
+      expect(sameDay30.mode, ElectricityChartMode.daily);
+      expect(sameDay30.spots.first.x, 29.0);
+      expect(sameDay30.xLabels[0], '11-15');
+      expect(sameDay30.xLabels[29], '12-14');
+      expect(sameDay30.maxX, greaterThan(sameDay7.maxX));
+
+      final daily7 = ElectricityChartSeries.build(
         [
           ElecReading(time: DateTime(2026, 12, 12, 10, 0), kwh: 95.0),
           ElecReading(time: DateTime(2026, 12, 12, 20, 0), kwh: 91.0),
@@ -368,12 +376,15 @@ void main() {
         days: 7,
         now: now,
       );
-      expect(daily.mode, ElectricityChartMode.daily);
-      expect(daily.spots, hasLength(2));
-      expect(daily.points.first.kwh, 91.0);
-      expect(daily.points.last.kwh, 82.0);
-      expect(daily.xLabels[0], '12-12');
-      expect(daily.xLabels[2], '12-14');
+      expect(daily7.mode, ElectricityChartMode.daily);
+      expect(daily7.isSingleDay, isFalse);
+      expect(daily7.spots, hasLength(2));
+      expect(daily7.spots.first.x, 4.0);
+      expect(daily7.spots.last.x, 6.0);
+      expect(daily7.points.first.kwh, 91.0);
+      expect(daily7.points.last.kwh, 82.0);
+      expect(daily7.xLabels[0], '12-08');
+      expect(daily7.xLabels[6], '12-14');
 
       // 未来时间（时钟回拨）不应导致 maxX < minX 或 interval == 0。
       final futureSkew = ElectricityChartSeries.build(
@@ -469,10 +480,10 @@ void main() {
       expect(controller.latest?.kwh, 64.5);
     });
 
-    testWidgets('ElectricityHistoryChart 空态、单点、日内与多日状态流转正常渲染', (
+    testWidgets('ElectricityHistoryChart 空态、单日、多日与 7/30 天切换正常渲染', (
       tester,
     ) async {
-      Future<void> pumpChart(List<ElecReading> readings) async {
+      Future<void> pumpChart(List<ElecReading> readings, {int days = 7}) async {
         await tester.pumpWidget(
           MaterialApp(
             theme: appDarkTheme(),
@@ -481,7 +492,7 @@ void main() {
                 padding: const EdgeInsets.all(16),
                 child: ElectricityHistoryChart(
                   readings: readings,
-                  days: 7,
+                  days: days,
                   now: now,
                 ),
               ),
@@ -495,24 +506,25 @@ void main() {
       expect(find.text('暂无记录，刷新后再来看'), findsOneWidget);
 
       await pumpChart([
-        ElecReading(time: DateTime(2026, 12, 14, 10, 0), kwh: 123.45),
-      ]);
-      expect(find.byType(LineChart), findsOneWidget);
-      expect(find.textContaining('已记录 1 次'), findsOneWidget);
-
-      await pumpChart([
         ElecReading(time: DateTime(2026, 12, 14, 8, 0), kwh: 125.0),
         ElecReading(time: DateTime(2026, 12, 14, 16, 0), kwh: 120.5),
-      ]);
+      ], days: 7);
       expect(find.byType(LineChart), findsOneWidget);
-      expect(find.textContaining('今日 2 次记录'), findsOneWidget);
+      expect(find.textContaining('近 7 天（12-08 ~ 12-14）'), findsOneWidget);
+      expect(find.textContaining('已有 1 天记录'), findsOneWidget);
+
+      await pumpChart([
+        ElecReading(time: DateTime(2026, 12, 14, 16, 0), kwh: 120.5),
+      ], days: 30);
+      expect(find.byType(LineChart), findsOneWidget);
+      expect(find.textContaining('近 30 天（11-15 ~ 12-14）'), findsOneWidget);
 
       await pumpChart([
         ElecReading(time: DateTime(2026, 12, 12, 12, 0), kwh: 130.0),
         ElecReading(time: DateTime(2026, 12, 14, 12, 0), kwh: 118.5),
-      ]);
+      ], days: 7);
       expect(find.byType(LineChart), findsOneWidget);
-      expect(find.textContaining('共 2 天记录'), findsOneWidget);
+      expect(find.textContaining('已有 2 天记录'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
