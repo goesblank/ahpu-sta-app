@@ -1270,9 +1270,8 @@ class AhpuJwxtTimetableSource implements TimetableRemoteSource {
     final prefix = RegExp(r'new\s+TaskActivity\s*\(');
     final found = <({String rawArgs, int start, int end})>[];
     var cursor = 0;
-    while (cursor < html.length) {
-      final m = prefix.firstMatch(html, cursor);
-      if (m == null) break;
+    for (final m in prefix.allMatches(html)) {
+      if (m.start < cursor) continue;
       final matchStart = m.start;
       final argsStart = m.end;
       var depth = 1;

@@ -1146,7 +1146,7 @@ void main() {
           ..data = const BulletinLocalData(
             subscription: BulletinSubscription(
               enabled: true,
-              topics: {BulletinTopic.exam},
+              topics: {BulletinTopic.exams},
             ),
           ),
       );
