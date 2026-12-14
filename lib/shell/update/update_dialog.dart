@@ -370,6 +370,13 @@ class _UpdateActions extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                 ],
+                if (c.isPackageMismatch) ...[
+                  Text(
+                    '当前为开发包，安装正式版将作为独立应用并存，不会覆盖本开发包数据。',
+                    style: TextStyle(color: palette.labelText, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Wrap(
                   alignment: WrapAlignment.end,
                   spacing: 8,

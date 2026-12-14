@@ -511,13 +511,14 @@ class AppLog {
         'type': current.runtimeType.toString(),
         'message': DiagnosticRedactor.text(message),
         if (current is FormatException) 'offset': current.offset,
-        if (stack != null) 'stack_trace': stack.toString(),
+        if (stack != null) 'stack_trace': DiagnosticRedactor.text(stack.toString()),
         if (current is DiagnosticError)
           'context': DiagnosticRedactor.value(current.diagnosticContext),
         if (current is PlatformException) ...{
           'code': current.code,
           'details': DiagnosticRedactor.value(current.details),
-          if (current.stacktrace != null) 'native_stack': current.stacktrace,
+          if (current.stacktrace != null)
+            'native_stack': DiagnosticRedactor.text(current.stacktrace!),
         },
         if (current is SocketException && current.osError != null)
           'os_error': {
@@ -1071,14 +1072,16 @@ class AppLog {
         // 故障上下文已在原因链中完整保留，不能覆盖同一条记录的请求/响应原文。
         if (fields?['details'] != null) 'details': fields!['details'],
         if (error != null) 'error_type': error.runtimeType.toString(),
-        if (error != null)
-          'error_chain': _errorChain(
-            error,
-            stackTrace,
-            secretContext: fields?['secret_context'] == true,
-          ),
         'error_kind': ?errorKind,
       }, sanitizedDetails: sanitizedDetails);
+      if (error != null) {
+        // _errorChain 内部已完成逐字段脱敏，避免在此二次深度递归遍历。
+        attrs['error_chain'] = _errorChain(
+          error,
+          stackTrace,
+          secretContext: fields?['secret_context'] == true,
+        );
+      }
       if (level.index >= AppLogLevel.warning.index &&
           !event.startsWith('http.exchange')) {
         final evidence =
@@ -1201,28 +1204,34 @@ class AppLog {
     AppLogLevel level,
     Map<String, Object?> record,
   ) {
-    final large = _hasLargeDiagnostic(record);
-    final consoleRecord = large ? _consoleAttachmentReference(record) : record;
-    if ((!_inFlutterTest || consoleEnabledForTesting) && !kReleaseMode) {
-      developer.log(
-        formatConsoleMessage(consoleRecord),
-        name: record['scope']! as String,
-        level: switch (level) {
-          AppLogLevel.debug => 500,
-          AppLogLevel.info => 800,
-          AppLogLevel.warning => 900,
-          AppLogLevel.error => 1000,
-          AppLogLevel.fatal => 1200,
-        },
-        sequenceNumber: record['seq']! as int,
-      );
-    }
-    if (level.index >= AppLogLevel.warning.index) {
-      message = formatConsoleMessage(
-        consoleRecord,
-        includeScope: true,
-        includeLevel: true,
-      );
+    final emitDeveloper =
+        (!_inFlutterTest || consoleEnabledForTesting) && !kReleaseMode;
+    final formatFull = level.index >= AppLogLevel.warning.index;
+    if (emitDeveloper || formatFull) {
+      final consoleRecord = _hasLargeDiagnostic(record)
+          ? _consoleAttachmentReference(record)
+          : record;
+      if (emitDeveloper) {
+        developer.log(
+          formatConsoleMessage(consoleRecord),
+          name: record['scope']! as String,
+          level: switch (level) {
+            AppLogLevel.debug => 500,
+            AppLogLevel.info => 800,
+            AppLogLevel.warning => 900,
+            AppLogLevel.error => 1000,
+            AppLogLevel.fatal => 1200,
+          },
+          sequenceNumber: record['seq']! as int,
+        );
+      }
+      if (formatFull) {
+        message = formatConsoleMessage(
+          consoleRecord,
+          includeScope: true,
+          includeLevel: true,
+        );
+      }
     }
     if (Platform.isAndroid && !_inFlutterTest && _nativeConsoleAvailable) {
       unawaited(
@@ -1993,9 +2002,11 @@ class AppLog {
   static const _codeFields = {
     'service': {
       'cas',
+      'webvpn',
       'jwxt',
       'icard',
       'portal',
+      'library',
       'bulletin',
       'labor',
       'innovation',
@@ -2003,13 +2014,17 @@ class AppLog {
       'shuttle',
       'campus_map',
       'community',
+      'update',
+      'announcement',
       'external',
     },
     'redirect_service': {
       'cas',
+      'webvpn',
       'jwxt',
       'icard',
       'portal',
+      'library',
       'bulletin',
       'labor',
       'innovation',
@@ -2017,6 +2032,8 @@ class AppLog {
       'shuttle',
       'campus_map',
       'community',
+      'update',
+      'announcement',
       'external',
     },
     'route': {'VPN', '直连', '请求准备'},

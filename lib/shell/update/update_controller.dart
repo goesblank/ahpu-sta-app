@@ -220,6 +220,16 @@ class UpdateController extends ChangeNotifier {
           task.status == UpdateTaskStatus.verifying ||
           task.status == UpdateTaskStatus.installing);
 
+  /// 当前安装包名与发布包不一致（如 `.debug` 开发包检查到正式版更新）。
+  bool get isPackageMismatch {
+    final targetPackage = (task.hasTask ? task.release : available)?.packageName;
+    final installedPackage = _metadata.appPackage;
+    return targetPackage != null &&
+        installedPackage != null &&
+        installedPackage.isNotEmpty &&
+        installedPackage != targetPackage;
+  }
+
   bool get taskSuperseded =>
       available != null &&
       task.hasTask &&

@@ -412,21 +412,38 @@ class _DiagnosticHttpAdapter implements HttpClientAdapter {
 }
 
 class _HttpExchange {
+  static const _webVpnOriginalUriKey = 'webvpn.originalUri';
+
   _HttpExchange(this.options)
     : requestId = ++_requestSequence,
-      span = AppLog.logger('http').startSpan();
+      span = AppLog.logger('http').startSpan(),
+      _librarySearch = _isLibrarySearch(options),
+      _libraryReader = _isLibraryReader(options);
+
+  static Uri _effectiveUri(RequestOptions options) {
+    final original = options.extra[_webVpnOriginalUriKey];
+    return original is Uri ? original : options.uri;
+  }
+
+  static bool _isLibrarySearch(RequestOptions options) {
+    final uri = _effectiveUri(options);
+    return uri.host == CampusHosts.library &&
+        options.method == 'POST' &&
+        uri.path == '/meta-local/opac/search/';
+  }
+
+  static bool _isLibraryReader(RequestOptions options) {
+    final uri = _effectiveUri(options);
+    return uri.host == CampusHosts.library &&
+        uri.path.startsWith('/meta-local/opac/users/');
+  }
 
   final RequestOptions options;
   final int requestId;
   final AppLogSpan span;
   final Stopwatch watch = Stopwatch()..start();
-  late final _librarySearch =
-      options.uri.host == CampusHosts.library &&
-      options.method == 'POST' &&
-      options.uri.path == '/meta-local/opac/search/';
-  late final _libraryReader =
-      options.uri.host == CampusHosts.library &&
-      options.uri.path.startsWith('/meta-local/opac/users/');
+  final bool _librarySearch;
+  final bool _libraryReader;
   late final requestBytes = _BodyCapture(
     privateBufferLimit: _librarySearch ? _BodyCapture.inlineLimit : null,
   );

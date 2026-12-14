@@ -127,6 +127,9 @@ class UpdateApi implements UpdateClient {
 
   Future<UpdateRelease?> _checkGithub() async {
     final current = await _metadataProvider();
+    if (current.androidSdk != null && current.androidSdk! < _officialMinSdk) {
+      return null;
+    }
     final apiUri = Uri.https(
       'api.github.com',
       '/repos/$_githubOwner/$_githubRepo/releases/latest',

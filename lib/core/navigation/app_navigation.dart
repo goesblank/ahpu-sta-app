@@ -495,6 +495,8 @@ abstract final class AppNavigation {
       '/portal-bind',
       '/settings',
       '/about',
+      '/privacy',
+      '/licenses',
     ].any((prefix) => path.startsWith(prefix))) {
       return location;
     }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ahpu_campus_app/core/navigation/app_navigation.dart';
 import 'package:ahpu_campus_app/core/privacy/privacy_consent.dart';
 import 'package:ahpu_campus_app/core/privacy/privacy_consent_dialog.dart';
 import 'package:ahpu_campus_app/core/theme.dart';
@@ -324,6 +325,11 @@ void main() {
         ),
         isTrue,
       );
+    });
+
+    test('locationInBranch 支持 /privacy 与 /licenses 映射到目标分支避免重定向死循环', () {
+      expect(AppNavigation.locationInBranch('/privacy', 0), '/home/privacy');
+      expect(AppNavigation.locationInBranch('/licenses', 2), '/profile/licenses');
     });
   });
 }

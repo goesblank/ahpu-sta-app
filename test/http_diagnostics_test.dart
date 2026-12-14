@@ -1443,6 +1443,39 @@ void main() {
         isNot(contains('synthetic-binary-token')),
       );
     });
+
+    test('校外 WebVPN 重写地址后仍触发图书馆搜索与借阅诊断脱敏规则', () async {
+      final dio = Dio(BaseOptions(responseType: ResponseType.plain));
+      dio.httpClientAdapter = _Adapter((_, _) async {
+        return ResponseBody.fromString('{"title":"图书馆秘密借阅书目"}', 200);
+      });
+      installHttpDiagnostics(dio);
+      addTearDown(() => dio.close(force: true));
+
+      await expectLater(
+        AppLog.logger('test.library').operation<void>('library.loans', () async {
+          await dio.getUri<String>(
+            Uri.https(CampusHosts.webvpn, '/http/webvpn1234/meta-local/opac/users/me'),
+            options: Options(
+              extra: {
+                'webvpn.originalUri': Uri.https(
+                  CampusHosts.library,
+                  '/meta-local/opac/users/me',
+                ),
+              },
+            ),
+          );
+          throw const DiagnosticException(
+            '借阅数据格式异常',
+            code: 'response_schema_mismatch',
+          );
+        }),
+        throwsA(isA<DiagnosticException>()),
+      );
+      final failed = failedOperation('library.loans');
+      final evidence = jsonEncode(evidenceOf(failed));
+      expect(evidence, isNot(contains('图书馆秘密借阅书目')));
+    });
   });
 }
 

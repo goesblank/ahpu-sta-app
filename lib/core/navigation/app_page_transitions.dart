@@ -130,10 +130,15 @@ class _ScaleBackTransitionState extends State<_ScaleBackTransition>
     if (navigation != null && !navigation.isBackTarget(navigator)) return false;
 
     // BackGestureChannel 原样传递 Android BackEvent 的物理像素。
-    // 必须先换成逻辑坐标，再转为当前面板的局部坐标。
+    // 必须先换成逻辑坐标，再转为当前面板的局部坐标；touchOffset 缺失时按中线回退。
     final box = context.findRenderObject()! as RenderBox;
-    final position = event.touchOffset! / View.of(context).devicePixelRatio;
-    _pivotY = box.globalToLocal(position).dy;
+    final touch = event.touchOffset;
+    if (touch != null) {
+      final position = touch / View.of(context).devicePixelRatio;
+      _pivotY = box.globalToLocal(position).dy;
+    } else {
+      _pivotY = box.size.height / 2;
+    }
     _edge = event.swipeEdge;
     _setPreview(event);
     _ownsGesture = true;

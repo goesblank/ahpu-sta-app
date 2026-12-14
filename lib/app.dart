@@ -450,10 +450,11 @@ class _AhpuAppState extends State<AhpuApp> with WidgetsBindingObserver {
     if (_listenForUpdates) {
       _updateBridge.setOpenHandler(null);
     }
+    TimetableNotifyBridge.instance.setRouteHandler(null);
     PrivacyConsent.openPolicy = null;
+    super.dispose();
     _navigation.dispose();
     _router.dispose();
-    super.dispose();
     if (_consentPendingSet) {
       _consentPendingSet = false;
       PrivacyConsent.dialogPending.value = false;

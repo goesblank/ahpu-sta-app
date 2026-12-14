@@ -312,6 +312,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
   bool _showingPicker = false;
   bool _needsRebind = false;
   int _progress = 0;
+  int _loadGeneration = 0;
   Uri? _entryUri;
   WxsmartCatalog? _catalog;
   WxsmartAppItem? _activeItem;
@@ -357,7 +358,9 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
               useWebVpn: _useWebVpn,
             );
             if (normalized != null) {
-              unawaited(created.loadRequest(Uri.parse(normalized)));
+              unawaited(
+                created.loadRequest(Uri.parse(normalized)).catchError((_) {}),
+              );
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
@@ -372,7 +375,9 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
                 useWebVpn: _useWebVpn,
               );
               if (normalized != null) {
-                unawaited(created.loadRequest(Uri.parse(normalized)));
+                unawaited(
+                  created.loadRequest(Uri.parse(normalized)).catchError((_) {}),
+                );
                 return;
               }
             }
@@ -419,13 +424,14 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
     bool allowUnbound = false,
     bool forceRefreshCatalog = false,
   }) async {
+    final gen = ++_loadGeneration;
     var bound = false;
     try {
       bound = await PasskeyStore.read() != null;
     } catch (_) {
       bound = false;
     }
-    if (!mounted) return;
+    if (!mounted || gen != _loadGeneration) return;
     if (!bound && !allowUnbound) {
       setState(() {
         _portalBound = false;
@@ -446,16 +452,20 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
     });
 
     await _vpn.prepare();
-    if (!mounted) return;
+    if (!mounted || gen != _loadGeneration) return;
 
     final netState = await CampusNetDetector.instance.detect();
-    if (!mounted) return;
+    if (!mounted || gen != _loadGeneration) return;
     _useWebVpn = netState != CampusNetworkState.onCampus;
 
     if (!bound) {
       final fallback =
           widget.fallbackDirectUri ?? WxsmartServiceHall.hallIndexUri;
-      await _openUriInWebView(fallback, syncPortalCookies: false);
+      await _openUriInWebView(
+        fallback,
+        syncPortalCookies: false,
+        generation: gen,
+      );
       return;
     }
 
@@ -473,16 +483,17 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
           fields: {'slot_id': widget.preset.slotId},
         );
       }
+      if (!mounted || gen != _loadGeneration) return;
     }
 
     try {
       final catalog = await _hall.loadCatalog(
         forceRefresh: forceRefreshCatalog,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       _catalog = catalog;
       final savedCode = await WxsmartSelectionStore.read(widget.preset.slotId);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       final matched = widget.preset.match(
         catalog.items,
         preferredFunctionCode: savedCode,
@@ -490,7 +501,11 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
       final targetUri = matched?.resolvedWebUri;
       if (matched != null && targetUri != null) {
         _activeItem = matched;
-        await _openUriInWebView(targetUri, syncPortalCookies: true);
+        await _openUriInWebView(
+          targetUri,
+          syncPortalCookies: true,
+          generation: gen,
+        );
       } else {
         setState(() {
           _preparing = false;
@@ -499,14 +514,14 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
         });
       }
     } on PortalCredentialError catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       setState(() {
         _preparing = false;
         _needsRebind = true;
         _error = e.message;
       });
     } on PortalException catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       setState(() {
         _preparing = false;
         _error = e.message;
@@ -518,7 +533,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
         stackTrace: stackTrace,
         fields: {'slot_id': widget.preset.slotId},
       );
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       setState(() {
         _preparing = false;
         _error = '获取服务大厅入口失败，请重试或直接打开服务大厅网页';
@@ -529,6 +544,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
   Future<void> _openUriInWebView(
     Uri directUri, {
     required bool syncPortalCookies,
+    required int generation,
   }) async {
     final controller = _ensureController();
     try {
@@ -540,6 +556,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
         stackTrace: stackTrace,
       );
     }
+    if (!mounted || generation != _loadGeneration) return;
     final routedUri = CampusPortalWebViewPage.resolveRoutedUri(
       directUri,
       useWebVpn: _useWebVpn,
@@ -580,7 +597,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
       }
     }
 
-    if (!mounted) return;
+    if (!mounted || generation != _loadGeneration) return;
     setState(() {
       _preparing = false;
       _showingPicker = false;
@@ -593,6 +610,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
   Future<void> _selectCatalogItem(WxsmartAppItem item) async {
     final target = item.resolvedWebUri;
     if (target == null) return;
+    final gen = ++_loadGeneration;
     setState(() {
       _preparing = true;
       _showingPicker = false;
@@ -600,11 +618,16 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
       _error = null;
     });
     await WxsmartSelectionStore.write(widget.preset.slotId, item.functionCode);
-    if (!mounted) return;
-    await _openUriInWebView(target, syncPortalCookies: true);
+    if (!mounted || gen != _loadGeneration) return;
+    await _openUriInWebView(
+      target,
+      syncPortalCookies: true,
+      generation: gen,
+    );
   }
 
   Future<void> _openRawServiceHall() async {
+    final gen = ++_loadGeneration;
     setState(() {
       _preparing = true;
       _showingPicker = false;
@@ -618,6 +641,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
     await _openUriInWebView(
       target,
       syncPortalCookies: _portalBound == true,
+      generation: gen,
     );
   }
 
@@ -648,6 +672,7 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
       await _start(forceRefreshCatalog: true);
       return;
     }
+    ++_loadGeneration;
     _backTracker.resetForEntry(uri.toString());
     setState(() {
       _showingPicker = false;

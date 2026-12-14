@@ -70,9 +70,13 @@ class _AnnouncementWebPageState extends State<AnnouncementWebPage> {
             await _diagnostics.pageFinished(url);
             await _syncBackHistory();
             if (!mounted) return;
-            final title = await _controller.getTitle();
-            if (mounted && title != null && title.isNotEmpty) {
-              setState(() => _pageTitle = title);
+            try {
+              final title = await _controller.getTitle();
+              if (mounted && title != null && title.isNotEmpty) {
+                setState(() => _pageTitle = title);
+              }
+            } catch (_) {
+              // 页面销毁期间忽略标题查询异常。
             }
           },
           onWebResourceError: (e) {
@@ -117,7 +121,12 @@ class _AnnouncementWebPageState extends State<AnnouncementWebPage> {
   // 系统在手势开始前就需要知道能否退出，不能等返回回调里再异步查询。
   Future<void> _syncBackHistory() async {
     final revision = ++_historyRevision;
-    final canGoBack = await _controller.canGoBack();
+    final bool canGoBack;
+    try {
+      canGoBack = await _controller.canGoBack();
+    } catch (_) {
+      return;
+    }
     if (!mounted || revision != _historyRevision || canGoBack == _canGoBack) {
       return;
     }
@@ -125,7 +134,12 @@ class _AnnouncementWebPageState extends State<AnnouncementWebPage> {
   }
 
   Future<void> _onBack() async {
-    final canGoBack = await _controller.canGoBack();
+    final bool canGoBack;
+    try {
+      canGoBack = await _controller.canGoBack();
+    } catch (_) {
+      return;
+    }
     if (!mounted) return;
     if (canGoBack) {
       await _controller.goBack();
