@@ -285,12 +285,15 @@ class _FitnessSection extends StatelessWidget {
     final error = controller.fitnessError;
     final Widget? status;
     if (error != null) {
-      status = ListTile(
-        title: Text(error.message, style: TextStyle(color: palette.danger)),
-        subtitle: Text(error.needsBinding ? '前往绑定' : '点击重试'),
-        onTap: error.needsBinding
-            ? () => AppNavigation.push(context, '/portal-bind')
-            : controller.refreshFitness,
+      status = Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          title: Text(error.message, style: TextStyle(color: palette.danger)),
+          subtitle: Text(error.needsBinding ? '前往绑定' : '点击重试'),
+          onTap: error.needsBinding
+              ? () => AppNavigation.push(context, '/portal-bind')
+              : controller.refreshFitness,
+        ),
       );
     } else if (batches.isEmpty && controller.fitnessLoading) {
       status = const SizedBox(
@@ -306,12 +309,15 @@ class _FitnessSection extends StatelessWidget {
         ),
       );
     } else if (batches.isEmpty) {
-      status = ListTile(
-        title: Text(
-          results == null ? '查询体测成绩' : '暂无体测成绩',
-          style: TextStyle(fontSize: 13, color: palette.labelText),
+      status = Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          title: Text(
+            results == null ? '查询体测成绩' : '暂无体测成绩',
+            style: TextStyle(fontSize: 13, color: palette.labelText),
+          ),
+          onTap: results == null ? controller.refreshFitness : null,
         ),
-        onTap: results == null ? controller.refreshFitness : null,
       );
     } else {
       status = null;
