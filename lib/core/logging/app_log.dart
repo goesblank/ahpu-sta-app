@@ -395,6 +395,7 @@ class AppLog {
     CampusHosts.jwxt: 'jwxt',
     CampusHosts.mobileJwxt: 'jwxt',
     CampusHosts.wxsmart: 'portal',
+    CampusHosts.wxy: 'portal',
     CampusHosts.ehall: 'portal',
     CampusHosts.jwc: 'bulletin',
     CampusHosts.www: 'portal',

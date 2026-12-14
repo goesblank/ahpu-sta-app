@@ -6,6 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../auth/passkey_store.dart';
 import '../auth/portal_exceptions.dart';
 import '../auth/portal_session.dart';
+import '../auth/service_auth_spec.dart';
 import '../colors.dart';
 import '../config/campus_config.dart';
 import '../logging/app_log.dart';
@@ -83,7 +84,9 @@ class CampusPortalWebViewPage extends StatefulWidget {
   /// 1) 若 Enlink `:10443` 把统一身份认证包装成代理地址，解包回直连 `https://<authserver>`
   ///    以便 WebView 携带已同步的 `CASTGC` 自动放行；
   /// 2) 若指向统一身份认证的明文 `http`，升级为 `https`；
-  /// 3) 校外模式下若重定向落到未加壳的校内主机（如 `yd.xjwxt`、`wxsmart` 或内网 IP），
+  /// 3) 若 CAS 把微校园票据跳转改写到 `wxy` 网关（直连或已加 WebVPN 壳），还原回
+  ///    `http://<wxsmart>` 并按当前网络环境决定是否套回 Enlink `:10443`，避免丢票循环；
+  /// 4) 校外模式下若重定向落到未加壳的校内主机（如 `yd.xjwxt`、`wxsmart` 或内网 IP），
   ///    自动重写回 Enlink WebVPN `:10443` 代理路径；
   /// 其余无需改写的地址返回 null。
   static String? normalizeNavigationUrl(
@@ -107,12 +110,24 @@ class CampusPortalWebViewPage extends StatefulWidget {
           fragment: restored.hasFragment ? restored.fragment : null,
         ).toString();
       }
+      if (!codec.isWebVpnUri(restored) &&
+          restored.host.toLowerCase() == CampusHosts.wxy.toLowerCase() &&
+          restored.path.startsWith('/microcampus/')) {
+        final wxsmartUri = AhpuWxsmartSpec.normalizeCasLandingUri(restored);
+        return resolveRoutedUri(wxsmartUri, useWebVpn: useWebVpn).toString();
+      }
       return null;
     }
     final scheme = uri.scheme.toLowerCase();
     if (scheme == 'http' &&
         uri.host.toLowerCase() == CampusHosts.authserver.toLowerCase()) {
       return uri.replace(scheme: 'https').toString();
+    }
+    if ((scheme == 'http' || scheme == 'https') &&
+        uri.host.toLowerCase() == CampusHosts.wxy.toLowerCase() &&
+        uri.path.startsWith('/microcampus/')) {
+      final wxsmartUri = AhpuWxsmartSpec.normalizeCasLandingUri(uri);
+      return resolveRoutedUri(wxsmartUri, useWebVpn: useWebVpn).toString();
     }
     if (useWebVpn &&
         (scheme == 'http' || scheme == 'https') &&
@@ -362,8 +377,13 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
 
     if (syncPortalCookies) {
       final wxsmartDirect = 'http://${CampusHosts.wxsmart}/';
+      final wxsmartApiDirect = 'http://${CampusHosts.wxsmart}/microcampus/';
       final wxsmartRouted = CampusPortalWebViewPage.resolveRoutedUri(
         Uri.parse(wxsmartDirect),
+        useWebVpn: _useWebVpn,
+      ).toString();
+      final wxsmartApiRouted = CampusPortalWebViewPage.resolveRoutedUri(
+        Uri.parse(wxsmartApiDirect),
         useWebVpn: _useWebVpn,
       ).toString();
       try {
@@ -372,7 +392,9 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
           'https://${CampusHosts.webvpn}/',
           'https://${CampusHosts.webvpn}:$kWebVpnProxyPort/',
           wxsmartDirect,
+          wxsmartApiDirect,
           wxsmartRouted,
+          wxsmartApiRouted,
           directUri.toString(),
           routedUri.toString(),
         ]);
@@ -415,8 +437,13 @@ class _CampusPortalWebViewPageState extends State<CampusPortalWebViewPage> {
       _showingPicker = false;
       _error = null;
     });
+    // 若尚未建立微校园会话，直接打开 CAS 入口 /usercas/wapLogin 触发顶层登录，
+    // 避免直接进 index.html 导致页面 XHR 静默跳登录页而无法进入大厅。
+    final target = _catalog == null
+        ? Uri.parse(PortalServices.wxsmart)
+        : WxsmartServiceHall.hallIndexUri;
     await _openUriInWebView(
-      WxsmartServiceHall.hallIndexUri,
+      target,
       syncPortalCookies: _portalBound == true,
     );
   }

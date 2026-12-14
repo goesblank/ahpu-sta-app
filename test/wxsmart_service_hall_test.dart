@@ -125,6 +125,52 @@ void main() {
         isFalse,
       );
     });
+
+    test('AhpuWxsmartSpec.normalizeCasLandingUri 将校外 wxy 票据落地还原为 wxsmart', () {
+      final wxyLanding = Uri.parse(
+        'https://${CampusHosts.wxy}/microcampus/api/usercas/wapLogin?ticket=ST-12345',
+      );
+      final normalized = AhpuWxsmartSpec.normalizeCasLandingUri(wxyLanding);
+      expect(normalized.scheme, 'http');
+      expect(normalized.host, CampusHosts.wxsmart);
+      expect(normalized.path, '/microcampus/api/usercas/wapLogin');
+      expect(normalized.queryParameters['ticket'], 'ST-12345');
+
+      final directLanding = Uri.parse(
+        'http://${CampusHosts.wxsmart}/microcampus/api/usercas/wapLogin?ticket=ST-99',
+      );
+      expect(
+        AhpuWxsmartSpec.normalizeCasLandingUri(directLanding),
+        directLanding,
+      );
+    });
+
+    test('AhpuWxsmartSpec.establish 在 CAS 返回 wxy 票据时改由 wxsmart 落地校验', () async {
+      final visited = <Uri>[];
+      final dio = Dio()
+        ..httpClientAdapter = _FakeHttpAdapter((options) {
+          visited.add(options.uri);
+          return ResponseBody.fromString('<html>服务大厅</html>', 200);
+        });
+      addTearDown(() => dio.close(force: true));
+
+      final transport = CampusTransport.fromDio(
+        dio,
+        installInterceptors: false,
+      );
+      const spec = AhpuWxsmartSpec();
+      await spec.establish(
+        transport,
+        Uri.parse(
+          'https://${CampusHosts.wxy}/microcampus/api/usercas/wapLogin?ticket=ST-abc',
+        ),
+      );
+
+      expect(visited, hasLength(1));
+      expect(visited.single.scheme, 'http');
+      expect(visited.single.host, CampusHosts.wxsmart);
+      expect(visited.single.queryParameters['ticket'], 'ST-abc');
+    });
   });
 
   group('WxsmartServiceHall 目录解析与匹配', () {
@@ -437,6 +483,37 @@ void main() {
       expect(
         CampusPortalWebViewPage.isWeChatOAuthUrl(wxsmartDirect.toString()),
         isFalse,
+      );
+
+      // wxy 票据落地（直连或 WebVPN 包装）均应还原回 wxsmart 并保留 ticket
+      final wxyTicketUrl =
+          'https://${CampusHosts.wxy}/microcampus/api/usercas/wapLogin?ticket=ST-77';
+      final expectedWxsmartTicket = Uri.parse(
+        'http://${CampusHosts.wxsmart}/microcampus/api/usercas/wapLogin?ticket=ST-77',
+      );
+      expect(
+        CampusPortalWebViewPage.normalizeNavigationUrl(
+          wxyTicketUrl,
+          useWebVpn: false,
+        ),
+        expectedWxsmartTicket.toString(),
+      );
+      expect(
+        CampusPortalWebViewPage.normalizeNavigationUrl(
+          wxyTicketUrl,
+          useWebVpn: true,
+        ),
+        WebVpnUrlCodec.instance.rewriteUri(expectedWxsmartTicket).toString(),
+      );
+      final proxiedWxyTicket = WebVpnUrlCodec.instance
+          .rewriteUri(Uri.parse(wxyTicketUrl))
+          .toString();
+      expect(
+        CampusPortalWebViewPage.normalizeNavigationUrl(
+          proxiedWxyTicket,
+          useWebVpn: true,
+        ),
+        WebVpnUrlCodec.instance.rewriteUri(expectedWxsmartTicket).toString(),
       );
     });
   });

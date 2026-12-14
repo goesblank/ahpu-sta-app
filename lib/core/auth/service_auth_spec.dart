@@ -811,9 +811,31 @@ class AhpuWxsmartSpec extends ServiceAuthSpec<void> {
   @override
   List<String> get cookieHosts => [CampusHosts.wxsmart];
 
+  /// 将校外 CAS 返回的 `wxy` 跳转落地地址还原为 `wxsmart` 原始业务地址并保留 `ticket`。
+  ///
+  /// 学校统一身份认证（`ids`）在向校外返回 `wxsmart` 票据时，会把 `Location` 主机改写为
+  /// `https://<wxy>/microcampus/api/usercas/wapLogin?ticket=ST-...`；而 `wxy` 网关会
+  /// 无条件 302 回登录页并丢弃 `ticket` 导致重定向死循环。将主机还原为 `http://<wxsmart>`
+  /// 后再经校内直连 / Enlink WebVPN `:10443` 落地，即可由 `wxsmart` 自身 CAS 客户端完成校验。
+  static Uri normalizeCasLandingUri(Uri casLandingUri) {
+    final host = casLandingUri.host.toLowerCase();
+    if (host == CampusHosts.wxy.toLowerCase() &&
+        host != CampusHosts.wxsmart.toLowerCase()) {
+      return Uri(
+        scheme: 'http',
+        host: CampusHosts.wxsmart,
+        path: casLandingUri.path,
+        query: casLandingUri.hasQuery ? casLandingUri.query : null,
+        fragment: casLandingUri.hasFragment ? casLandingUri.fragment : null,
+      );
+    }
+    return casLandingUri;
+  }
+
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    await AhpuWebVpnSpec.landWithEnlinkFallback(transport, casLandingUri);
+    final target = normalizeCasLandingUri(casLandingUri);
+    await AhpuWebVpnSpec.landWithEnlinkFallback(transport, target);
   }
 
   @override

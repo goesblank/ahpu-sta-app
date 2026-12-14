@@ -82,6 +82,9 @@ abstract final class CampusHosts {
   /// 微校园服务大厅（统一身份认证分发移动教务、图书馆座位预约等入口，主机前缀 wxsmart）。
   static final wxsmart = 'wxsmart.$kCampusRootDomain';
 
+  /// 微校园校外跳转网关别名（CAS 校外重定向偶发改写至此主机，需还原回 [wxsmart] 校验票据）。
+  static final wxy = 'wxy.$kCampusRootDomain';
+
   /// 教务处官网（公告抓取源之一）。
   static final jwc = 'jwc.$kCampusRootDomain';
 
