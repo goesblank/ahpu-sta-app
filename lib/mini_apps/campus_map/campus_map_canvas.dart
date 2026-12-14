@@ -46,6 +46,8 @@ class CampusMapCanvas extends StatelessWidget {
     this.navPoint,
     this.navBearing,
     this.fitRoute = true,
+    this.activeCampus,
+    this.campusSwitchToken = 0,
   });
 
   /// 当前完整车辆列表，仅由公共交通图层消费。
@@ -110,6 +112,12 @@ class CampusMapCanvas extends StatelessWidget {
   /// 有路线且不在跟随时，是否把相机取景到整条路线（预览、导航「全览」）。
   /// 为 false 时保留用户手动拖动后的视角（导航中拖动了地图）。
   final bool fitRoute;
+
+  /// 当前选中的校区（用于双校区视角切换与重置回中）。
+  final CampusRegion? activeCampus;
+
+  /// 每次显式切换校区时递增，驱动相机飞往 [activeCampus]。
+  final int campusSwitchToken;
 
   @override
   Widget build(BuildContext context) {

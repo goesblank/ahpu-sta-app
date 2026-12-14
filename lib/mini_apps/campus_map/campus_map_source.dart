@@ -3,6 +3,7 @@ import 'campus_map_data.dart';
 class CampusMapSnapshot {
   const CampusMapSnapshot({
     this.places = const [],
+    this.campuses = const [],
     this.buildingGeoJson,
     this.featuresGeoJson,
     this.streetCoverageGeoJson,
@@ -18,11 +19,13 @@ class CampusMapSnapshot {
   final String? warning;
 
   final List<CampusPlace> places;
+  final List<CampusRegion> campuses;
   final Map<String, dynamic>? buildingGeoJson;
 
   /// 本地缓存序列化（校园快照整进整出）。
   Map<String, dynamic> toJson() => {
     'places': [for (final place in places) place.toJson()],
+    'campuses': [for (final campus in campuses) campus.toJson()],
     'buildingGeoJson': buildingGeoJson,
     'featuresGeoJson': featuresGeoJson,
     'streetCoverageGeoJson': streetCoverageGeoJson,
@@ -39,6 +42,10 @@ class CampusMapSnapshot {
       places: [
         for (final place in (json['places'] as List? ?? const []))
           CampusPlace.fromJson(Map<String, dynamic>.from(place as Map)),
+      ],
+      campuses: [
+        for (final campus in (json['campuses'] as List? ?? const []))
+          CampusRegion.fromJson(Map<String, dynamic>.from(campus as Map)),
       ],
       buildingGeoJson: map(json['buildingGeoJson']),
       featuresGeoJson: map(json['featuresGeoJson']),

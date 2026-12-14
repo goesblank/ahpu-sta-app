@@ -106,11 +106,60 @@ String walkingLabel(double meters) {
       : '约步行 $minutes 分钟';
 }
 
+/// 校区区域元信息（用于双校区切换与默认视角取景）。
+class CampusRegion {
+  const CampusRegion({
+    required this.id,
+    required this.name,
+    required this.shortName,
+    this.address = '',
+    required this.center,
+    this.bounds,
+    this.zoom = 15.8,
+    this.geoJsonAsset,
+  });
+
+  final String id;
+  final String name;
+  final String shortName;
+  final String address;
+  final GeoPoint center;
+  final List<double>? bounds;
+  final double zoom;
+  final String? geoJsonAsset;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'shortName': shortName,
+    'address': address,
+    'center': center.toJson(),
+    'bounds': bounds,
+    'zoom': zoom,
+    'geoJsonAsset': geoJsonAsset,
+  };
+
+  factory CampusRegion.fromJson(Map<String, dynamic> json) => CampusRegion(
+    id: json['id'] as String,
+    name: json['name'] as String? ?? '',
+    shortName: json['shortName'] as String? ?? json['name'] as String? ?? '',
+    address: json['address'] as String? ?? '',
+    center: GeoPoint.fromJson(Map<String, dynamic>.from(json['center'] as Map)),
+    bounds: (json['bounds'] as List?)
+        ?.whereType<num>()
+        .map((v) => v.toDouble())
+        .toList(),
+    zoom: (json['zoom'] as num?)?.toDouble() ?? 15.8,
+    geoJsonAsset: json['geoJsonAsset'] as String?,
+  );
+}
+
 /// Place metadata supplied by the backend. No local campus records are seeded.
 class CampusPlace {
   const CampusPlace({
     required this.id,
     required this.name,
+    this.campusId,
     this.subtitle = '',
     this.category,
     this.center,
@@ -130,6 +179,9 @@ class CampusPlace {
 
   final String id;
   final String name;
+
+  /// 所属校区标识（如 `main` 校本部 / `iec` 国际工程师学院），单校区或后端未下发时为 null。
+  final String? campusId;
   final String subtitle;
   final PlaceCategory? category;
   final GeoPoint? center;
@@ -164,6 +216,7 @@ class CampusPlace {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    'campus_id': campusId,
     'subtitle': subtitle,
     'category': category?.name,
     'center': center?.toJson(),
@@ -186,6 +239,7 @@ class CampusPlace {
     return CampusPlace(
       id: json['id'] as String,
       name: json['name'] as String? ?? '',
+      campusId: json['campus_id'] as String?,
       subtitle: json['subtitle'] as String? ?? '',
       category: categoryName is String
           ? PlaceCategory.values.asNameMap()[categoryName]

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../core/config/campus_config.dart';
 import '../../core/logging/app_log.dart';
 import 'campus_building_model.dart';
 import 'campus_building_model_page.dart';
 import 'campus_map_api.dart';
 import 'campus_map_data.dart';
+import 'campus_map_offline_source.dart';
 import 'campus_map_panels.dart';
 import 'campus_map_photos.dart';
 import 'campus_map_source.dart';
@@ -43,14 +45,18 @@ class _CampusPlaceDetailPageState extends State<CampusPlaceDetailPage> {
   String? _error;
   bool _loading = true;
 
+  static const _runtimeBaseUrl = String.fromEnvironment('CAMPUS_API_BASE_URL');
+
   @override
   void initState() {
     super.initState();
     final provided = widget.source;
     if (provided != null) {
       _source = provided;
-    } else {
+    } else if (_runtimeBaseUrl.isNotEmpty || kCampusMapBaseUrl.isNotEmpty) {
       _source = _owned = CampusMapApi();
+    } else {
+      _source = OfflineCampusMapSource();
     }
     _load();
   }

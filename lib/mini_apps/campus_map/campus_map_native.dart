@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../core/config/campus_config.dart';
 import '../../core/logging/app_log.dart';
 import 'campus_map_canvas.dart';
 import 'campus_map_data.dart';
@@ -345,6 +346,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
   int _appliedZoom = 0;
   int _appliedReset = 0;
   int _appliedFocus = 0;
+  int _appliedCampusSwitch = 0;
   CampusMapLayer _appliedLayer = CampusMapLayer.standard;
   CameraPosition? _camera;
   Timer? _loadTimeout;
@@ -386,6 +388,8 @@ class _CampusMapNativeState extends State<CampusMapNative>
   List<CampusPlace>? _appliedMarkersPlaces;
   String? _appliedMarkersSelectedId;
   bool _appliedMarkersVisible = false;
+  List<CampusPlace>? _appliedOfflineLabelPlaces;
+  int? _offlineLabelsEpoch;
   double? _appliedUserLat;
   double? _appliedUserLng;
   bool _appliedUserVisible = false;
@@ -450,6 +454,8 @@ class _CampusMapNativeState extends State<CampusMapNative>
     _appliedMarkersPlaces = null;
     _appliedMarkersSelectedId = null;
     _appliedMarkersVisible = false;
+    _appliedOfflineLabelPlaces = null;
+    _offlineLabelsEpoch = null;
     _appliedUserLat = null;
     _appliedUserLng = null;
     _appliedUserVisible = false;
@@ -523,6 +529,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
         old.selectedPlace?.id != config.selectedPlace?.id ||
         old.floor?.id != config.floor?.id ||
         old.resetToken != config.resetToken ||
+        old.campusSwitchToken != config.campusSwitchToken ||
         old.zoomDelta != config.zoomDelta ||
         // 定位点只是图层数据，不应把用户正在浏览的相机（含 3D 倾角）拽回去；
         // 回中定位走 focusToken。
@@ -773,6 +780,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
     await _syncHighlight(b, value);
     await _syncRoute(b, value);
     await _syncStreet(b, value);
+    await _syncOfflineLabels(b, value);
     await _syncMarkers(b, value);
     await _syncUser(b, value);
     await _syncShuttle(b, value);
@@ -882,6 +890,7 @@ class _CampusMapNativeState extends State<CampusMapNative>
             'properties': {
               ..._properties(feature),
               'height_m':
+                  _properties(feature)['height_m'] ??
                   heights[_properties(feature)['building_id']] ??
                   3 * kDisplayFloorHeightM,
             },
@@ -997,7 +1006,8 @@ class _CampusMapNativeState extends State<CampusMapNative>
   }
 
   Future<void> _syncShuttle(CampusMapBridge b, CampusMapCanvas value) async {
-    if (value.mapLayer != CampusMapLayer.transit) {
+    if (kCampusShuttlePageUrl.isEmpty ||
+        value.mapLayer != CampusMapLayer.transit) {
       await _clearGroup(b, 11);
       _lastShuttlePushedVehicles = null;
       _lastShuttlePushedDirections = null;
@@ -2253,6 +2263,160 @@ class _CampusMapNativeState extends State<CampusMapNative>
         visibility: visible ? 'visible' : 'none',
       );
 
+  bool _styleHasGlyphs(String style) {
+    try {
+      final parsed = jsonDecode(style);
+      if (parsed is Map) {
+        final glyphs = parsed['glyphs'];
+        return glyphs is String && glyphs.trim().isNotEmpty;
+      }
+    } catch (_) {
+      // URL 样式默认为远端样式（含字形）。
+      return true;
+    }
+    return false;
+  }
+
+  /// 离线无远程字形（glyphs）时，将核心建筑与地标名称用 Canvas 渲染成高分屏贴图，
+  /// 借助 MapLibre 原生 iconAllowOverlap=false 做自动避让，断网也可清晰阅读中文楼名。
+  Future<void> _syncOfflineLabels(
+    CampusMapBridge b,
+    CampusMapCanvas value,
+  ) async {
+    if (_styleHasGlyphs(value.styleUrl) || value.floor != null) {
+      await _clearGroup(b, 12);
+      _appliedOfflineLabelPlaces = null;
+      return;
+    }
+    final epoch = _styleEpoch;
+    if (_hasLayer('campus-offline-labels') &&
+        _offlineLabelsEpoch == epoch &&
+        identical(value.places, _appliedOfflineLabelPlaces)) {
+      return;
+    }
+    final labeled = [
+      for (final place in value.places)
+        if (place.center != null &&
+            place.center!.isValid &&
+            place.name.trim().isNotEmpty &&
+            !place.name.startsWith('未命名'))
+          place,
+    ];
+    if (labeled.isEmpty) {
+      await _clearGroup(b, 12);
+      _appliedOfflineLabelPlaces = value.places;
+      return;
+    }
+    final ratio = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+    final iconScale = Theme.of(context).platform == TargetPlatform.android
+        ? 1 / ratio
+        : 1.0;
+    final features = <Map<String, dynamic>>[];
+    for (final place in labeled) {
+      final imageId = 'ahpu-lbl-${place.id}';
+      final bytes = await _renderOfflineLabelBytes(place, ratio);
+      if (!mounted || epoch != _styleEpoch) return;
+      if (bytes == null) continue;
+      await b.addImage(imageId, bytes);
+      features.add({
+        'type': 'Feature',
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [place.center!.longitude, place.center!.latitude],
+        },
+        'properties': {'place_id': place.id, 'icon': imageId},
+      });
+    }
+    if (!mounted || epoch != _styleEpoch) return;
+    final collection = {'type': 'FeatureCollection', 'features': features};
+    if (!_hasLayer('campus-offline-labels')) {
+      await _addSource(b, 'campus-offline-labels-src', collection, group: 12);
+      await b.addSymbolLayer(
+        'campus-offline-labels-src',
+        'campus-offline-labels',
+        SymbolLayerProperties(
+          iconImage: const ['get', 'icon'],
+          iconSize: iconScale,
+          iconAllowOverlap: false,
+          iconIgnorePlacement: false,
+          iconPadding: 3,
+          iconAnchor: 'center',
+        ),
+        belowLayerId: _belowAfterGroup(12),
+        enableInteraction: false,
+      );
+      _registerLayer('campus-offline-labels', 12);
+    } else {
+      await b.setGeoJsonSource('campus-offline-labels-src', collection);
+    }
+    _appliedOfflineLabelPlaces = value.places;
+    _offlineLabelsEpoch = epoch;
+  }
+
+  Future<Uint8List?> _renderOfflineLabelBytes(
+    CampusPlace place,
+    double ratio,
+  ) async {
+    final text = place.name.length > 10
+        ? '${place.name.substring(0, 10)}…'
+        : place.name;
+    final isTransit = const {'bus_stop', '公交站', '轨道交通'}.contains(place.kind);
+    final isGate = place.kind == 'gate';
+    final textColor = isTransit
+        ? const Color(0xFFB45309)
+        : isGate
+        ? const Color(0xFF0F766E)
+        : place.buildingId != null
+        ? const Color(0xFF16307A)
+        : const Color(0xFF374151);
+
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: 11.5 * ratio,
+          fontWeight: place.buildingId != null ? FontWeight.w600 : FontWeight.w500,
+          color: textColor,
+          height: 1.15,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+
+    final padX = 5.0 * ratio;
+    final padY = 2.5 * ratio;
+    final w = (painter.width + padX * 2).ceil();
+    final h = (painter.height + padY * 2).ceil();
+    if (w <= 0 || h <= 0) return null;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0.5, 0.5, w - 1.0, h - 1.0),
+      Radius.circular(5.0 * ratio),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()..color = const Color(0xEBFFFFFF),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = textColor.withValues(alpha: 0.22)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(1.0, 0.8 * ratio),
+    );
+    painter.paint(canvas, Offset(padX, padY));
+    final image = await recorder.endRecording().toImage(w, h);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      return data?.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }
+
   /// 分类/搜索结果标注：按分类着色的圆点 + 名称，点击直接选中该地点。
   Future<void> _syncMarkers(CampusMapBridge b, CampusMapCanvas value) async {
     if (value.markerPlaces.isEmpty) {
@@ -2725,7 +2889,22 @@ class _CampusMapNativeState extends State<CampusMapNative>
     // 导航中拖动过地图：保留用户视角，等「继续导航」再接管。
     if (config.showRoute && !config.fitRoute) return;
     CameraPosition? camera;
-    if (config.focusToken != _appliedFocus) {
+    if (config.campusSwitchToken != _appliedCampusSwitch &&
+        config.activeCampus != null) {
+      final campus = config.activeCampus!;
+      final city3d =
+          config.mapLayer == CampusMapLayer.city3d && config.floor == null;
+      final nextOverview = CameraPosition(
+        target: LatLng(campus.center.latitude, campus.center.longitude),
+        zoom: campus.zoom,
+        bearing: 0,
+        tilt: city3d ? 45.0 : 0.0,
+      );
+      _overviewCamera = nextOverview;
+      camera = nextOverview;
+      _appliedCampusSwitch = config.campusSwitchToken;
+      _appliedReset = config.resetToken;
+    } else if (config.focusToken != _appliedFocus) {
       final user = config.userPoint;
       if (user != null && user.isValid) {
         // 直接用定位原始坐标居中，不做道路/路网吸附。

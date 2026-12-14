@@ -12,6 +12,7 @@ import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_data.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_heading.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_native.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_navigation.dart';
+import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_offline_source.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_panels.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_resources.dart';
 import 'package:ahpu_campus_app/mini_apps/campus_map/campus_map_schedule.dart';
@@ -528,27 +529,96 @@ void main() {
     );
 
     test(
-      'bundled style mirrors the server style and needs no TileJSON',
+      'bundled offline style uses inline GeoJSON with no remote tiles or glyphs',
       () async {
         final style =
             jsonDecode(await rootBundle.loadString(kCampusBundledStyle)) as Map;
         expect(style['version'], 8);
-        final source = style['sources']['openmaptiles'] as Map;
-        expect(source['url'], isNull);
-        expect(source['tiles'], ['/martin/campus/{z}/{x}/{y}']);
+        expect(style['glyphs'], isNull);
+        expect(style['sprite'], isNull);
+        final source = style['sources']['campus_base'] as Map;
+        expect(source['type'], 'geojson');
         final layers = (style['layers'] as List).cast<Map>();
         expect(
           layers.map((l) => l['id']),
           containsAll([
-            'building',
-            'building-top',
-            'building-name',
-            'building-name-major',
-            'building-name-landmark',
-            'feature-name',
+            'campus-parcel',
+            'campus-water',
+            'campus-sports-inner',
+            'campus-road-campus',
+            'campus-building-fill',
           ]),
         );
-        expect(layers.map((l) => l['source-layer']), isNot(contains('poi')));
+      },
+    );
+
+    test(
+      'OfflineCampusMapSource 加载双校区离线 GeoJSON、支持跨校区检索与同校区步行路径规划',
+      () async {
+        final source = OfflineCampusMapSource();
+        expect(source.isConfigured, isTrue);
+
+        final snapshot = await source.loadCampus();
+        expect(snapshot.campuses.map((c) => c.id), ['main', 'iec']);
+        expect(snapshot.styleString, isNotNull);
+        final parsedStyle = jsonDecode(snapshot.styleString!) as Map;
+        final baseFeatures =
+            ((parsedStyle['sources'] as Map)['campus_base'] as Map)['data']['features']
+                as List;
+        expect(baseFeatures.length, greaterThan(100));
+
+        final mainPlaces = snapshot.places
+            .where((p) => p.campusId == 'main')
+            .toList();
+        final iecPlaces = snapshot.places
+            .where((p) => p.campusId == 'iec')
+            .toList();
+        expect(mainPlaces.length, greaterThanOrEqualTo(25));
+        expect(iecPlaces.length, greaterThanOrEqualTo(25));
+
+        final libSearch = await source.searchPlaces('图书馆');
+        expect(libSearch.any((p) => p.campusId == 'main'), isTrue);
+        final iecSearch = await source.searchPlaces('图文信息中心');
+        expect(iecSearch.any((p) => p.campusId == 'iec'), isTrue);
+
+        final mainRoute = await source.planRoute(
+          const CampusRouteRequest(
+            originPlaceId: 'main-lib',
+            destinationPlaceId: 'main-c05',
+          ),
+        );
+        expect(mainRoute, isNotNull);
+        expect(mainRoute!.instructions, isNotEmpty);
+        expect(mainRoute.summary, contains('全程约'));
+
+        final iecBuildings = iecPlaces
+            .where((p) => p.buildingId != null)
+            .toList();
+        expect(iecBuildings.length, greaterThanOrEqualTo(2));
+        final iecRoute = await source.planRoute(
+          CampusRouteRequest(
+            originPlaceId: iecBuildings.first.id,
+            destinationPlaceId: iecBuildings.last.id,
+          ),
+        );
+        expect(iecRoute, isNotNull);
+        expect(iecRoute!.instructions, isNotEmpty);
+
+        await expectLater(
+          source.planRoute(
+            CampusRouteRequest(
+              originPlaceId: 'main-lib',
+              destinationPlaceId: iecBuildings.first.id,
+            ),
+          ),
+          throwsA(
+            isA<CampusMapApiException>().having(
+              (e) => e.message,
+              'message',
+              contains('轨道交通 2 号线'),
+            ),
+          ),
+        );
       },
     );
   });

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../core/navigation/app_page.dart';
 import '../../core/app_snack_bar.dart';
 import '../../core/colors.dart';
+import '../../core/config/campus_config.dart';
 import '../../core/ui/app_bottom_sheet.dart';
 import '../../core/ui/system_bars.dart';
 import '../../core/logging/app_log.dart';
@@ -101,6 +102,8 @@ class _CampusMapPageState extends State<CampusMapPage>
   int _routeRevision = 0;
   final CampusMapCache _cache = CampusMapCache();
   int _resetToken = 0;
+  String? _activeCampusId;
+  int _campusSwitchToken = 0;
   Timer? _searchTimer;
   int _searchRevision = 0;
   int _placeRevision = 0;
@@ -221,12 +224,16 @@ class _CampusMapPageState extends State<CampusMapPage>
 
   /// 随机去一栋有名字、有坐标的建筑（骰子按钮）。
   void _randomPlace() {
+    final campusId = _activeCampus?.id;
     // 只随机建筑：室内地点（POI 也带 buildingId）和通用地物都不出。
     final pool = [
       for (final place in _campus.places)
         if (place.buildingId != null &&
             place.poiId == null &&
             place.featureId == null &&
+            (campusId == null ||
+                place.campusId == null ||
+                place.campusId == campusId) &&
             place.center != null &&
             place.center!.isValid &&
             place.name.trim().isNotEmpty &&
@@ -419,7 +426,11 @@ class _CampusMapPageState extends State<CampusMapPage>
   }
 
   void _syncShuttleLifecycle() {
-    _shuttle.setActive(_mapActive && _layer == CampusMapLayer.transit);
+    _shuttle.setActive(
+      kCampusShuttlePageUrl.isNotEmpty &&
+          _mapActive &&
+          _layer == CampusMapLayer.transit,
+    );
   }
 
   void _syncMapLifecycle() {
@@ -580,6 +591,52 @@ class _CampusMapPageState extends State<CampusMapPage>
     super.dispose();
   }
 
+  CampusRegion? get _activeCampus {
+    if (_campus.campuses.isEmpty) return null;
+    for (final campus in _campus.campuses) {
+      if (campus.id == _activeCampusId) return campus;
+    }
+    return _campus.campuses.first;
+  }
+
+  List<CampusPlace> _namedExplorePool(
+    List<CampusPlace> places,
+    String? campusId,
+  ) => [
+    for (final place in places)
+      if (place.poiId == null &&
+          place.name.trim().isNotEmpty &&
+          !place.name.startsWith('未命名') &&
+          (campusId == null ||
+              place.campusId == null ||
+              place.campusId == campusId))
+        place,
+  ];
+
+  void _selectCampus(CampusRegion campus) {
+    if (_activeCampus?.id == campus.id && _place == null) {
+      setState(() => _campusSwitchToken++);
+      return;
+    }
+    final pool = _namedExplorePool(_campus.places, campus.id);
+    setState(() {
+      _activeCampusId = campus.id;
+      _campusSwitchToken++;
+      if (_place != null &&
+          _place!.campusId != null &&
+          _place!.campusId != campus.id) {
+        _place = null;
+        _floor = null;
+        _room = null;
+        _route = null;
+        _routing = false;
+      }
+      _explore = (List<CampusPlace>.of(pool)..shuffle(_random))
+          .take(10)
+          .toList();
+    });
+  }
+
   /// 应用一份校园快照并维护「探索校园」随机样本。
   ///
   /// 只在首次加载或用户点刷新（[resample]）时重新抽样；缓存秒开后网络数据
@@ -589,15 +646,14 @@ class _CampusMapPageState extends State<CampusMapPage>
     bool loading = false,
     bool resample = false,
   }) {
+    final resolvedCampusId = data.campuses.isEmpty
+        ? null
+        : data.campuses.any((c) => c.id == _activeCampusId)
+        ? _activeCampusId
+        : data.campuses.first.id;
     // 后端给没登记名称的楼宇填「未命名建筑 <编号>」占位名，不放进探索推荐。
     // 随机推荐只出建筑和通用地物，不出 POI。
-    final named = [
-      for (final place in data.places)
-        if (place.poiId == null &&
-            place.name.trim().isNotEmpty &&
-            !place.name.startsWith('未命名'))
-          place,
-    ];
+    final named = _namedExplorePool(data.places, resolvedCampusId);
     final byId = {for (final place in named) place.id: place};
     final kept = [
       for (final place in _explore)
@@ -605,6 +661,7 @@ class _CampusMapPageState extends State<CampusMapPage>
     ];
     setState(() {
       _campus = data;
+      _activeCampusId = resolvedCampusId;
       _loading = loading;
       _explore =
           !resample && kept.isNotEmpty && kept.length >= min(10, named.length)
@@ -676,6 +733,10 @@ class _CampusMapPageState extends State<CampusMapPage>
     }
     setState(() {
       _place = place;
+      if (place.campusId != null &&
+          _campus.campuses.any((c) => c.id == place.campusId)) {
+        _activeCampusId = place.campusId;
+      }
       _placeLoading = remote != null;
       _placeError = null;
       _floor = null;
@@ -1082,6 +1143,8 @@ class _CampusMapPageState extends State<CampusMapPage>
                                     : null,
                                 category: _category,
                                 resetToken: _resetToken,
+                                activeCampus: _activeCampus,
+                                campusSwitchToken: _campusSwitchToken,
                                 zoomDelta: _zoomDelta,
                                 userPoint: _navPoint ?? _userPoint,
                                 userHeading: _userPoint == null
@@ -1163,7 +1226,19 @@ class _CampusMapPageState extends State<CampusMapPage>
                           ),
                           if (_place == null && _route == null) ...[
                             const SizedBox(width: 10),
-                            Expanded(child: _topSearchBar()),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _topSearchBar(),
+                                  if (_campus.campuses.length > 1) ...[
+                                    const SizedBox(height: 8),
+                                    _campusSwitcher(),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ],
                         ],
                       ),
@@ -1925,6 +2000,56 @@ class _CampusMapPageState extends State<CampusMapPage>
     ),
   );
 
+  Widget _campusSwitcher() {
+    final activeId = _activeCampus?.id;
+    return MapSurface(
+      radius: 14,
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final campus in _campus.campuses)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: Semantics(
+                selected: campus.id == activeId,
+                button: true,
+                label: '切换到${campus.name}',
+                child: Material(
+                  color: campus.id == activeId
+                      ? colors.blue
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(11),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: () => _selectCampus(campus),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        campus.shortName,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: campus.id == activeId
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: campus.id == activeId
+                              ? Colors.white
+                              : colors.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// 地图顶部常驻的搜索框（全页唯一）：点一下就地变成输入框，结果出现在下方面板，
   /// 地图同步标出结果。
   Widget _topSearchBar() => MapSurface(
@@ -2066,7 +2191,7 @@ class _CampusMapPageState extends State<CampusMapPage>
   }
 
   bool _hasTransitStops() =>
-      shuttleStations.isNotEmpty ||
+      (kCampusShuttlePageUrl.isNotEmpty && shuttleStations.isNotEmpty) ||
       _campus.places.any(
         (p) => const {'bus_stop', '公交站', '轨道交通'}.contains(p.kind),
       );

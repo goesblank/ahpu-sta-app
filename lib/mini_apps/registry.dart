@@ -2,6 +2,7 @@ import '../core/app_registry.dart';
 import 'academic/academic_manifest.dart';
 import 'bulletin/bulletin_manifest.dart';
 import 'calendar/calendar_manifest.dart';
+import 'campus_map/campus_map_manifest.dart';
 import 'chaoxing_work/chaoxing_work_manifest.dart';
 import 'electricity/electricity_manifest.dart';
 import 'library/library_manifest.dart';
@@ -25,6 +26,7 @@ final appRegistry = AppRegistry([
   timetableManifest,
   examScheduleManifest,
   calendarManifest,
+  campusMapManifest,
   studentInfoManifest,
   academicManifest,
   scoreManifest,
