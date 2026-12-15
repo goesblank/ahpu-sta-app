@@ -26,7 +26,10 @@ class ContributorApi {
 
   Future<ContributorFetchResult> fetch(String? etag) async {
     if (!kHasOwnedApi) {
-      return const ContributorFetchResult(items: [], etag: null);
+      return const ContributorFetchResult(
+        items: kBuiltInContributors,
+        etag: null,
+      );
     }
     final response = await _dio.get<Object?>(
       kContributorsEndpoint,

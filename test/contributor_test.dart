@@ -213,6 +213,29 @@ void main() {
       expect(c.failed, isFalse);
       expect(c.items!.single.name, '张三');
     });
+
+    test('零服务器模式下直接置顶展示内置 GoesBlank 且忽略旧空缓存', () async {
+      debugApiBaseOverride = null;
+      final api = ContributorApi();
+      addTearDown(api.close);
+      final apiResult = await api.fetch(null);
+      expect(apiResult.items?.map((c) => c.name), ['GoesBlank']);
+
+      final c = ContributorController(
+        store: _FakeStore(
+          ContributorCache(
+            items: const [],
+            fetchedAt: now.subtract(const Duration(minutes: 5)),
+          ),
+        ),
+        now: () => now,
+      );
+      addTearDown(c.dispose);
+      await c.load();
+      expect(c.items?.map((item) => item.name), ['GoesBlank']);
+      expect(c.failed, isFalse);
+      expect(c.loading, isFalse);
+    });
   });
 
   test('304 条件请求保留名单并更新成功校验时间', () async {

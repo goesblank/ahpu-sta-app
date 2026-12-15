@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/config/api_endpoints.dart';
 import '../../../core/logging/app_log.dart';
 import 'contributor_api.dart';
 import 'contributor_models.dart';
@@ -40,6 +41,13 @@ class ContributorController extends ChangeNotifier {
   bool get failed => _failed;
 
   Future<void> load() async {
+    if (_fetch == null && !kHasOwnedApi) {
+      _items = kBuiltInContributors;
+      _failed = false;
+      _loading = false;
+      _notify();
+      return;
+    }
     final cache = await _store.read();
     if (cache != null) {
       _cache = cache;

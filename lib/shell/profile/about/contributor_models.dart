@@ -1,3 +1,8 @@
+/// 零服务器模式下的内置贡献者名单（置顶展示项目维护者）。
+const List<Contributor> kBuiltInContributors = [
+  Contributor(name: 'GoesBlank'),
+];
+
 /// 一位贡献者。
 class Contributor {
   const Contributor({required this.name, this.avatar, this.crc32});
