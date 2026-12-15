@@ -78,6 +78,7 @@ void main() {
 
     test('login_ahpu.jsp 经中间 JS 跳转与 302 fragment 携带 yb_uid 时可完成建立会话', () async {
       final seenUas = <String>[];
+      String? seenBindUserId;
       final cookieStore = PortalCookieStore(storage: _MemoryStorage());
       final dio = Dio()
         ..httpClientAdapter = _StubAdapter((options) {
@@ -125,7 +126,7 @@ void main() {
             return ResponseBody.fromString('<html><body>SPA</body></html>', 200);
           }
           if (path.endsWith('/wxController/isUserBind')) {
-            expect(options.queryParameters['userId'], 'mock_redirect_uid_99');
+            seenBindUserId = options.uri.queryParameters['userId'];
             return ResponseBody.fromString(
               jsonEncode({
                 'code': 200,
@@ -153,6 +154,7 @@ void main() {
         transport,
         Uri.parse('http://${CampusHosts.secondClass}/login_ahpu.jsp'),
       );
+      expect(seenBindUserId, 'mock_redirect_uid_99');
       expect(session.userId, 'mock_redirect_uid_99');
       expect(session.studentId, '202512340001');
       expect(seenUas.first, contains('Mobile'));
