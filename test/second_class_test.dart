@@ -15,6 +15,8 @@ import 'package:ahpu_campus_app/mini_apps/second_class/second_class_detail_page.
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_models.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_study_card.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -54,6 +56,8 @@ class _StubAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('AhpuSecondClassSpec & SecondClassApi', () {
     test('extractYbUid 支持从 hash fragment 与 HTML 跳转脚本提取用户标识', () {
       final fromHash = Response<dynamic>(
@@ -306,6 +310,9 @@ void main() {
             );
           }
           if (path.endsWith('/wxController/forEnrolAc')) {
+            final map = options.data as Map?;
+            seenAuthParams['enrol_userno'] = '${map?['userno'] ?? ''}';
+            seenAuthParams['enrol_relativeID'] = '${map?['relativeID'] ?? ''}';
             return ResponseBody.fromString(
               jsonEncode({'code': 200, 'msg': 'ok', 'data': '报名通过'}),
               200,
@@ -314,6 +321,50 @@ void main() {
           if (path.endsWith('/wxController/cancelEnrol')) {
             return ResponseBody.fromString(
               jsonEncode({'code': 200, 'msg': 'ok', 'data': '取消报名成功'}),
+              200,
+            );
+          }
+          if (path.endsWith('/hdinfo/subcribeHd')) {
+            final map = options.data as Map?;
+            seenAuthParams['collect_openid'] = '${map?['openid'] ?? ''}';
+            seenAuthParams['collect_hdbh'] = '${map?['hdbh'] ?? ''}';
+            seenAuthParams['collect_optype'] = '${map?['optype'] ?? ''}';
+            return ResponseBody.fromString(
+              jsonEncode({'code': 200, 'msg': 'ok', 'data': 'ok'}),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/getActivity')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'SUBSCRIBE': 1,
+                  'canEnroll': '限内部成员',
+                  'target': ['2025级计算机学院'],
+                  'member': [
+                    {'XH': '202512340001', 'SPZTM': '0', 'SPZT': '待审'},
+                  ],
+                  'ac': {
+                    'ACIDS': 'plain_ac_101',
+                    'ACID': 'en_encrypted_token_should_not_replace_plain_id',
+                    'NAME': '校级志愿服务宣讲',
+                    'HDJB': '校级',
+                    'SUBHDLXMC': '劳',
+                    'XFXS': 2,
+                    'RS': 50,
+                    'BMCOUNT': 18,
+                    'BODY': '完整活动详情介绍文本',
+                    'LOCATION': '学术报告厅',
+                    'ZZMC': '校团委',
+                    'MARKGPS': '二维码签到',
+                    'STARTDATETIME': '2026-12-20 14:00:00',
+                    'ENDDATETIME': '2026-12-20 16:00:00',
+                    'BMSP': 0,
+                  },
+                },
+              }),
               200,
             );
           }
@@ -456,12 +507,44 @@ void main() {
       expect(seenAuthParams['getXf'], 'mock_uid_abc12345');
 
       expect(await SecondClassApi.enrolActivity('ac_101'), '报名通过');
+      expect(seenAuthParams['enrol_userno'], 'mock_uid_abc12345');
+      expect(seenAuthParams['enrol_relativeID'], 'ac_101');
       expect(await SecondClassApi.cancelEnrol('ac_101'), '取消报名成功');
+      await SecondClassApi.toggleCollect('ac_101', collect: true);
+      expect(seenAuthParams['collect_openid'], 'mock_uid_abc12345');
+      expect(seenAuthParams['collect_hdbh'], 'ac_101');
+      expect(seenAuthParams['collect_optype'], '1');
+
+      final detail = await SecondClassApi.fetchActivityDetail(
+        'plain_ac_101',
+        studentId: '202512340001',
+      );
+      expect(detail.id, 'plain_ac_101');
+      expect(detail.name, '校级志愿服务宣讲');
+      expect(detail.levelText, '校级');
+      expect(detail.category, '劳');
+      expect(detail.creditsText, '2');
+      expect(detail.maxCount, 50);
+      expect(detail.enrolledCount, 18);
+      expect(detail.signInMode, '二维码签到');
+      expect(detail.audience, '2025级计算机学院');
+      expect(detail.description, '完整活动详情介绍文本');
+      expect(detail.collected, isTrue);
+      expect(detail.enrolled, isTrue);
+      expect(detail.enrolStatusText, '报名审核中');
+      expect(detail.needsApproval, isTrue);
+
+      final blockedDetail = await SecondClassApi.fetchActivityDetail(
+        'plain_ac_101',
+      );
+      expect(blockedDetail.enrolled, isFalse);
+      expect(blockedDetail.enrolBlockReason, '限内部成员');
+
       await SecondClassApi.triggerScoreRecount();
       expect(seenAuthParams['countScore'], '202512340001');
 
-      final upcoming = await SecondClassApi.fetchSquareActivities(
-        type: SecondClassChannel.upcoming.typeCode,
+      final enrolling = await SecondClassApi.fetchSquareActivities(
+        type: SecondClassChannel.enrolling.typeCode,
       );
       expect(seenAuthParams['square_page'], '0');
       expect(seenAuthParams['square_type'], '2');
@@ -470,11 +553,18 @@ void main() {
         seenAuthParams['square_edt'],
         matches(RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$')),
       );
-      expect(upcoming.single.id, 'sq_01');
-      expect(upcoming.single.levelText, '校级');
-      expect(upcoming.single.audience, '全校本科生');
-      expect(upcoming.single.enrolledCount, 68);
-      expect(upcoming.single.category, '劳');
+      expect(enrolling.single.id, 'sq_01');
+      expect(enrolling.single.levelText, '校级');
+      expect(enrolling.single.audience, '全校本科生');
+      expect(enrolling.single.enrolledCount, 68);
+      expect(enrolling.single.category, '劳');
+
+      final enrollable = await SecondClassApi.fetchSquareActivities(
+        type: SecondClassChannel.enrollable.typeCode,
+      );
+      expect(seenAuthParams['square_type'], '3');
+      expect(seenAuthParams['square_edt'], '');
+      expect(enrollable.single.id, 'sq_01');
 
       final topics = await SecondClassApi.fetchSquareTopics();
       expect(topics.map((t) => t.label), ['团学活动', '志愿服务']);
@@ -491,54 +581,94 @@ void main() {
       expect(teamMine.single.id, 'my_01');
     });
 
-    test('SecondClassController 报名与取消同步课表日程，解绑时清空缓存与日程', () async {
-      final pushedEntries = <List<PuCalendarEntry>>[];
+    test('SecondClassController 默认关闭课表同步，开启后与 TimetableController 真实联动', () async {
+      final timetable = TimetableController.instance;
       final prevApply = applyPuCalendarEntries;
-      applyPuCalendarEntries = (entries) async {
-        pushedEntries.add(List.of(entries));
-      };
-      addTearDown(() => applyPuCalendarEntries = prevApply);
+      final prevFetch = fetchPuCalendarEntries;
+      applyPuCalendarEntries = timetable.replacePuEvents;
+      addTearDown(() async {
+        await timetable.replacePuEvents(const []);
+        applyPuCalendarEntries = prevApply;
+        fetchPuCalendarEntries = prevFetch;
+      });
 
       var cleared = false;
+      var savedSync = false;
       const activity = SecondClassActivity(
         id: 'ac_future',
         name: '人工智能前沿讲座',
         category: '智',
         organizer: '人工智能学院',
         location: '学术报告厅',
-        startTime: '2026-12-20 14:00:00',
-        endTime: '2026-12-20 16:00:00',
+        startTime: '2030-12-20 14:00:00',
+        endTime: '2030-12-20 16:00:00',
       );
       final controller = SecondClassController.forTesting(
         bindingCheck: () async => true,
         clearStore: () async => cleared = true,
+        saveSyncToTimetable: (enabled) async => savedSync = enabled,
         fetchOverview: () async => SecondClassOverview(
           profile: const SecondClassProfile(major: '计算机科学与技术'),
           credits: SecondClassCreditSummary.fromItems(const []),
           weekActivities: [activity],
           notices: const [],
-          fetchedAt: DateTime(2026, 12, 15, 10, 0),
+          fetchedAt: DateTime(2030, 12, 15, 10, 0),
         ),
         fetchSquare: ({pageIndex = 0, type = '0'}) async => [activity],
         fetchMyActivities: ({pageIndex = 0, isTeam = false}) async => const [],
-        enrol: (_) async => '报名通过',
+        enrol: (_, {needsApproval = false}) async => '报名通过',
         cancelEnrol: (_) async => '已取消报名',
-        now: () => DateTime(2026, 12, 15, 12, 0),
+        now: () => DateTime(2030, 12, 15, 12, 0),
       );
       addTearDown(controller.dispose);
+      fetchPuCalendarEntries = controller.fetchUpcomingCalendarEntries;
 
       await controller.refresh(userInitiated: true);
+      expect(controller.syncToTimetable, isFalse);
       expect(controller.myActivities, isEmpty);
 
+      // 默认关闭开关时：报名与课表拉取都不会向课表写入二课日程。
       final result = await controller.enrolActivity(activity);
       expect(result, '报名通过');
       expect(controller.myActivities, hasLength(1));
-      expect(pushedEntries.last, hasLength(1));
-      expect(pushedEntries.last.first.title, '人工智能前沿讲座');
+      expect(
+        timetable.scheduleEvents.where((e) => e.source == ScheduleSource.pu),
+        isEmpty,
+      );
+      expect(await controller.fetchUpcomingCalendarEntries(), isNull);
 
+      // 开启开关后：真实课表立刻收到对应日程条目。
+      await controller.setSyncToTimetable(true);
+      expect(controller.syncToTimetable, isTrue);
+      expect(savedSync, isTrue);
+      final synced = timetable.scheduleEvents
+          .where((e) => e.source == ScheduleSource.pu)
+          .toList();
+      expect(synced, hasLength(1));
+      expect(synced.single.title, '人工智能前沿讲座');
+      expect(synced.single.location, '学术报告厅');
+      expect(synced.single.date, DateTime(2030, 12, 20));
+
+      // 开启状态下取消报名：课表同步移除该日程。
       await controller.cancelEnrolActivity(activity);
       expect(controller.myActivities, isEmpty);
-      expect(pushedEntries.last, isEmpty);
+      expect(
+        timetable.scheduleEvents.where((e) => e.source == ScheduleSource.pu),
+        isEmpty,
+      );
+
+      // 再次报名后关闭开关：课表立刻清理全部二课日程。
+      await controller.enrolActivity(activity);
+      expect(
+        timetable.scheduleEvents.where((e) => e.source == ScheduleSource.pu),
+        hasLength(1),
+      );
+      await controller.setSyncToTimetable(false);
+      expect(savedSync, isFalse);
+      expect(
+        timetable.scheduleEvents.where((e) => e.source == ScheduleSource.pu),
+        isEmpty,
+      );
 
       await controller.onPortalBindingChanged(false);
       expect(cleared, isTrue);
@@ -595,6 +725,10 @@ void main() {
 
       await controller.refresh(userInitiated: true);
       expect(controller.squareTopics.single.label, '志愿服务');
+
+      await controller.selectSquareChannel(SecondClassChannel.enrollable);
+      expect(controller.squareChannel, SecondClassChannel.enrollable);
+      expect(seenCalls, contains('square:3:0'));
 
       await controller.selectSquareChannel(SecondClassChannel.hot);
       expect(controller.squareChannel, SecondClassChannel.hot);
@@ -678,9 +812,9 @@ void main() {
         fetchByTopic: (kcnr, {page = 1}) async => [futureActivity],
         searchActivities: (kw) async => kw == '沙龙' ? [futureActivity] : const [],
         fetchMyActivities: ({pageIndex = 0, isTeam = false}) async => const [],
-        fetchDetail: (id, {fallback}) async =>
+        fetchDetail: (id, {fallback, studentId}) async =>
             (fallback ?? futureActivity).copyWith(description: '聚焦项目打磨与路演辅导'),
-        enrol: (_) async => '报名通过',
+        enrol: (_, {needsApproval = false}) async => '报名通过',
         now: () => DateTime(2026, 12, 15, 12, 0),
       );
       addTearDown(controller.dispose);
@@ -744,6 +878,20 @@ void main() {
       await tester.tap(find.byKey(const Key('second_class_enrol_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('second_class_cancel_enrol_btn')), findsOneWidget);
+
+      // 返回主页切至「我的活动」验证课表同步开关默认关闭且可切换
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('我的活动'));
+      await tester.pumpAndSettle();
+      final switchFinder = find.byKey(
+        const Key('second_class_sync_timetable_switch'),
+      );
+      expect(switchFinder, findsOneWidget);
+      expect(controller.syncToTimetable, isFalse);
+      await tester.tap(switchFinder);
+      await tester.pumpAndSettle();
+      expect(controller.syncToTimetable, isTrue);
       expect(tester.takeException(), isNull);
     });
 

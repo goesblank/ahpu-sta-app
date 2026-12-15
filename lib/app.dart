@@ -147,6 +147,7 @@ class _AhpuAppState extends State<AhpuApp> with WidgetsBindingObserver {
     StudentAcademics.source ??= StudentInfoAcademicSource.instance;
     fetchPuCalendarEntries ??=
         SecondClassController.instance.fetchUpcomingCalendarEntries;
+    applyPuCalendarEntries ??= TimetableController.instance.replacePuEvents;
     AppThemeMode.instance.load();
     AppPredictiveBack.instance.load();
     AppBackAnimationSpeed.instance.load();

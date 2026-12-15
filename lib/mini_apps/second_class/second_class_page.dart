@@ -531,6 +531,14 @@ class _SecondClassPageState extends State<SecondClassPage>
                 ],
               ),
             ),
+            if (c.selectedTopicValue == null &&
+                c.squareChannel == SecondClassChannel.enrollable) ...[
+              const SizedBox(height: 6),
+              Text(
+                '已按当前账号学籍与组织身份筛选符合活动要求的「可报名」活动',
+                style: TextStyle(fontSize: 11, color: palette.accent),
+              ),
+            ],
             const SizedBox(height: 8),
             if (c.squareTopics.isNotEmpty) ...[
               SingleChildScrollView(
@@ -635,23 +643,64 @@ class _SecondClassPageState extends State<SecondClassPage>
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: palette.accent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.calendar_today_outlined, size: 16, color: palette.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '已报名且未开始的活动将自动同步至「课表」日程，方便查看提醒。',
-                    style: TextStyle(fontSize: 12, color: palette.titleText),
+          _SectionCard(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    size: 18,
+                    color: palette.accent,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '同步活动至课表日程',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: palette.titleText,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          c.syncToTimetable
+                              ? '已开启 · 待参加的个人活动将同步到课表（当前 ${c.upcomingCalendarEntries.length} 项）'
+                              : '默认关闭 · 开启后自动将已报名的未开始活动同步到课表',
+                          style: TextStyle(fontSize: 11, color: palette.hint),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch.adaptive(
+                    key: const Key('second_class_sync_timetable_switch'),
+                    value: c.syncToTimetable,
+                    onChanged: (value) async {
+                      await c.setSyncToTimetable(value);
+                      if (!context.mounted) return;
+                      final count = c.upcomingCalendarEntries.length;
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          AppSnackBar(
+                            tone: AppSnackBarTone.success,
+                            content: Text(
+                              value
+                                  ? (count > 0
+                                        ? '已开启课表同步，已同步 $count 项待参加活动'
+                                        : '已开启课表同步，后续报名的未开始活动将自动同步')
+                                  : '已关闭课表同步并清理课表中的二课日程',
+                            ),
+                          ),
+                        );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 10),

@@ -25,19 +25,19 @@ enum SecondClassActivityStatus {
 /// 第二课堂活动广场官方榜单（对应 `/wxController/ActivityForStu` 的 `type` 参数）。
 enum SecondClassChannel {
   /// 最新活动（`type=0`）。
-  latest('最新', '0'),
+  latest('最新活动', '0'),
 
-  /// 热门活动（`type=1`）。
-  hot('热门', '1'),
+  /// 可报名（`type=3`，服务端按当前学生身份筛选符合活动要求的活动）。
+  enrollable('可报名', '3'),
 
-  /// 即将开始（`type=2`，需携带当前时间 `edt`）。
-  upcoming('即将开始', '2'),
+  /// 正在报名（`type=2`，需携带当前时间 `edt`）。
+  enrolling('正在报名', '2'),
 
-  /// 推荐 / 校级活动（`type=3`）。
-  recommended('推荐', '3'),
+  /// 最热活动（`type=1`）。
+  hot('最热活动', '1'),
 
   /// 我的关注（`type=5`）。
-  following('关注', '5');
+  following('我的关注', '5');
 
   const SecondClassChannel(this.label, this.typeCode);
   final String label;
@@ -300,6 +300,9 @@ class SecondClassActivity {
     this.levelText = '',
     this.audience = '',
     this.topicLabel = '',
+    this.canEnrollMessage = '',
+    this.signInMode = '',
+    this.requiresMaterial = false,
     this.statusCode,
     this.enrolledCount,
     this.maxCount,
@@ -310,35 +313,80 @@ class SecondClassActivity {
   });
 
   factory SecondClassActivity.fromJson(Map<String, dynamic> json) {
+    // getActivity 的 data.ac 中 ACIDS 为明文活动 ID，ACID 为加密串，优先取明文 ID。
     final id = _firstNonEmpty(
       json,
-      const ['ACID', 'acid', '_id', 'id', 'ID', 'hdbh'],
+      const ['ACIDS', 'acids', 'ACID', 'acid', '_id', 'id', 'ID', 'hdbh'],
     );
     final name = _firstNonEmpty(json, const ['NAME', 'name', 'hdmc', 'HDMC']);
     final cover = _firstNonEmpty(
       json,
       const ['HB', 'hb', 'LOGO', 'logo', 'coverUrl'],
     );
+    final canEnrollRaw = _firstNonEmpty(
+      json,
+      const ['canEnrollMessage', 'canEnroll'],
+    );
+    final canEnrollNormalized =
+        canEnrollRaw == '报名参加' || canEnrollRaw == '立即报名'
+        ? ''
+        : canEnrollRaw;
     final enrolState = _firstNonEmpty(json, const [
       'enrolStatusText',
       'bmzt',
       'BMZT',
       'ztmc',
     ]);
+    final effectiveEnrolState = enrolState.isNotEmpty
+        ? enrolState
+        : (canEnrollNormalized.contains('通过') ||
+              canEnrollNormalized.contains('审核') ||
+              canEnrollNormalized.contains('已报名'))
+        ? canEnrollNormalized
+        : '';
     final isBm = json['enrolled'] == true ||
         json['isbm'] == true ||
         json['isbm'] == 1 ||
         json['bmFlag'] == true ||
-        enrolState.contains('通过') ||
-        enrolState.contains('审核') ||
-        enrolState.contains('已报名');
+        effectiveEnrolState.contains('通过') ||
+        effectiveEnrolState.contains('审核') ||
+        effectiveEnrolState.contains('已报名');
+    final targetList = [
+      for (final item in (json['target'] as List? ?? const []))
+        if ('$item'.trim().isNotEmpty && '$item'.trim() != 'null')
+          '$item'.trim(),
+    ];
+    final audience = targetList.isNotEmpty
+        ? targetList.join('、')
+        : _firstNonEmpty(json, const ['audience', 'mxdx', 'MXDX']);
+    final bmclinfo = json['bmclinfo'];
+    final requiresMaterial =
+        json['requiresMaterial'] == true ||
+        (bmclinfo is List &&
+            bmclinfo.any(
+              (item) => item is Map && '${item['clly'] ?? ''}' == '0',
+            ));
     return SecondClassActivity(
       id: id,
       name: name.isEmpty ? '未命名活动' : name,
       category: normalizeSecondClassCategory(
         _firstNonEmpty(
           json,
-          const ['category', 'submk', 'SUBMK', 'EKEY', 'ekey', 'MK', 'mk', 'hdlx'],
+          const [
+            'category',
+            'SUBHDLXMC',
+            'subhdlxmc',
+            'submk',
+            'SUBMK',
+            'EKEY',
+            'ekey',
+            'HDLXMC',
+            'hdlxmc',
+            'MK',
+            'mk',
+            'HDLX',
+            'hdlx',
+          ],
         ),
       ),
       organizer: _firstNonEmpty(
@@ -368,7 +416,17 @@ class SecondClassActivity {
       coverUrl: _normalizeAssetUrl(cover),
       creditsText: _firstNonEmpty(
         json,
-        const ['creditsText', 'allxs', 'ALLXS', 'xs', 'XS', 'xf', 'XF'],
+        const [
+          'creditsText',
+          'XFXS',
+          'xfxs',
+          'allxs',
+          'ALLXS',
+          'xs',
+          'XS',
+          'xf',
+          'XF',
+        ],
       ),
       description: _firstNonEmpty(
         json,
@@ -378,22 +436,36 @@ class SecondClassActivity {
         json,
         const ['contact', 'fzr', 'FZR', 'lxr', 'LXR'],
       ),
-      levelText: _firstNonEmpty(json, const ['levelText', 'hdjbmc', 'HDJBMC']),
-      audience: _firstNonEmpty(json, const ['audience', 'mxdx', 'MXDX']),
-      topicLabel: _firstNonEmpty(json, const ['topicLabel', 'hdlx', 'HDLX']),
+      levelText: _firstNonEmpty(
+        json,
+        const ['levelText', 'HDJB', 'hdjb', 'hdjbmc', 'HDJBMC'],
+      ),
+      audience: audience,
+      topicLabel: _firstNonEmpty(
+        json,
+        const ['topicLabel', 'HDBQ', 'hdbq', 'hdlx', 'HDLX'],
+      ),
+      canEnrollMessage: canEnrollNormalized,
+      signInMode: _firstNonEmpty(
+        json,
+        const ['signInMode', 'MARKGPS', 'markgps'],
+      ),
+      requiresMaterial: requiresMaterial,
       statusCode: _parseInt(
         json['ACSTATUS'] ?? json['acstatus'] ?? json['statusCode'],
       ),
       enrolledCount: _parseInt(
         json['enrolledCount'] ??
-            json['bmcount'] ??
             json['BMCOUNT'] ??
+            json['bmcount'] ??
             json['bmrs'] ??
             json['BMRS'] ??
             json['ybrs'],
       ),
       maxCount: _parseInt(
         json['maxCount'] ??
+            json['RS'] ??
+            json['rs'] ??
             json['zdrs'] ??
             json['ZDRS'] ??
             json['rsxz'] ??
@@ -403,8 +475,12 @@ class SecondClassActivity {
       collected:
           json['collected'] == true ||
           json['isCollect'] == 1 ||
-          json['isCollect'] == true,
-      enrolStatusText: enrolState,
+          json['isCollect'] == true ||
+          json['SUBSCRIBE'] == 1 ||
+          json['SUBSCRIBE'] == true ||
+          json['subscribe'] == 1 ||
+          json['subscribe'] == true,
+      enrolStatusText: effectiveEnrolState,
       needsApproval: json['needsApproval'] == true ||
           '${json['BMSP'] ?? json['bmsp'] ?? ''}' == '0',
     );
@@ -426,6 +502,9 @@ class SecondClassActivity {
   final String levelText;
   final String audience;
   final String topicLabel;
+  final String canEnrollMessage;
+  final String signInMode;
+  final bool requiresMaterial;
   final int? statusCode;
   final int? enrolledCount;
   final int? maxCount;
@@ -433,6 +512,19 @@ class SecondClassActivity {
   final bool collected;
   final String enrolStatusText;
   final bool needsApproval;
+
+  /// 服务端返回的不可报名原因（例如「限内部成员」「报名对象不符」）；为空表示允许尝试报名。
+  String get enrolBlockReason {
+    final msg = canEnrollMessage.trim();
+    if (msg.isEmpty ||
+        enrolled ||
+        msg == '报名参加' ||
+        msg == '立即报名' ||
+        msg == '已取消报名') {
+      return '';
+    }
+    return msg;
+  }
 
   /// 根据当前时间推断活动状态。
   SecondClassActivityStatus statusAt([DateTime? now]) {
@@ -477,6 +569,9 @@ class SecondClassActivity {
     String? levelText,
     String? audience,
     String? topicLabel,
+    String? canEnrollMessage,
+    String? signInMode,
+    bool? requiresMaterial,
     int? maxCount,
     bool? needsApproval,
   }) => SecondClassActivity(
@@ -496,6 +591,9 @@ class SecondClassActivity {
     levelText: levelText ?? this.levelText,
     audience: audience ?? this.audience,
     topicLabel: topicLabel ?? this.topicLabel,
+    canEnrollMessage: canEnrollMessage ?? this.canEnrollMessage,
+    signInMode: signInMode ?? this.signInMode,
+    requiresMaterial: requiresMaterial ?? this.requiresMaterial,
     statusCode: statusCode,
     enrolledCount: enrolledCount ?? this.enrolledCount,
     maxCount: maxCount ?? this.maxCount,
@@ -522,6 +620,9 @@ class SecondClassActivity {
     'levelText': levelText,
     'audience': audience,
     'topicLabel': topicLabel,
+    'canEnrollMessage': canEnrollMessage,
+    'signInMode': signInMode,
+    'requiresMaterial': requiresMaterial,
     'statusCode': statusCode,
     'enrolledCount': enrolledCount,
     'maxCount': maxCount,

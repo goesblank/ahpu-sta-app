@@ -146,10 +146,11 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
     final palette = AppPalette.of(context);
     final status = _activity.statusAt();
     final isEnded = status == SecondClassActivityStatus.ended;
+    final blockReason = _activity.enrolBlockReason;
     final capacityText = _activity.maxCount != null && _activity.maxCount! > 0
         ? '${_activity.enrolledCount ?? 0} / ${_activity.maxCount} 人'
         : _activity.enrolledCount != null
-        ? '已报名 ${_activity.enrolledCount} 人'
+        ? '已报名 ${_activity.enrolledCount} 人（不限人数）'
         : null;
 
     return Scaffold(
@@ -304,6 +305,12 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                     label: '报名情况',
                     value: capacityText,
                   ),
+                if (_activity.signInMode.isNotEmpty)
+                  _InfoLine(
+                    icon: Icons.qr_code_scanner_rounded,
+                    label: '签到方式',
+                    value: _activity.signInMode,
+                  ),
                 if (_activity.audience.isNotEmpty)
                   _InfoLine(
                     icon: Icons.groups_outlined,
@@ -379,15 +386,36 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                               : '取消报名',
                         ),
                       )
+                    : _activity.requiresMaterial
+                    ? FilledButton.icon(
+                        key: const Key('second_class_enrol_material_btn'),
+                        onPressed: () => Navigator.of(context).push<void>(
+                          AppPageRoute(
+                            builder: (_) => const SecondClassWebViewPage(),
+                          ),
+                        ),
+                        icon: const Icon(Icons.upload_file_outlined, size: 18),
+                        label: const Text('需提交报名材料 · 去网页版报名'),
+                      )
                     : FilledButton.icon(
                         key: const Key('second_class_enrol_btn'),
-                        onPressed: _submitting || isEnded ? null : _handleEnrol,
-                        icon: const Icon(Icons.check_circle_outline, size: 18),
+                        onPressed:
+                            _submitting || isEnded || blockReason.isNotEmpty
+                            ? null
+                            : _handleEnrol,
+                        icon: Icon(
+                          blockReason.isNotEmpty
+                              ? Icons.block_rounded
+                              : Icons.check_circle_outline,
+                          size: 18,
+                        ),
                         label: Text(
                           _submitting
                               ? '提交中…'
                               : isEnded
                               ? '活动已结束'
+                              : blockReason.isNotEmpty
+                              ? blockReason
                               : '立即报名',
                         ),
                       ),

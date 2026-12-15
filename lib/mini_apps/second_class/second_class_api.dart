@@ -183,8 +183,8 @@ class SecondClassApi {
   /// 分页查询活动广场列表（`/wxController/ActivityForStu`）。
   ///
   /// 服务端 `pageIndex` 从 `0` 开始，`hdxs` 为每页条数（默认 `10`），
-  /// `type` 为榜单编码（`0` 最新、`1` 热门、`2` 即将开始、`3` 推荐、`5` 关注）；
-  /// 当查询「即将开始」（`type=2`）且未显式传入 `edt` 时，自动填入当前本地时间。
+  /// `type` 为榜单编码（`0` 最新活动、`1` 最热活动、`2` 正在报名、`3` 可报名、`5` 我的关注）；
+  /// 当查询「正在报名」（`type=2`）且未显式传入 `edt` 时，自动填入当前本地时间。
   static Future<List<SecondClassActivity>> fetchSquareActivities({
     int pageIndex = 0,
     String type = '0',
@@ -198,7 +198,7 @@ class SecondClassApi {
       final effectiveHdxs = hdxs.trim().isEmpty ? '10' : hdxs.trim();
       final effectiveEdt =
           edt ??
-          (effectiveType == SecondClassChannel.upcoming.typeCode
+          (effectiveType == SecondClassChannel.enrolling.typeCode
               ? formatSecondClassEdt(DateTime.now())
               : '');
       final raw = await _send(
@@ -336,9 +336,13 @@ class SecondClassApi {
   );
 
   /// 查询单个活动完整详情（`/wxController/getActivity`）。
+  ///
+  /// 服务端主体位于 `data.ac`（其中 `ACIDS` 为明文 ID，`ACID` 为加密串），
+  /// 外层携带 `canEnroll`、`SUBSCRIBE`、`target`、`member` 与 `fqr`/`zdls`。
   static Future<SecondClassActivity> fetchActivityDetail(
     String acid, {
     SecondClassActivity? fallback,
+    String? studentId,
     PortalSession? session,
   }) => _log.operation(
     'activity.detail',
@@ -353,16 +357,97 @@ class SecondClassApi {
       );
       if (raw is Map) {
         final map = Map<String, dynamic>.from(raw);
-        final inner = map['acinfo'] is Map
+        final inner = map['ac'] is Map
+            ? Map<String, dynamic>.from(map['ac'] as Map)
+            : map['acinfo'] is Map
             ? Map<String, dynamic>.from(map['acinfo'] as Map)
             : map;
-        final merged = <String, dynamic>{
-          ...map,
-          ...inner,
-          if (fallback != null && '${inner['ACID'] ?? inner['acid'] ?? ''}'.isEmpty)
-            'ACID': fallback.id,
-        };
-        return SecondClassActivity.fromJson(merged);
+        final merged = <String, dynamic>{...map, ...inner};
+        // 确保明文活动 ID 不被 data.ac.ACID 的加密串覆盖。
+        final plainId = '${inner['ACIDS'] ?? inner['acids'] ?? ''}'.trim();
+        merged['ACIDS'] = plainId.isNotEmpty
+            ? plainId
+            : (fallback != null && fallback.id.isNotEmpty ? fallback.id : acid);
+
+        // 根据 member 列表同步本人的报名审核状态（对齐官方详情页逻辑）。
+        final xh = studentId?.trim() ?? '';
+        final members = map['member'];
+        if (xh.isNotEmpty && members is List) {
+          for (final entry in members) {
+            if (entry is! Map) continue;
+            if ('${entry['XH'] ?? entry['xh'] ?? ''}'.trim() != xh) continue;
+            final spztm = '${entry['SPZTM'] ?? entry['spztm'] ?? ''}'.trim();
+            if (spztm == '0') {
+              merged['enrolled'] = true;
+              merged['enrolStatusText'] = '报名审核中';
+            } else if (spztm == '1') {
+              merged['enrolled'] = true;
+              merged['enrolStatusText'] = '报名通过';
+            } else if (spztm == '2') {
+              merged['enrolled'] = false;
+              merged['enrolStatusText'] = '报名被拒';
+            }
+            break;
+          }
+        }
+        final parsed = SecondClassActivity.fromJson(merged);
+        if (fallback == null) return parsed;
+        return SecondClassActivity(
+          id: parsed.id.isNotEmpty ? parsed.id : fallback.id,
+          name: parsed.name != '未命名活动' ? parsed.name : fallback.name,
+          category: parsed.category.isNotEmpty
+              ? parsed.category
+              : fallback.category,
+          organizer: parsed.organizer.isNotEmpty
+              ? parsed.organizer
+              : fallback.organizer,
+          location: parsed.location.isNotEmpty
+              ? parsed.location
+              : fallback.location,
+          startTime: parsed.startTime.isNotEmpty
+              ? parsed.startTime
+              : fallback.startTime,
+          endTime: parsed.endTime.isNotEmpty ? parsed.endTime : fallback.endTime,
+          enrolStartTime: parsed.enrolStartTime.isNotEmpty
+              ? parsed.enrolStartTime
+              : fallback.enrolStartTime,
+          enrolEndTime: parsed.enrolEndTime.isNotEmpty
+              ? parsed.enrolEndTime
+              : fallback.enrolEndTime,
+          coverUrl: parsed.coverUrl.isNotEmpty
+              ? parsed.coverUrl
+              : fallback.coverUrl,
+          creditsText: parsed.creditsText.isNotEmpty
+              ? parsed.creditsText
+              : fallback.creditsText,
+          description: parsed.description.isNotEmpty
+              ? parsed.description
+              : fallback.description,
+          contact: parsed.contact.isNotEmpty ? parsed.contact : fallback.contact,
+          levelText: parsed.levelText.isNotEmpty
+              ? parsed.levelText
+              : fallback.levelText,
+          audience: parsed.audience.isNotEmpty
+              ? parsed.audience
+              : fallback.audience,
+          topicLabel: parsed.topicLabel.isNotEmpty
+              ? parsed.topicLabel
+              : fallback.topicLabel,
+          canEnrollMessage: parsed.canEnrollMessage,
+          signInMode: parsed.signInMode.isNotEmpty
+              ? parsed.signInMode
+              : fallback.signInMode,
+          requiresMaterial: parsed.requiresMaterial,
+          statusCode: parsed.statusCode ?? fallback.statusCode,
+          enrolledCount: parsed.enrolledCount ?? fallback.enrolledCount,
+          maxCount: parsed.maxCount ?? fallback.maxCount,
+          enrolled: parsed.enrolled || fallback.enrolled,
+          collected: parsed.collected,
+          enrolStatusText: parsed.enrolStatusText.isNotEmpty
+              ? parsed.enrolStatusText
+              : fallback.enrolStatusText,
+          needsApproval: parsed.needsApproval,
+        );
       }
       if (fallback != null) return fallback;
       throw const DiagnosticException(
@@ -376,8 +461,11 @@ class SecondClassApi {
   );
 
   /// 原生报名参加活动（`/wxController/forEnrolAc`）；写入接口不自动重放。
+  ///
+  /// 官方前端契约：`POST {userno: userId, relativeID: acid}`。
   static Future<String> enrolActivity(
     String acid, {
+    bool needsApproval = false,
     PortalSession? session,
   }) => _log.operation(
     'activity.enrol',
@@ -385,8 +473,8 @@ class SecondClassApi {
       final result = await _sendEnvelope(
         path: '/wxController/forEnrolAc',
         method: 'POST',
-        data: {'hdbh': acid, 'acid': acid},
-        userIdParam: 'openid',
+        data: {'relativeID': acid},
+        userIdParam: 'userno',
         endpoint: 'second_class.enrol',
         idempotent: false,
         session: session,
@@ -399,7 +487,10 @@ class SecondClassApi {
       if (dataText.contains('通过') || msgText.contains('通过')) {
         return '报名通过';
       }
-      return dataText.isNotEmpty && dataText != 'null' ? dataText : '报名成功';
+      if (dataText.isNotEmpty && dataText != 'null' && dataText != 'ok') {
+        return dataText;
+      }
+      return needsApproval ? '报名审核中' : '报名通过';
     },
     fields: const {'stage': 'second_class.enrol'},
   );
@@ -427,8 +518,11 @@ class SecondClassApi {
   );
 
   /// 收藏 / 取消收藏活动（`/hdinfo/subcribeHd`）。
+  ///
+  /// 官方前端契约：`POST {openid: userId, hdbh: acid, optype: 1/0}`。
   static Future<void> toggleCollect(
     String acid, {
+    bool collect = true,
     PortalSession? session,
   }) => _log.operation(
     'activity.collect',
@@ -436,7 +530,7 @@ class SecondClassApi {
       await _sendEnvelope(
         path: '/hdinfo/subcribeHd',
         method: 'POST',
-        data: {'acid': acid, 'hdbh': acid},
+        data: {'hdbh': acid, 'optype': collect ? '1' : '0'},
         userIdParam: 'openid',
         endpoint: 'second_class.collect',
         idempotent: false,

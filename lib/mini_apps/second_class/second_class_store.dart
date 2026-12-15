@@ -25,6 +25,43 @@ class SecondClassStore {
     return File('${dir.path}${Platform.pathSeparator}my_activities.json');
   }
 
+  static Future<File> _syncPrefsFile() async {
+    final dir = await _dir();
+    return File('${dir.path}${Platform.pathSeparator}sync_prefs.json');
+  }
+
+  /// 读取「同步二课活动到课表日程」开关状态，默认关闭（`false`）。
+  static Future<bool> readSyncToTimetable() async {
+    try {
+      final file = await _syncPrefsFile();
+      if (!await file.exists()) return false;
+      final raw = jsonDecode(await file.readAsString());
+      return raw is Map && raw['syncToTimetable'] == true;
+    } catch (error, stackTrace) {
+      _log.warning(
+        'sync_prefs.read_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+  }
+
+  /// 持久化「同步二课活动到课表日程」开关状态。
+  static Future<void> saveSyncToTimetable(bool enabled) async {
+    try {
+      final file = await _syncPrefsFile();
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode({'syncToTimetable': enabled}));
+    } catch (error, stackTrace) {
+      _log.warning(
+        'sync_prefs.write_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   static Future<SecondClassOverview?> readOverview() async {
     try {
       final file = await _overviewFile();

@@ -21,6 +21,8 @@ class SecondClassController extends ChangeNotifier {
     Future<void> Function(SecondClassOverview overview)? saveOverview,
     Future<List<SecondClassActivity>> Function()? readMyActivities,
     Future<void> Function(List<SecondClassActivity> list)? saveMyActivities,
+    Future<bool> Function()? readSyncToTimetable,
+    Future<void> Function(bool enabled)? saveSyncToTimetable,
     Future<void> Function()? clearStore,
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
@@ -34,11 +36,12 @@ class SecondClassController extends ChangeNotifier {
     Future<SecondClassActivity> Function(
       String acid, {
       SecondClassActivity? fallback,
+      String? studentId,
     })?
     fetchDetail,
-    Future<String> Function(String acid)? enrol,
+    Future<String> Function(String acid, {bool needsApproval})? enrol,
     Future<String> Function(String acid)? cancelEnrol,
-    Future<void> Function(String acid)? toggleCollect,
+    Future<void> Function(String acid, {bool collect})? toggleCollect,
     Future<void> Function()? recountCredits,
     DateTime Function()? now,
   }) : _bindingCheck = bindingCheck ?? _readPortalBound,
@@ -46,6 +49,10 @@ class SecondClassController extends ChangeNotifier {
        _saveOverview = saveOverview ?? SecondClassStore.saveOverview,
        _readMyActivities = readMyActivities ?? SecondClassStore.readMyActivities,
        _saveMyActivities = saveMyActivities ?? SecondClassStore.saveMyActivities,
+       _readSyncToTimetable =
+           readSyncToTimetable ?? SecondClassStore.readSyncToTimetable,
+       _saveSyncToTimetable =
+           saveSyncToTimetable ?? SecondClassStore.saveSyncToTimetable,
        _clearStore = clearStore ?? SecondClassStore.clear,
        _fetchOverview = fetchOverview ?? SecondClassApi.fetchOverview,
        _fetchSquare = fetchSquare ?? _defaultFetchSquare,
@@ -53,10 +60,10 @@ class SecondClassController extends ChangeNotifier {
        _fetchByTopic = fetchByTopic ?? _defaultFetchByTopic,
        _searchActivities = searchActivities ?? SecondClassApi.searchActivities,
        _fetchMyActivities = fetchMyActivities ?? _defaultFetchMyActivities,
-       _fetchDetail = fetchDetail ?? SecondClassApi.fetchActivityDetail,
-       _enrol = enrol ?? SecondClassApi.enrolActivity,
+       _fetchDetail = fetchDetail ?? _defaultFetchDetail,
+       _enrol = enrol ?? _defaultEnrol,
        _cancelEnrol = cancelEnrol ?? SecondClassApi.cancelEnrol,
-       _toggleCollect = toggleCollect ?? SecondClassApi.toggleCollect,
+       _toggleCollect = toggleCollect ?? _defaultToggleCollect,
        _recountCredits = recountCredits ?? SecondClassApi.triggerScoreRecount,
        _now = now ?? DateTime.now;
 
@@ -68,6 +75,8 @@ class SecondClassController extends ChangeNotifier {
     Future<void> Function(SecondClassOverview overview)? saveOverview,
     Future<List<SecondClassActivity>> Function()? readMyActivities,
     Future<void> Function(List<SecondClassActivity> list)? saveMyActivities,
+    Future<bool> Function()? readSyncToTimetable,
+    Future<void> Function(bool enabled)? saveSyncToTimetable,
     Future<void> Function()? clearStore,
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
@@ -81,11 +90,12 @@ class SecondClassController extends ChangeNotifier {
     Future<SecondClassActivity> Function(
       String acid, {
       SecondClassActivity? fallback,
+      String? studentId,
     })?
     fetchDetail,
-    Future<String> Function(String acid)? enrol,
+    Future<String> Function(String acid, {bool needsApproval})? enrol,
     Future<String> Function(String acid)? cancelEnrol,
-    Future<void> Function(String acid)? toggleCollect,
+    Future<void> Function(String acid, {bool collect})? toggleCollect,
     Future<void> Function()? recountCredits,
     DateTime Function()? now,
   }) => SecondClassController._(
@@ -94,6 +104,8 @@ class SecondClassController extends ChangeNotifier {
     saveOverview: saveOverview ?? (_) async {},
     readMyActivities: readMyActivities ?? () async => const [],
     saveMyActivities: saveMyActivities ?? (_) async {},
+    readSyncToTimetable: readSyncToTimetable ?? () async => false,
+    saveSyncToTimetable: saveSyncToTimetable ?? (_) async {},
     clearStore: clearStore ?? () async {},
     fetchOverview: fetchOverview,
     fetchSquare: fetchSquare,
@@ -135,11 +147,33 @@ class SecondClassController extends ChangeNotifier {
     isTeam: isTeam,
   );
 
+  static Future<SecondClassActivity> _defaultFetchDetail(
+    String acid, {
+    SecondClassActivity? fallback,
+    String? studentId,
+  }) => SecondClassApi.fetchActivityDetail(
+    acid,
+    fallback: fallback,
+    studentId: studentId,
+  );
+
+  static Future<String> _defaultEnrol(
+    String acid, {
+    bool needsApproval = false,
+  }) => SecondClassApi.enrolActivity(acid, needsApproval: needsApproval);
+
+  static Future<void> _defaultToggleCollect(
+    String acid, {
+    bool collect = true,
+  }) => SecondClassApi.toggleCollect(acid, collect: collect);
+
   final Future<bool> Function() _bindingCheck;
   final Future<SecondClassOverview?> Function() _readOverview;
   final Future<void> Function(SecondClassOverview overview) _saveOverview;
   final Future<List<SecondClassActivity>> Function() _readMyActivities;
   final Future<void> Function(List<SecondClassActivity> list) _saveMyActivities;
+  final Future<bool> Function() _readSyncToTimetable;
+  final Future<void> Function(bool enabled) _saveSyncToTimetable;
   final Future<void> Function() _clearStore;
   final Future<SecondClassOverview> Function() _fetchOverview;
   final Future<List<SecondClassActivity>> Function({int pageIndex, String type})
@@ -154,11 +188,12 @@ class SecondClassController extends ChangeNotifier {
   final Future<SecondClassActivity> Function(
     String acid, {
     SecondClassActivity? fallback,
+    String? studentId,
   })
   _fetchDetail;
-  final Future<String> Function(String acid) _enrol;
+  final Future<String> Function(String acid, {bool needsApproval}) _enrol;
   final Future<String> Function(String acid) _cancelEnrol;
-  final Future<void> Function(String acid) _toggleCollect;
+  final Future<void> Function(String acid, {bool collect}) _toggleCollect;
   final Future<void> Function() _recountCredits;
   final DateTime Function() _now;
 
@@ -169,6 +204,7 @@ class SecondClassController extends ChangeNotifier {
   String? _selectedTopicValue;
   List<SecondClassActivity> _myActivities = const [];
   bool _myActivitiesIsTeam = false;
+  bool _syncToTimetable = false;
   List<SecondClassActivity>? _searchResults;
   String _searchKeyword = '';
   int _squarePage = 0;
@@ -212,6 +248,7 @@ class SecondClassController extends ChangeNotifier {
   }
   List<SecondClassActivity> get myActivities => _myActivities;
   bool get myActivitiesIsTeam => _myActivitiesIsTeam;
+  bool get syncToTimetable => _syncToTimetable;
   String get searchKeyword => _searchKeyword;
   bool get isSearching => _searching;
   bool get hasActiveSearch => _searchKeyword.trim().isNotEmpty;
@@ -256,7 +293,7 @@ class SecondClassController extends ChangeNotifier {
     if (revision != _bindingRevision) return;
     _portalBound = bound;
     notifyListeners();
-    if (bound && _myActivities.isNotEmpty) {
+    if (bound && _syncToTimetable && _myActivities.isNotEmpty) {
       unawaited(applyPuCalendarEntries?.call(upcomingCalendarEntries));
     }
   }
@@ -266,10 +303,45 @@ class SecondClassController extends ChangeNotifier {
   Future<void> _loadLocal() async {
     final overview = await _readOverview();
     final mine = await _readMyActivities();
+    final syncEnabled = await _readSyncToTimetable();
     _overview = overview;
     _myActivities = List.unmodifiable(mine);
+    _syncToTimetable = syncEnabled;
     _lastSyncedAt = overview?.fetchedAt;
     notifyListeners();
+  }
+
+  /// 开关「同步二课活动至课表日程」（默认关闭）。
+  ///
+  /// 开启后立即把已报名的未结束个人活动推送至课表；关闭后立即清理课表中的二课日程。
+  Future<void> setSyncToTimetable(bool enabled) async {
+    await _ensureLocalLoaded();
+    _syncToTimetable = enabled;
+    notifyListeners();
+    await _enqueueWrite(() => _saveSyncToTimetable(enabled));
+    if (!enabled) {
+      await applyPuCalendarEntries?.call(const []);
+      return;
+    }
+    if (!_portalBound) return;
+    if (_myActivities.isEmpty || _myActivitiesIsTeam) {
+      try {
+        final mine = await _fetchMyActivities(pageIndex: 0, isTeam: false);
+        _myActivitiesIsTeam = false;
+        _myActivities = List.unmodifiable(mine);
+        _myPage = 0;
+        _myHasMore = mine.length >= 10;
+        await _enqueueWrite(() => _saveMyActivities(mine));
+        notifyListeners();
+      } catch (error, stackTrace) {
+        _log.warning(
+          'sync_timetable.fetch_mine_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    await applyPuCalendarEntries?.call(upcomingCalendarEntries);
   }
 
   /// 门户绑定或解绑时的统一通知回调。
@@ -285,6 +357,7 @@ class SecondClassController extends ChangeNotifier {
       _selectedTopicValue = null;
       _myActivities = const [];
       _myActivitiesIsTeam = false;
+      _syncToTimetable = false;
       _myPage = 0;
       _myHasMore = false;
       _searchResults = null;
@@ -301,11 +374,15 @@ class SecondClassController extends ChangeNotifier {
     await refresh(userInitiated: false, trigger: 'binding_changed');
   }
 
-  /// 供课表页面主动拉取已报名未开始的第二课堂日程（带冷却控制）。
+  /// 供课表页面主动拉取已报名未开始的第二课堂日程（带开关与冷却控制）。
   Future<List<PuCalendarEntry>?> fetchUpcomingCalendarEntries({
     bool automatic = false,
   }) async {
     await ensureStarted();
+    if (!_syncToTimetable) {
+      SilentRefresh.skipCurrent(reason: 'sync_disabled');
+      return null;
+    }
     if (!_portalBound) {
       SilentRefresh.skipCurrent(reason: 'unbound');
       return null;
@@ -444,7 +521,7 @@ class SecondClassController extends ChangeNotifier {
               await _saveMyActivities(mine);
             }
           });
-          if (!_myActivitiesIsTeam) {
+          if (_syncToTimetable && !_myActivitiesIsTeam) {
             await applyPuCalendarEntries?.call(upcomingCalendarEntries);
           }
         },
@@ -662,7 +739,9 @@ class SecondClassController extends ChangeNotifier {
       _myHasMore = list.length >= 10;
       if (!isTeam) {
         await _enqueueWrite(() => _saveMyActivities(list));
-        await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+        if (_syncToTimetable) {
+          await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+        }
       }
     } catch (error, stackTrace) {
       _log.warning(
@@ -776,11 +855,18 @@ class SecondClassController extends ChangeNotifier {
 
   /// 拉取单个活动完整详情。
   Future<SecondClassActivity> fetchDetail(SecondClassActivity activity) =>
-      _fetchDetail(activity.id, fallback: activity);
+      _fetchDetail(
+        activity.id,
+        fallback: activity,
+        studentId: _overview?.profile.studentId,
+      );
 
-  /// 报名参加活动并同步局部列表与课表日程。
+  /// 报名参加活动并按开关同步局部列表与课表日程。
   Future<String> enrolActivity(SecondClassActivity activity) async {
-    final statusText = await _enrol(activity.id);
+    final statusText = await _enrol(
+      activity.id,
+      needsApproval: activity.needsApproval,
+    );
     final updated = activity.copyWith(
       enrolled: true,
       enrolStatusText: statusText,
@@ -790,11 +876,13 @@ class SecondClassController extends ChangeNotifier {
     );
     _patchActivityLocally(updated, addToMine: true);
     await _enqueueWrite(() => _saveMyActivities(_myActivities));
-    await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+    if (_syncToTimetable) {
+      await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+    }
     return statusText;
   }
 
-  /// 取消报名并同步局部列表与课表日程。
+  /// 取消报名并按开关同步局部列表与课表日程。
   Future<String> cancelEnrolActivity(SecondClassActivity activity) async {
     final msg = await _cancelEnrol(activity.id);
     final updated = activity.copyWith(
@@ -806,14 +894,17 @@ class SecondClassController extends ChangeNotifier {
     );
     _patchActivityLocally(updated, removeFromMine: true);
     await _enqueueWrite(() => _saveMyActivities(_myActivities));
-    await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+    if (_syncToTimetable) {
+      await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+    }
     return msg;
   }
 
   /// 切换活动收藏状态。
   Future<void> toggleCollectActivity(SecondClassActivity activity) async {
-    await _toggleCollect(activity.id);
-    _patchActivityLocally(activity.copyWith(collected: !activity.collected));
+    final nextCollected = !activity.collected;
+    await _toggleCollect(activity.id, collect: nextCollected);
+    _patchActivityLocally(activity.copyWith(collected: nextCollected));
   }
 
   void _patchActivityLocally(
