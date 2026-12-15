@@ -521,7 +521,7 @@ class CampusTransport {
     final redirects = <RedirectRecord>[...response.redirects];
     final original = response.requestOptions;
     final origin = original.uri;
-    final max = original.extra['maxRedirects'] as int? ?? 15;
+    final max = original.extra['maxRedirects'] as int? ?? 25;
     final sameHost = original.extra['sameHostOnly'] == true;
     var hop = 0;
     while (isRedirect(current.statusCode)) {

@@ -271,6 +271,21 @@ void main() {
       expect(rec.finalScore, '90');
     });
 
+    test('ScoreApi.isEamsRateLimitedHtml 识别树维防抖提示页', () {
+      expect(
+        ScoreApi.isEamsRateLimitedHtml(
+          '<div class="actionError"><span>请不要过快点击</span></div>',
+        ),
+        isTrue,
+      );
+      expect(
+        ScoreApi.isEamsRateLimitedHtml(
+          '<table><thead><tr><th>课程名称</th><th>学分</th></tr></thead></table>',
+        ),
+        isFalse,
+      );
+    });
+
     test('parses EAMS stdDetail infoTable into PortalUser', () {
       const html = '''
       <table id="studentInfoTb" class="infoTable">

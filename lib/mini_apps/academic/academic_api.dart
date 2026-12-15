@@ -41,6 +41,14 @@ class AcademicApi {
   @visibleForTesting
   static SessionExecutor? debugExecutor;
 
+  /// 测试时覆盖教务防抖退避延迟（默认 1500ms）。
+  @visibleForTesting
+  static Duration rateLimitRetryDelay = const Duration(milliseconds: 1500);
+
+  static bool _isRateLimitedHtml(String html) =>
+      (html.contains('请不要过快点击') || html.contains('操作过于频繁')) &&
+      !html.contains('课程名称');
+
   static Future<AcademicSummary> fetchSummary() async {
     final executor = debugExecutor ?? PortalSession.instance.executor;
     final response = await executor.execute(
@@ -64,28 +72,37 @@ class AcademicApi {
     final planSummary = parseEamsPlanCompletionHtml('${response.data ?? ''}');
 
     // 主数据已建立有效教务会话，顺带拉取历年成绩汇总表补齐各学期绩点与均分；
-    // 补充请求偶发失败时平滑降级，不影响学业概览主卡片展示。
+    // 若与成绩查询并发命中树维防抖（「请不要过快点击」），退避重试后再平滑降级。
     try {
-      final gradeResponse = await executor.execute(
-        _gradeSpec,
-        () => RequestOptions(
-          path: '$_base$_gradeHistoryPath',
-          method: 'GET',
-          responseType: ResponseType.plain,
-          headers: {
-            'Accept':
-                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'X-Requested-With': 'XMLHttpRequest',
-          },
-        ),
-        idempotent: true,
-      );
-      requireServiceSuccess(
-        gradeResponse,
-        endpoint: 'academic.grade_history',
-        service: 'jwxt',
-      );
-      return mergeGradeHistoryHtml(planSummary, '${gradeResponse.data ?? ''}');
+      String gradeHtml = '';
+      for (var attempt = 0; attempt < 3; attempt++) {
+        final gradeResponse = await executor.execute(
+          _gradeSpec,
+          () => RequestOptions(
+            path: '$_base$_gradeHistoryPath',
+            method: 'GET',
+            responseType: ResponseType.plain,
+            headers: {
+              'Accept':
+                  'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+          ),
+          idempotent: true,
+        );
+        requireServiceSuccess(
+          gradeResponse,
+          endpoint: 'academic.grade_history',
+          service: 'jwxt',
+        );
+        gradeHtml = '${gradeResponse.data ?? ''}';
+        if (!_isRateLimitedHtml(gradeHtml) || attempt == 2) break;
+        await Future<void>.delayed(rateLimitRetryDelay);
+      }
+      if (_isRateLimitedHtml(gradeHtml)) {
+        return planSummary;
+      }
+      return mergeGradeHistoryHtml(planSummary, gradeHtml);
     } catch (error, stackTrace) {
       _log.warning(
         'grade_history.degraded',

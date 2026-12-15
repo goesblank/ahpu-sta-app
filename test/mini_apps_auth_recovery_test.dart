@@ -636,6 +636,27 @@ void main() {
       final batches = await ScoreApi.fetchFitnessScores();
       expect(batches, isEmpty);
     });
+
+    test('成绩页命中树维「请不要过快点击」防抖时自动退避重试并解析成功', () async {
+      final prevDelay = ScoreApi.rateLimitRetryDelay;
+      ScoreApi.rateLimitRetryDelay = Duration.zero;
+      addTearDown(() => ScoreApi.rateLimitRetryDelay = prevDelay);
+
+      final h = _Harness(
+        '/ahpu/teach/grade/course/person!historyCourseGrade.action',
+        200,
+        firstBody: '<div class="actionError"><span>请不要过快点击</span></div>',
+        firstContentType: 'text/html',
+      );
+      addTearDown(() => h.dio.close(force: true));
+      ScoreApi.debugExecutor = h.executor;
+
+      final report = await ScoreApi.fetch();
+      expect(report.records, isNotEmpty);
+      expect(h.logins, 1);
+      expect(h.rejected, 1);
+      expect(h.targetRequests, hasLength(2));
+    });
   });
 
   group('全局登录失效判定', () {

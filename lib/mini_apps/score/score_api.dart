@@ -31,29 +31,52 @@ class ScoreApi {
   @visibleForTesting
   static SessionExecutor? debugExecutor;
 
-  /// 查询全部有效课程成绩。
+  /// 测试时覆盖教务防抖退避延迟（默认 1500ms）。
+  @visibleForTesting
+  static Duration rateLimitRetryDelay = const Duration(milliseconds: 1500);
+
+  /// 判断是否为树维 EAMS 服务端防抖提示页（如「请不要过快点击」）。
+  @visibleForTesting
+  static bool isEamsRateLimitedHtml(String html) =>
+      (html.contains('请不要过快点击') || html.contains('操作过于频繁')) &&
+      !html.contains('课程名称');
+
+  /// 查询全部有效课程成绩；若与学业概览并发触发教务防抖提示，自动退避重试。
   static Future<ScoreReport> fetch() async {
-    final response = await (debugExecutor ?? PortalSession.instance.executor)
-        .execute(
-          _spec,
-          () => RequestOptions(
-            path: '$_base$_historyPath',
-            method: 'GET',
-            responseType: ResponseType.plain,
-            headers: {
-              'Accept':
-                  'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-              'X-Requested-With': 'XMLHttpRequest',
-            },
-          ),
-          idempotent: true,
-        );
-    requireServiceSuccess(
-      response,
-      endpoint: 'score.history',
-      service: 'jwxt',
-    );
-    final html = '${response.data ?? ''}';
+    final executor = debugExecutor ?? PortalSession.instance.executor;
+    String html = '';
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final response = await executor.execute(
+        _spec,
+        () => RequestOptions(
+          path: '$_base$_historyPath',
+          method: 'GET',
+          responseType: ResponseType.plain,
+          headers: {
+            'Accept':
+                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        ),
+        idempotent: true,
+      );
+      requireServiceSuccess(
+        response,
+        endpoint: 'score.history',
+        service: 'jwxt',
+      );
+      html = '${response.data ?? ''}';
+      if (!isEamsRateLimitedHtml(html) || attempt == 2) break;
+      await Future<void>.delayed(rateLimitRetryDelay);
+    }
+    if (isEamsRateLimitedHtml(html)) {
+      throw const DiagnosticException(
+        '教务系统请求过于频繁，请稍后重试',
+        code: 'eams_rate_limited',
+        stage: 'response.validate',
+        context: {'endpoint': 'score.history', 'service': 'jwxt'},
+      );
+    }
     return parseEamsHistoryGradesHtml(html);
   }
 
