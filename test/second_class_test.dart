@@ -1,0 +1,458 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:ahpu_campus_app/core/auth/campus_transport.dart';
+import 'package:ahpu_campus_app/core/auth/cas_session.dart';
+import 'package:ahpu_campus_app/core/auth/portal_cookie_store.dart';
+import 'package:ahpu_campus_app/core/auth/service_auth_spec.dart';
+import 'package:ahpu_campus_app/core/auth/session_executor.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
+import 'package:ahpu_campus_app/core/schedule/pu_calendar.dart';
+import 'package:ahpu_campus_app/core/theme.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_api.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_controller.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_detail_page.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_models.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_page.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_study_card.dart';
+import 'package:cookie_jar/cookie_jar.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _MemoryStorage implements Storage {
+  final Map<String, String> _values = {};
+  @override
+  Future<void> init(bool persistSession, bool ignoreExpires) async {}
+  @override
+  Future<String?> read(String key) async => _values[key];
+  @override
+  Future<void> write(String key, String value) async => _values[key] = value;
+  @override
+  Future<void> delete(String key) async => _values.remove(key);
+  @override
+  Future<void> deleteAll(List<String> keys) async {
+    for (final k in keys) {
+      _values.remove(k);
+    }
+  }
+}
+
+class _StubAdapter implements HttpClientAdapter {
+  _StubAdapter(this.handler);
+  final ResponseBody Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+void main() {
+  group('AhpuSecondClassSpec & SecondClassApi', () {
+    test('extractYbUid 支持从 hash fragment 与 HTML 跳转脚本提取用户标识', () {
+      final fromHash = Response<dynamic>(
+        requestOptions: RequestOptions(
+          path: 'http://${CampusHosts.secondClass}/yb/#/?yb_uid=uid_alpha_123456&ver=6.7',
+        ),
+        statusCode: 200,
+        data: '',
+      );
+      expect(AhpuSecondClassSpec.extractYbUid(fromHash), 'uid_alpha_123456');
+
+      final fromScript = Response<dynamic>(
+        requestOptions: RequestOptions(
+          path: 'http://${CampusHosts.secondClass}/login_ahpu.jsp',
+        ),
+        statusCode: 200,
+        data:
+            "<script>window.location='http://${CampusHosts.secondClass}/yb/#/?veryfy_request=111&yb_uid=uid_script_987654&ver=6.7.0';</script>",
+      );
+      expect(AhpuSecondClassSpec.extractYbUid(fromScript), 'uid_script_987654');
+    });
+
+    test('SecondClassApi 完整拉取总览、五育学分、活动详情与报名/取消并自动注入 userId', () async {
+      final seenAuthParams = <String, String>{};
+      final cookieStore = PortalCookieStore(storage: _MemoryStorage());
+      final dio = Dio()
+        ..httpClientAdapter = _StubAdapter((options) {
+          final path = options.uri.path;
+          if (path.endsWith('/login_ahpu.jsp')) {
+            return ResponseBody.fromString(
+              "<script>window.location='/yb/#/?yb_uid=mock_uid_abc12345';</script>",
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/isUserBind')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'userId': 'mock_uid_abc12345',
+                  'xh': '202512340001',
+                  'xm': '测试同学',
+                  'unread': 2,
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/userService/userDetail')) {
+            final map = options.data as Map?;
+            seenAuthParams['userDetail'] = '${map?['userId'] ?? ''}';
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'xm': '测试同学',
+                  'xh': '202512340001',
+                  'zy': '计算机科学与技术',
+                  'bj': '计科251',
+                  'zcpm': 12,
+                  'orgs': [
+                    {'zzbh': 'org1', 'zzmc': '青年志愿者协会', 'lb': '社团', 'isManage': 0},
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/getXf')) {
+            seenAuthParams['getXf'] = '${options.queryParameters['openid'] ?? ''}';
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {
+                    'id': 'c1',
+                    'name': '志愿服务',
+                    'hdmc': '迎新志愿服务',
+                    'submk': '劳',
+                    'ekey': '劳',
+                    'allxs': '6.5',
+                    'xnxq': '2026-2027-1',
+                    'jbdw': '校团委',
+                  },
+                  {
+                    'id': 'c2',
+                    'name': '学科竞赛',
+                    'hdmc': '程序设计大赛',
+                    'submk': '智育',
+                    'ekey': '智',
+                    'allxs': '4',
+                    'xnxq': '2025-2026-2',
+                    'jbdw': '计算机学院',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/getMySzxf')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {'COUNT': 2.5},
+                  {'COUNT': 1.5},
+                ],
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/acinfoService/getWeekAcInfo')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'acnum': 18,
+                  'bmnum': 420,
+                  'aclist': [
+                    {
+                      'ACID': 'ac_101',
+                      'NAME': '校园十佳歌手复赛',
+                      'LOCATION': '师生活动中心',
+                      'ZZMC': '校学生会',
+                      'EKEY': '美',
+                      'STARTDATETIME': '2026-12-20 18:30:00',
+                      'ENDDATETIME': '2026-12-20 21:00:00',
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/messageList')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'rows': [
+                    {
+                      'ID': 'm1',
+                      'TITLE': '关于规范第二课堂活动管理的通知',
+                      'ZZMC': '校团委',
+                      'NEWSDATE': '2026-12-10 10:00:00',
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/forEnrolAc')) {
+            return ResponseBody.fromString(
+              jsonEncode({'code': 200, 'msg': 'ok', 'data': '报名通过'}),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/cancelEnrol')) {
+            return ResponseBody.fromString(
+              jsonEncode({'code': 200, 'msg': 'ok', 'data': '取消报名成功'}),
+              200,
+            );
+          }
+          if (path.endsWith('/userService/countScore')) {
+            seenAuthParams['countScore'] =
+                '${options.queryParameters['xh'] ?? ''}';
+            return ResponseBody.fromString(
+              jsonEncode({'code': 200, 'msg': 'ok', 'data': 'ok'}),
+              200,
+            );
+          }
+          return ResponseBody.fromString(
+            jsonEncode({'code': 200, 'msg': 'ok', 'data': const []}),
+            200,
+          );
+        });
+      final transport = CampusTransport(dio: dio, cookieStore: cookieStore);
+      final executor = SessionExecutor(
+        transport: transport,
+        cookieStore: cookieStore,
+        authenticate: (service, {forceFreshWebAuthn = false}) async =>
+            CasAuthenticationResult(
+              landingUri: Uri.parse(service),
+              ssoReused: false,
+            ),
+      );
+      SecondClassApi.debugExecutor = executor;
+      addTearDown(() {
+        SecondClassApi.debugExecutor = null;
+        dio.close(force: true);
+      });
+
+      final overview = await SecondClassApi.fetchOverview();
+      expect(overview.profile.major, '计算机科学与技术');
+      expect(overview.profile.rank, 12);
+      expect(overview.credits.totalHours, closeTo(10.5, 0.001));
+      expect(overview.credits.categoryHours['劳'], closeTo(6.5, 0.001));
+      expect(overview.credits.categoryHours['智'], closeTo(4.0, 0.001));
+      expect(overview.credits.qualityScoreTotal, closeTo(4.0, 0.001));
+      expect(overview.weekActivityCount, 18);
+      expect(overview.weekActivities.single.name, '校园十佳歌手复赛');
+      expect(overview.notices.single.title, contains('规范第二课堂'));
+      expect(seenAuthParams['userDetail'], 'mock_uid_abc12345');
+      expect(seenAuthParams['getXf'], 'mock_uid_abc12345');
+
+      expect(await SecondClassApi.enrolActivity('ac_101'), '报名通过');
+      expect(await SecondClassApi.cancelEnrol('ac_101'), '取消报名成功');
+      await SecondClassApi.triggerScoreRecount();
+      expect(seenAuthParams['countScore'], '202512340001');
+    });
+
+    test('SecondClassController 报名与取消同步课表日程，解绑时清空缓存与日程', () async {
+      final pushedEntries = <List<PuCalendarEntry>>[];
+      final prevApply = applyPuCalendarEntries;
+      applyPuCalendarEntries = (entries) async {
+        pushedEntries.add(List.of(entries));
+      };
+      addTearDown(() => applyPuCalendarEntries = prevApply);
+
+      var cleared = false;
+      const activity = SecondClassActivity(
+        id: 'ac_future',
+        name: '人工智能前沿讲座',
+        category: '智',
+        organizer: '人工智能学院',
+        location: '学术报告厅',
+        startTime: '2026-12-20 14:00:00',
+        endTime: '2026-12-20 16:00:00',
+      );
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        clearStore: () async => cleared = true,
+        fetchOverview: () async => SecondClassOverview(
+          profile: const SecondClassProfile(major: '计算机科学与技术'),
+          credits: SecondClassCreditSummary.fromItems(const []),
+          weekActivities: [activity],
+          notices: const [],
+          fetchedAt: DateTime(2026, 12, 15, 10, 0),
+        ),
+        fetchSquare: ({pageIndex = 1, type = ''}) async => [activity],
+        fetchMyActivities: ({pageIndex = 1}) async => const [],
+        enrol: (_) async => '报名通过',
+        cancelEnrol: (_) async => '已取消报名',
+        now: () => DateTime(2026, 12, 15, 12, 0),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.refresh(userInitiated: true);
+      expect(controller.myActivities, isEmpty);
+
+      final result = await controller.enrolActivity(activity);
+      expect(result, '报名通过');
+      expect(controller.myActivities, hasLength(1));
+      expect(pushedEntries.last, hasLength(1));
+      expect(pushedEntries.last.first.title, '人工智能前沿讲座');
+
+      await controller.cancelEnrolActivity(activity);
+      expect(controller.myActivities, isEmpty);
+      expect(pushedEntries.last, isEmpty);
+
+      await controller.onPortalBindingChanged(false);
+      expect(cleared, isTrue);
+      expect(controller.portalBound, isFalse);
+      expect(controller.overview, isNull);
+    });
+  });
+
+  group('SecondClass 原生 UI 交互与窄屏冒烟', () {
+    testWidgets('学分总览五育筛选、学期切换、活动广场搜索及详情报名正常流转', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 760);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const futureActivity = SecondClassActivity(
+        id: 'ac_202',
+        name: '创新创业沙龙',
+        category: '智',
+        organizer: '创新创业学院',
+        location: '双创楼201',
+        startTime: '2026-12-22 14:00:00',
+        endTime: '2026-12-22 16:00:00',
+        creditsText: '2',
+      );
+      final overview = SecondClassOverview(
+        profile: const SecondClassProfile(major: '软件工程', className: '软工251'),
+        credits: SecondClassCreditSummary.fromItems(const [
+          SecondClassCreditItem(
+            id: '1',
+            title: '志愿活动',
+            activityName: '图书馆志愿整理',
+            category: '劳',
+            hours: 5,
+            term: '2026-2027-1',
+          ),
+          SecondClassCreditItem(
+            id: '2',
+            title: '科创比赛',
+            activityName: '蓝桥杯校赛',
+            category: '智',
+            hours: 3,
+            term: '2025-2026-2',
+          ),
+        ], qualityScoreTotal: 2),
+        weekActivities: [futureActivity],
+        notices: const [
+          SecondClassNotice(
+            id: 'n1',
+            title: '第二课堂学分核对通知',
+            publisher: '校团委',
+            publishedAt: '2026-12-14',
+          ),
+        ],
+        weekActivityCount: 12,
+        weekEnrolCount: 300,
+        fetchedAt: DateTime(2026, 12, 15, 10, 0),
+      );
+
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        readOverview: () async => overview,
+        fetchOverview: () async => overview,
+        fetchSquare: ({pageIndex = 1, type = ''}) async => [futureActivity],
+        searchActivities: (kw) async => kw == '沙龙' ? [futureActivity] : const [],
+        fetchMyActivities: ({pageIndex = 1}) async => const [],
+        fetchDetail: (id, {fallback}) async =>
+            (fallback ?? futureActivity).copyWith(description: '聚焦项目打磨与路演辅导'),
+        enrol: (_) async => '报名通过',
+        now: () => DateTime(2026, 12, 15, 12, 0),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appDarkTheme(),
+          home: SecondClassPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('图书馆志愿整理'), findsOneWidget);
+      expect(find.text('蓝桥杯校赛'), findsOneWidget);
+
+      // 点选五育「智」筛选明细
+      await tester.ensureVisible(find.byKey(const Key('second_class_cat_智')));
+      await tester.tap(find.byKey(const Key('second_class_cat_智')));
+      await tester.pumpAndSettle();
+      expect(find.text('蓝桥杯校赛'), findsOneWidget);
+      expect(find.text('图书馆志愿整理'), findsNothing);
+
+      // 切到活动广场并搜索后进入详情报名
+      await tester.tap(find.text('活动广场'));
+      await tester.pumpAndSettle();
+      expect(find.text('创新创业沙龙'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('second_class_search_input')),
+        '沙龙',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('创新创业沙龙'), findsOneWidget);
+
+      await tester.tap(find.text('创新创业沙龙'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassDetailPage), findsOneWidget);
+      expect(find.text('聚焦项目打磨与路演辅导'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('second_class_enrol_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('second_class_cancel_enrol_btn')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('SecondClassStudyCard 未绑定与已加载状态渲染正常', (tester) async {
+      final unbound = SecondClassController.forTesting(
+        bindingCheck: () async => false,
+      );
+      addTearDown(unbound.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: Scaffold(body: SecondClassStudyCard(controller: unbound)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('第二课堂学分'), findsOneWidget);
+      expect(find.textContaining('绑定统一门户'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

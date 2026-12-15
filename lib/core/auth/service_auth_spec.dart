@@ -774,24 +774,208 @@ class AhpuJwxtSpec extends ServiceAuthSpec<void> {
   }
 }
 
-/// 安徽工程大学第二课堂系统会话契约。
-class AhpuSecondClassSpec extends ServiceAuthSpec<void> {
+/// 安徽工程大学第二课堂（`2ndc`）已建立会话凭据。
+class SecondClassSession {
+  const SecondClassSession({
+    required this.userId,
+    this.studentId = '',
+    this.name = '',
+    this.unreadCount = 0,
+  });
+
+  /// 第二课堂接口使用的用户标识（`yb_uid` / `userId` / `openId`）。
+  final String userId;
+
+  /// 绑定学号（供重算学分 `/userService/countScore` 等接口使用）。
+  final String studentId;
+
+  /// 姓名（展示用，不写入诊断日志明文）。
+  final String name;
+
+  /// 未读系统/活动消息数。
+  final int unreadCount;
+}
+
+/// 安徽工程大学第二课堂系统会话契约（`/yb/` 原生 REST JSON）。
+///
+/// 经 CAS 落地 `login_ahpu.jsp` 后提取 `yb_uid`，并通过
+/// `/wxController/isUserBind` 核验会话与用户信息。
+class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
   const AhpuSecondClassSpec();
+
+  /// 在请求 `extra` 中声明需要自动注入 [SecondClassSession.userId] 的参数名。
+  static const userIdParamExtraKey = 'secondClassUserIdParam';
+
+  /// 在请求 `extra` 中声明需要自动注入 [SecondClassSession.studentId] 的参数名。
+  static const studentIdParamExtraKey = 'secondClassStudentIdParam';
+
   @override
   String get id => 'ahpu.second_class';
   @override
   String get casServiceUrl => PortalServices.secondClass;
   @override
-  List<String> get cookieHosts => [CampusHosts.secondClass, CampusHosts.ehall];
+  List<String> get cookieHosts => [CampusHosts.secondClass];
 
-  @override
-  Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    await AhpuWebVpnSpec.landWithEnlinkFallback(transport, casLandingUri);
+  /// 从 `login_ahpu.jsp` 响应地址、重定向链或跳转脚本提取 `yb_uid`。
+  static String? extractYbUid(Response<dynamic> response) {
+    final fromReal = _extractUidFromUri(response.realUri);
+    if (fromReal != null) return fromReal;
+    for (final hop in response.redirects.reversed) {
+      final fromHop = _extractUidFromUri(hop.location);
+      if (fromHop != null) return fromHop;
+    }
+    final raw = response.data;
+    if (raw is String && raw.isNotEmpty) {
+      final match = RegExp(
+        r'(?:yb_uid|openId|userid|userId)\s*=\s*([A-Za-z0-9_-]{8,})',
+        caseSensitive: false,
+      ).firstMatch(raw);
+      final value = match?.group(1)?.trim();
+      if (value != null && value.isNotEmpty && value != 'null') {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  static String? _extractUidFromUri(Uri uri) {
+    final direct = uri.queryParameters['yb_uid'] ?? uri.queryParameters['openId'];
+    if (direct != null && direct.trim().isNotEmpty && direct != 'null') {
+      return direct.trim();
+    }
+    final fragment = uri.fragment;
+    final queryIdx = fragment.indexOf('?');
+    if (queryIdx >= 0 && queryIdx + 1 < fragment.length) {
+      final params = Uri.splitQueryString(fragment.substring(queryIdx + 1));
+      final fragUid = params['yb_uid'] ?? params['openId'];
+      if (fragUid != null && fragUid.trim().isNotEmpty && fragUid != 'null') {
+        return fragUid.trim();
+      }
+    }
+    return null;
   }
 
   @override
-  bool isSubsystemExpired(Response<dynamic> response) =>
-      isGlobalAuthExpired(response);
+  Future<SecondClassSession> establish(
+    CampusTransport transport,
+    Uri casLandingUri,
+  ) async {
+    final landed = await AhpuWebVpnSpec.landWithEnlinkFallback(
+      transport,
+      casLandingUri,
+    );
+    final extractedUid = extractYbUid(landed) ?? '';
+    final bindRes = await transport.get(
+      Uri.http(CampusHosts.secondClass, '/wxController/isUserBind', {
+        'userno': '',
+        'userId': extractedUid,
+        'verify_request': '',
+      }),
+      headers: {'Referer': 'http://${CampusHosts.secondClass}/yb/'},
+    );
+    if ((bindRes.statusCode ?? 0) >= 400 || isGlobalAuthExpired(bindRes)) {
+      throw PortalLoginError(
+        '第二课堂登录校验未通过，请稍后重试',
+        code: 'service_returned_to_login',
+        stage: 'second_class.establish',
+        context: {'status_code': bindRes.statusCode},
+      );
+    }
+    final body = _json(bindRes.data);
+    final data = body?['data'];
+    if (body == null || '${body['code']}' != '200' || data is! Map) {
+      throw PortalLoginError(
+        prefixedServerMessage(
+          '第二课堂登录未完成：',
+          body?['msg'],
+          fallback: '第二课堂会话建立失败，请稍后重试',
+        ),
+        code: 'service_returned_to_login',
+        stage: 'second_class.establish',
+        context: {'status_code': bindRes.statusCode, 'code': body?['code']},
+      );
+    }
+    final resolvedUid = '${data['userId'] ?? ''}'.trim().isNotEmpty
+        ? '${data['userId']}'.trim()
+        : extractedUid;
+    if (resolvedUid.isEmpty) {
+      throw const PortalLoginError(
+        '第二课堂未返回有效的用户标识，请重试',
+        code: 'second_class_uid_missing',
+        stage: 'second_class.establish',
+      );
+    }
+    final unread = int.tryParse('${data['unread'] ?? ''}') ?? 0;
+    return SecondClassSession(
+      userId: resolvedUid,
+      studentId: '${data['xh'] ?? ''}'.trim(),
+      name: '${data['xm'] ?? ''}'.trim(),
+      unreadCount: unread < 0 ? 0 : unread,
+    );
+  }
+
+  @override
+  Future<void> applyAuth(
+    RequestOptions options,
+    SecondClassSession session,
+  ) async {
+    options.headers['Referer'] = 'http://${CampusHosts.secondClass}/yb/';
+    options.headers['Origin'] = 'http://${CampusHosts.secondClass}';
+    final userKey = options.extra[userIdParamExtraKey];
+    if (userKey is String && userKey.isNotEmpty) {
+      _injectParam(options, userKey, session.userId);
+    }
+    final studentKey = options.extra[studentIdParamExtraKey];
+    if (studentKey is String &&
+        studentKey.isNotEmpty &&
+        session.studentId.isNotEmpty) {
+      _injectParam(options, studentKey, session.studentId);
+    }
+  }
+
+  static void _injectParam(RequestOptions options, String key, String value) {
+    if (options.method.toUpperCase() == 'GET') {
+      options.queryParameters = {...options.queryParameters, key: value};
+    } else if (options.data is Map) {
+      options.data = {
+        ...Map<String, dynamic>.from(options.data as Map),
+        key: value,
+      };
+    } else if (options.data == null) {
+      options.data = <String, dynamic>{key: value};
+    }
+  }
+
+  @override
+  bool isSubsystemExpired(Response<dynamic> response) {
+    if (isGlobalAuthExpired(response)) return true;
+    final path = response.realUri.path.toLowerCase();
+    if (path.endsWith('/login_ahpu.jsp') || path.contains('authserver/login')) {
+      return true;
+    }
+    final raw = response.data;
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return true;
+      final lower = trimmed.toLowerCase();
+      if (lower.startsWith('<!doctype') || lower.startsWith('<html')) {
+        return lower.contains('login') || lower.contains('用户登录');
+      }
+    }
+    final body = _json(raw);
+    if (body == null) return false;
+    final code = '${body['code'] ?? ''}';
+    if (code == '401' || code == '403') return true;
+    if (code != '200') {
+      final msg = '${body['msg'] ?? ''}'.toLowerCase();
+      return msg.contains('未登录') ||
+          msg.contains('登录超时') ||
+          msg.contains('重新登录') ||
+          msg.contains('会话') ||
+          msg.contains('unauthorized');
+    }
+    return false;
+  }
 }
 
 /// 安徽工程大学微校园服务大厅会话契约（`/microcampus/api/*`）。

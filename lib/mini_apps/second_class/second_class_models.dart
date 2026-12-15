@@ -1,0 +1,574 @@
+/// 安徽工程大学第二课堂（`2ndc`）原生数据模型。
+library;
+
+/// 五育固定展示顺序（对应安工程第二课堂「德智体美劳」模块分类）。
+const List<String> kSecondClassCategories = ['德', '智', '体', '美', '劳'];
+
+/// 第二课堂活动状态。
+enum SecondClassActivityStatus {
+  /// 报名进行中。
+  enrolling('报名中'),
+
+  /// 活动尚未开始。
+  upcoming('未开始'),
+
+  /// 活动正在进行中。
+  ongoing('进行中'),
+
+  /// 活动已结束。
+  ended('已结束');
+
+  const SecondClassActivityStatus(this.label);
+  final String label;
+}
+
+/// 学生在第二课堂中的社团/组织身份。
+class SecondClassOrg {
+  const SecondClassOrg({
+    required this.id,
+    required this.name,
+    this.category = '',
+    this.logoUrl = '',
+    this.isManager = false,
+  });
+
+  factory SecondClassOrg.fromJson(Map<String, dynamic> json) => SecondClassOrg(
+    id: '${json['zzbh'] ?? json['id'] ?? ''}'.trim(),
+    name: '${json['zzmc'] ?? json['name'] ?? ''}'.trim(),
+    category: '${json['lb'] ?? json['category'] ?? ''}'.trim(),
+    logoUrl: '${json['zzlogo'] ?? json['logoUrl'] ?? ''}'.trim(),
+    isManager:
+        json['isManage'] == 1 ||
+        json['isManage'] == true ||
+        json['isManager'] == true,
+  );
+
+  final String id;
+  final String name;
+  final String category;
+  final String logoUrl;
+  final bool isManager;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'category': category,
+    'logoUrl': logoUrl,
+    'isManager': isManager,
+  };
+}
+
+/// 第二课堂个人画像（来自 `/userService/userDetail`）。
+class SecondClassProfile {
+  const SecondClassProfile({
+    this.name = '',
+    this.studentId = '',
+    this.major = '',
+    this.className = '',
+    this.gradeTerm = '',
+    this.scoreText = '',
+    this.rank,
+    this.orgs = const [],
+  });
+
+  factory SecondClassProfile.fromJson(Map<String, dynamic> json) =>
+      SecondClassProfile(
+        name: '${json['name'] ?? json['xm'] ?? ''}'.trim(),
+        studentId: '${json['studentId'] ?? json['xh'] ?? ''}'.trim(),
+        major: '${json['major'] ?? json['zy'] ?? ''}'.trim(),
+        className: '${json['className'] ?? json['bj'] ?? ''}'.trim(),
+        gradeTerm: '${json['gradeTerm'] ?? json['xnq'] ?? ''}'.trim(),
+        scoreText: '${json['scoreText'] ?? json['cj'] ?? ''}'.trim(),
+        rank: _parseInt(json['rank'] ?? json['zcpm']),
+        orgs: [
+          for (final item in (json['orgs'] as List? ?? const []))
+            if (item is Map)
+              SecondClassOrg.fromJson(Map<String, dynamic>.from(item)),
+        ],
+      );
+
+  final String name;
+  final String studentId;
+  final String major;
+  final String className;
+  final String gradeTerm;
+  final String scoreText;
+  final int? rank;
+  final List<SecondClassOrg> orgs;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'studentId': studentId,
+    'major': major,
+    'className': className,
+    'gradeTerm': gradeTerm,
+    'scoreText': scoreText,
+    'rank': rank,
+    'orgs': [for (final o in orgs) o.toJson()],
+  };
+}
+
+/// 单条第二课堂学分/学时明细（来自 `/wxController/getXf`）。
+class SecondClassCreditItem {
+  const SecondClassCreditItem({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.hours,
+    this.activityName = '',
+    this.term = '',
+    this.organizer = '',
+    this.recordedAt = '',
+    this.score = 0,
+  });
+
+  factory SecondClassCreditItem.fromJson(Map<String, dynamic> json) =>
+      SecondClassCreditItem(
+        id: '${json['id'] ?? ''}'.trim(),
+        title: '${json['title'] ?? json['name'] ?? ''}'.trim(),
+        category: normalizeSecondClassCategory(
+          '${json['category'] ?? json['submk'] ?? json['ekey'] ?? ''}',
+        ),
+        hours: _parseDouble(json['hours'] ?? json['allxs']) ?? 0,
+        activityName: '${json['activityName'] ?? json['hdmc'] ?? ''}'.trim(),
+        term: '${json['term'] ?? json['xnxq'] ?? ''}'.trim(),
+        organizer: '${json['organizer'] ?? json['jbdw'] ?? ''}'.trim(),
+        recordedAt: '${json['recordedAt'] ?? json['czsj'] ?? ''}'.trim(),
+        score: _parseDouble(json['score'] ?? json['xfscore']) ?? 0,
+      );
+
+  final String id;
+  final String title;
+  final String category;
+  final double hours;
+  final String activityName;
+  final String term;
+  final String organizer;
+  final String recordedAt;
+  final double score;
+
+  String get displayTitle => activityName.isNotEmpty ? activityName : title;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'category': category,
+    'hours': hours,
+    'activityName': activityName,
+    'term': term,
+    'organizer': organizer,
+    'recordedAt': recordedAt,
+    'score': score,
+  };
+}
+
+/// 五育学分汇总与明细。
+class SecondClassCreditSummary {
+  const SecondClassCreditSummary({
+    required this.totalHours,
+    required this.categoryHours,
+    required this.items,
+    this.qualityScoreTotal = 0,
+  });
+
+  factory SecondClassCreditSummary.fromItems(
+    List<SecondClassCreditItem> items, {
+    double qualityScoreTotal = 0,
+  }) {
+    final buckets = <String, double>{
+      for (final c in kSecondClassCategories) c: 0,
+    };
+    var total = 0.0;
+    for (final item in items) {
+      total += item.hours;
+      final key = buckets.containsKey(item.category) ? item.category : '其他';
+      buckets[key] = (buckets[key] ?? 0) + item.hours;
+    }
+    return SecondClassCreditSummary(
+      totalHours: total,
+      categoryHours: Map<String, double>.unmodifiable(buckets),
+      items: List<SecondClassCreditItem>.unmodifiable(items),
+      qualityScoreTotal: qualityScoreTotal,
+    );
+  }
+
+  factory SecondClassCreditSummary.fromJson(Map<String, dynamic> json) {
+    final items = [
+      for (final item in (json['items'] as List? ?? const []))
+        if (item is Map)
+          SecondClassCreditItem.fromJson(Map<String, dynamic>.from(item)),
+    ];
+    final quality = _parseDouble(json['qualityScoreTotal']) ?? 0;
+    if (items.isNotEmpty) {
+      return SecondClassCreditSummary.fromItems(
+        items,
+        qualityScoreTotal: quality,
+      );
+    }
+    final rawMap = json['categoryHours'] as Map? ?? const {};
+    return SecondClassCreditSummary(
+      totalHours: _parseDouble(json['totalHours']) ?? 0,
+      categoryHours: {
+        for (final c in kSecondClassCategories)
+          c: _parseDouble(rawMap[c]) ?? 0,
+      },
+      items: const [],
+      qualityScoreTotal: quality,
+    );
+  }
+
+  final double totalHours;
+  final Map<String, double> categoryHours;
+  final List<SecondClassCreditItem> items;
+  final double qualityScoreTotal;
+
+  /// 按学年学期倒序排列的唯一学期选项。
+  List<String> get terms {
+    final set = <String>{};
+    for (final item in items) {
+      if (item.term.isNotEmpty) set.add(item.term);
+    }
+    final list = set.toList()..sort((a, b) => b.compareTo(a));
+    return list;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'totalHours': totalHours,
+    'categoryHours': categoryHours,
+    'items': [for (final item in items) item.toJson()],
+    'qualityScoreTotal': qualityScoreTotal,
+  };
+}
+
+/// 第二课堂活动条目（兼容本周活动、活动广场、搜索与我的活动列表，及活动详情）。
+class SecondClassActivity {
+  const SecondClassActivity({
+    required this.id,
+    required this.name,
+    this.category = '',
+    this.organizer = '',
+    this.location = '',
+    this.startTime = '',
+    this.endTime = '',
+    this.enrolStartTime = '',
+    this.enrolEndTime = '',
+    this.coverUrl = '',
+    this.creditsText = '',
+    this.description = '',
+    this.contact = '',
+    this.statusCode,
+    this.enrolledCount,
+    this.maxCount,
+    this.enrolled = false,
+    this.collected = false,
+    this.enrolStatusText = '',
+    this.needsApproval = false,
+  });
+
+  factory SecondClassActivity.fromJson(Map<String, dynamic> json) {
+    final id = _firstNonEmpty(json, const ['ACID', 'acid', 'id', 'ID', 'hdbh']);
+    final name = _firstNonEmpty(json, const ['NAME', 'name', 'hdmc', 'HDMC']);
+    final cover = _firstNonEmpty(json, const ['HB', 'hb', 'LOGO', 'logo', 'coverUrl']);
+    final enrolState = _firstNonEmpty(json, const [
+      'enrolStatusText',
+      'bmzt',
+      'BMZT',
+      'ztmc',
+    ]);
+    final isBm = json['enrolled'] == true ||
+        json['isbm'] == true ||
+        json['isbm'] == 1 ||
+        json['bmFlag'] == true ||
+        enrolState.contains('通过') ||
+        enrolState.contains('审核') ||
+        enrolState.contains('已报名');
+    return SecondClassActivity(
+      id: id,
+      name: name.isEmpty ? '未命名活动' : name,
+      category: normalizeSecondClassCategory(
+        _firstNonEmpty(json, const ['category', 'submk', 'SUBMK', 'EKEY', 'ekey', 'hdlx']),
+      ),
+      organizer: _firstNonEmpty(json, const ['ZZMC', 'zzmc', 'SQDW', 'sqdw', 'organizer', 'jbdw']),
+      location: _firstNonEmpty(json, const ['LOCATION', 'location', 'hddz', 'HDDZ', 'address']),
+      startTime: _firstNonEmpty(json, const ['STARTDATETIME', 'startdatetime', 'startTime', 'hdkssj']),
+      endTime: _firstNonEmpty(json, const ['ENDDATETIME', 'enddatetime', 'endTime', 'hdjssj']),
+      enrolStartTime: _firstNonEmpty(json, const ['ENROLSTARTDATETIME', 'enrolstartdatetime', 'enrolStartTime', 'bmkssj']),
+      enrolEndTime: _firstNonEmpty(json, const ['ENROLENDDATETIME', 'enrolenddatetime', 'enrolEndTime', 'bmjssj']),
+      coverUrl: _normalizeAssetUrl(cover),
+      creditsText: _firstNonEmpty(json, const ['creditsText', 'allxs', 'ALLXS', 'xs', 'XS', 'xf', 'XF']),
+      description: _firstNonEmpty(json, const ['description', 'hdjj', 'HDJJ', 'content', 'CONTENT', 'bz', 'BZ']),
+      contact: _firstNonEmpty(json, const ['contact', 'fzr', 'FZR', 'lxr', 'LXR']),
+      statusCode: _parseInt(json['ACSTATUS'] ?? json['acstatus'] ?? json['statusCode']),
+      enrolledCount: _parseInt(json['enrolledCount'] ?? json['bmrs'] ?? json['BMRS'] ?? json['ybrs']),
+      maxCount: _parseInt(json['maxCount'] ?? json['zdrs'] ?? json['ZDRS'] ?? json['rsxz'] ?? json['RSXZ']),
+      enrolled: isBm,
+      collected: json['collected'] == true || json['isCollect'] == 1 || json['isCollect'] == true,
+      enrolStatusText: enrolState,
+      needsApproval: json['needsApproval'] == true ||
+          '${json['BMSP'] ?? json['bmsp'] ?? ''}' == '0',
+    );
+  }
+
+  final String id;
+  final String name;
+  final String category;
+  final String organizer;
+  final String location;
+  final String startTime;
+  final String endTime;
+  final String enrolStartTime;
+  final String enrolEndTime;
+  final String coverUrl;
+  final String creditsText;
+  final String description;
+  final String contact;
+  final int? statusCode;
+  final int? enrolledCount;
+  final int? maxCount;
+  final bool enrolled;
+  final bool collected;
+  final String enrolStatusText;
+  final bool needsApproval;
+
+  /// 根据当前时间推断活动状态。
+  SecondClassActivityStatus statusAt([DateTime? now]) {
+    final clock = now ?? DateTime.now();
+    final start = parseSecondClassDateTime(startTime);
+    final end = parseSecondClassDateTime(endTime);
+    final enrolStart = parseSecondClassDateTime(enrolStartTime);
+    final enrolEnd = parseSecondClassDateTime(enrolEndTime);
+    if (end != null && end.isBefore(clock)) {
+      return SecondClassActivityStatus.ended;
+    }
+    if (start != null && !start.isAfter(clock) && (end == null || end.isAfter(clock))) {
+      return SecondClassActivityStatus.ongoing;
+    }
+    if (enrolStart != null &&
+        enrolEnd != null &&
+        !clock.isBefore(enrolStart) &&
+        !clock.isAfter(enrolEnd)) {
+      return SecondClassActivityStatus.enrolling;
+    }
+    return SecondClassActivityStatus.upcoming;
+  }
+
+  /// 稳定的整型 ID，用于接入课表日程联动（`PuCalendarEntry`）。
+  int get stableCalendarId {
+    var hash = 0x811c9dc5;
+    for (final unit in id.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0x7fffffff;
+    }
+    return hash == 0 ? 1 : hash;
+  }
+
+  SecondClassActivity copyWith({
+    bool? enrolled,
+    bool? collected,
+    String? enrolStatusText,
+    int? enrolledCount,
+    String? description,
+    String? creditsText,
+    String? contact,
+    int? maxCount,
+    bool? needsApproval,
+  }) => SecondClassActivity(
+    id: id,
+    name: name,
+    category: category,
+    organizer: organizer,
+    location: location,
+    startTime: startTime,
+    endTime: endTime,
+    enrolStartTime: enrolStartTime,
+    enrolEndTime: enrolEndTime,
+    coverUrl: coverUrl,
+    creditsText: creditsText ?? this.creditsText,
+    description: description ?? this.description,
+    contact: contact ?? this.contact,
+    statusCode: statusCode,
+    enrolledCount: enrolledCount ?? this.enrolledCount,
+    maxCount: maxCount ?? this.maxCount,
+    enrolled: enrolled ?? this.enrolled,
+    collected: collected ?? this.collected,
+    enrolStatusText: enrolStatusText ?? this.enrolStatusText,
+    needsApproval: needsApproval ?? this.needsApproval,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'category': category,
+    'organizer': organizer,
+    'location': location,
+    'startTime': startTime,
+    'endTime': endTime,
+    'enrolStartTime': enrolStartTime,
+    'enrolEndTime': enrolEndTime,
+    'coverUrl': coverUrl,
+    'creditsText': creditsText,
+    'description': description,
+    'contact': contact,
+    'statusCode': statusCode,
+    'enrolledCount': enrolledCount,
+    'maxCount': maxCount,
+    'enrolled': enrolled,
+    'collected': collected,
+    'enrolStatusText': enrolStatusText,
+    'needsApproval': needsApproval,
+  };
+}
+
+/// 第二课堂系统通知公告。
+class SecondClassNotice {
+  const SecondClassNotice({
+    required this.id,
+    required this.title,
+    this.publisher = '',
+    this.publishedAt = '',
+  });
+
+  factory SecondClassNotice.fromJson(Map<String, dynamic> json) =>
+      SecondClassNotice(
+        id: _firstNonEmpty(json, const ['ID', 'id']),
+        title: _firstNonEmpty(json, const ['TITLE', 'title']),
+        publisher: _firstNonEmpty(json, const ['ZZMC', 'zzmc', 'publisher']),
+        publishedAt: _firstNonEmpty(json, const ['NEWSDATE', 'newsdate', 'publishedAt']),
+      );
+
+  final String id;
+  final String title;
+  final String publisher;
+  final String publishedAt;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'publisher': publisher,
+    'publishedAt': publishedAt,
+  };
+}
+
+/// 第二课堂首页与学分总览快照（用于持久化缓存与控制器状态）。
+class SecondClassOverview {
+  const SecondClassOverview({
+    required this.profile,
+    required this.credits,
+    required this.weekActivities,
+    required this.notices,
+    this.weekActivityCount = 0,
+    this.weekEnrolCount = 0,
+    this.fetchedAt,
+  });
+
+  factory SecondClassOverview.fromJson(Map<String, dynamic> json) =>
+      SecondClassOverview(
+        profile: SecondClassProfile.fromJson(
+          Map<String, dynamic>.from(json['profile'] as Map? ?? const {}),
+        ),
+        credits: SecondClassCreditSummary.fromJson(
+          Map<String, dynamic>.from(json['credits'] as Map? ?? const {}),
+        ),
+        weekActivities: [
+          for (final item in (json['weekActivities'] as List? ?? const []))
+            if (item is Map)
+              SecondClassActivity.fromJson(Map<String, dynamic>.from(item)),
+        ],
+        notices: [
+          for (final item in (json['notices'] as List? ?? const []))
+            if (item is Map)
+              SecondClassNotice.fromJson(Map<String, dynamic>.from(item)),
+        ],
+        weekActivityCount: _parseInt(json['weekActivityCount']) ?? 0,
+        weekEnrolCount: _parseInt(json['weekEnrolCount']) ?? 0,
+        fetchedAt: DateTime.tryParse('${json['fetchedAt'] ?? ''}'),
+      );
+
+  final SecondClassProfile profile;
+  final SecondClassCreditSummary credits;
+  final List<SecondClassActivity> weekActivities;
+  final List<SecondClassNotice> notices;
+  final int weekActivityCount;
+  final int weekEnrolCount;
+  final DateTime? fetchedAt;
+
+  Map<String, dynamic> toJson() => {
+    'profile': profile.toJson(),
+    'credits': credits.toJson(),
+    'weekActivities': [for (final a in weekActivities) a.toJson()],
+    'notices': [for (final n in notices) n.toJson()],
+    'weekActivityCount': weekActivityCount,
+    'weekEnrolCount': weekEnrolCount,
+    'fetchedAt': fetchedAt?.toIso8601String(),
+  };
+}
+
+/// 归类「德/智/体/美/劳」五育标签，兼容「德育/思想政治」「智育/创新创业」等全称。
+String normalizeSecondClassCategory(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return '';
+  for (final key in kSecondClassCategories) {
+    if (text == key || text.startsWith(key)) return key;
+  }
+  if (text.contains('思政') || text.contains('思想')) return '德';
+  if (text.contains('创新') || text.contains('学术') || text.contains('科技')) {
+    return '智';
+  }
+  if (text.contains('体育') || text.contains('运动')) return '体';
+  if (text.contains('艺术') || text.contains('文化') || text.contains('美育')) {
+    return '美';
+  }
+  if (text.contains('劳动') || text.contains('实践') || text.contains('志愿')) {
+    return '劳';
+  }
+  return text;
+}
+
+/// 解析第二课堂接口常见时间格式（`yyyy-MM-dd HH:mm:ss` / `yyyy-MM-dd HH:mm` / ISO）。
+DateTime? parseSecondClassDateTime(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return null;
+  final normalized = text.contains(' ') ? text.replaceFirst(' ', 'T') : text;
+  return DateTime.tryParse(normalized);
+}
+
+/// 格式化第二课堂学分/学时数值（去掉无意义尾零）。
+String formatSecondClassHours(double value) {
+  final fixed = value.toStringAsFixed(2);
+  return fixed.contains('.')
+      ? fixed.replaceFirst(RegExp(r'\.?0+$'), '')
+      : fixed;
+}
+
+String _firstNonEmpty(Map<String, dynamic> json, List<String> keys) {
+  for (final key in keys) {
+    final value = json[key];
+    if (value == null) continue;
+    final text = '$value'.trim();
+    if (text.isNotEmpty && text != 'null') return text;
+  }
+  return '';
+}
+
+String _normalizeAssetUrl(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty || text == 'null') return '';
+  // 服务端空图片常返回仅含域名的裸根地址，视为无封面图。
+  final uri = Uri.tryParse(text);
+  if (uri != null && (uri.path.isEmpty || uri.path == '/')) return '';
+  return text;
+}
+
+int? _parseInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
+double? _parseDouble(Object? value) {
+  if (value is double) return value;
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}

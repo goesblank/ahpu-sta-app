@@ -17,11 +17,13 @@ import 'core/privacy/privacy_consent.dart';
 import 'core/privacy/privacy_consent_dialog.dart';
 import 'core/navigation/app_navigation.dart';
 import 'core/refresh/silent_refresh.dart';
+import 'core/schedule/pu_calendar.dart';
 import 'core/schedule/weekly_classes.dart';
 import 'core/predictive_back_setting.dart';
 import 'core/theme.dart';
 import 'core/theme_mode.dart';
 import 'core/ui/system_bars.dart';
+import 'mini_apps/second_class/second_class_controller.dart';
 import 'mini_apps/student_info/student_info_academic_source.dart';
 import 'mini_apps/timetable/timetable_change_alert.dart';
 import 'mini_apps/timetable/timetable_controller.dart';
@@ -143,6 +145,8 @@ class _AhpuAppState extends State<AhpuApp> with WidgetsBindingObserver {
     // 校园地图等通过 core 接口读本周课程，由壳把课表的实现登记进去。
     WeeklyClasses.source ??= const TimetableWeeklyClasses();
     StudentAcademics.source ??= StudentInfoAcademicSource.instance;
+    fetchPuCalendarEntries ??=
+        SecondClassController.instance.fetchUpcomingCalendarEntries;
     AppThemeMode.instance.load();
     AppPredictiveBack.instance.load();
     AppBackAnimationSpeed.instance.load();
