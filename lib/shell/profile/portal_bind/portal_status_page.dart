@@ -75,12 +75,14 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
   }
 
   Future<void> _rebind() async {
+    final isPasskey = _bundle?.isPasskeyMode ?? false;
     final confirmed = await _confirm(
       title: '重新绑定',
-      message:
-          '将在门户上注册一个新的通行密钥，并替换本机现有凭据。\n\n'
-          '旧的通行密钥不会被自动删除，会作为一条记录留在门户的'
-          '「账户安全 → 通行密钥」列表里，需要的话请自行到那里清理。',
+      message: isPasskey
+          ? '将在门户上注册一个新的通行密钥，并替换本机现有凭据。\n\n'
+                '旧的通行密钥不会被自动删除，会作为一条记录留在门户的'
+                '「账户安全 → 通行密钥」列表里，需要的话请自行到那里清理。'
+          : '将重新进入绑定页面并替换本机现有的统一门户登录凭据。',
       confirmText: '继续',
     );
     if (confirmed) await _openRegister();
@@ -88,13 +90,23 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
 
   /// 导出前先把话说重：导出物就是登录凭据本身，六位 PIN 是唯一的保护。
   Future<void> _openExport() async {
+    final bundle = _bundle;
+    if (bundle != null && bundle.isWebSessionMode) {
+      await AppNavigation.push(context, '/portal-bind/export');
+      return;
+    }
+    final isPasskey = bundle?.isPasskeyMode ?? false;
     final confirmed = await _confirm(
       title: '导出通行密钥',
-      message:
-          '导出内容包含本机私钥，任何拿到它并猜中六位 PIN 的人都能以你的身份'
-          '登录统一门户。\n\n'
-          '请只通过可信渠道传到自己的另一台设备，不要发到群聊、云盘或公共场所；'
-          '传完就删除。',
+      message: isPasskey
+          ? '导出内容包含本机私钥，任何拿到它并猜中六位 PIN 的人都能以你的身份'
+                '登录统一门户。\n\n'
+                '请只通过可信渠道传到自己的另一台设备，不要发到群聊、云盘或公共场所；'
+                '传完就删除。'
+          : '导出内容包含加密后的统一门户登录凭据，任何拿到它并猜中六位 PIN 的人都能以你的身份'
+                '登录统一门户。\n\n'
+                '请只通过可信渠道传到自己的另一台设备，不要发到群聊、云盘或公共场所；'
+                '传完就删除。',
       confirmText: '我知道了',
     );
     if (confirmed && mounted) {
@@ -109,13 +121,16 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
   }
 
   Future<void> _unbind() async {
+    final isPasskey = _bundle?.isPasskeyMode ?? false;
     final confirmed = await _confirm(
       title: '解除绑定',
-      message:
-          '将删除本机保存的通行密钥与登录状态，APP 内需要门户身份的功能会停止工作。\n\n'
-          '注意：这只会删除本机凭据。门户上那条通行密钥记录依然存在，'
-          '如需彻底移除，请到门户的「账户安全 → 通行密钥」页面删除。\n\n'
-          '将清除从教务同步的课表，你手动添加的课程会保留。',
+      message: isPasskey
+          ? '将删除本机保存的通行密钥与登录状态，APP 内需要门户身份的功能会停止工作。\n\n'
+                '注意：这只会删除本机凭据。门户上那条通行密钥记录依然存在，'
+                '如需彻底移除，请到门户的「账户安全 → 通行密钥」页面删除。\n\n'
+                '将清除从教务同步的课表，你手动添加的课程会保留。'
+          : '将删除本机保存的统一门户凭据与登录状态，APP 内需要门户身份的功能会停止工作。\n\n'
+                '将清除从教务同步的课表，你手动添加的课程会保留。',
       confirmText: '解除绑定',
       destructive: true,
     );
@@ -326,14 +341,16 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
           PortalActionRow(
             icon: Icons.refresh,
             label: '重新绑定',
-            hint: '注册新的通行密钥',
+            hint: bundle.isPasskeyMode ? '注册新的通行密钥' : '更新统一门户登录凭据',
             onTap: _rebind,
             showDivider: true,
           ),
           PortalActionRow(
             icon: Icons.ios_share,
             label: '导出通行密钥',
-            hint: '加密后传到另一台设备',
+            hint: bundle.isWebSessionMode
+                ? '网页会话暂不支持跨设备导出'
+                : '加密生成 .ahpukey 传到另一台设备',
             onTap: _openExport,
             showDivider: true,
           ),
@@ -387,7 +404,7 @@ class _PortalStatusPageState extends State<PortalStatusPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              '用真实的 Passkey 流程登录教务系统，验证本机凭据是否还能用。',
+              '用真实的统一门户流程登录教务系统，验证本机凭据是否还能用。',
               style: TextStyle(fontSize: 12, color: palette.hint, height: 1.4),
             ),
             const SizedBox(height: 12),
@@ -447,14 +464,18 @@ class _StatusHeader extends StatelessWidget {
       (_, true) => (
         Icons.error_outline,
         scheme.error,
-        '通行密钥已失效',
+        bundle?.isPasskeyMode == true ? '通行密钥已失效' : '登录凭据已失效',
         revokedMessage ?? '门户拒绝了本机凭据，请重新绑定。',
       ),
       _ => (
         Icons.verified_user,
         palette.success,
         '已绑定',
-        '本机已保存通行密钥，APP 内需要门户身份时会自动登录。',
+        switch (bundle!.authType) {
+          PortalAuthType.password => '本机已安全保存统一身份凭据，APP 内需要门户身份时会自动登录。',
+          PortalAuthType.webSession => '当前通过网页会话维持登录，失效时可点击下方「网页补签」。',
+          _ => '本机已保存通行密钥，APP 内需要门户身份时会自动登录。',
+        },
       ),
     };
 
@@ -520,6 +541,14 @@ class _InfoCard extends StatelessWidget {
       child: Column(
         children: [
           _InfoRow(label: '学号', value: bundle.studentId ?? '未知'),
+          _InfoRow(
+            label: '登录方式',
+            value: switch (bundle.authType) {
+              PortalAuthType.password => '统一身份账密',
+              PortalAuthType.webSession => '网页会话',
+              _ => '通行密钥',
+            },
+          ),
           if (user != null && user!.name.isNotEmpty)
             _InfoRow(label: '姓名', value: user!.name),
           if (org.isNotEmpty) _InfoRow(label: '院系班级', value: org),

@@ -67,7 +67,7 @@ class _PortalImportPageState extends State<PortalImportPage> {
 
   Future<void> _fromFile() async {
     try {
-      final file = await FilePicker.pickFile(dialogTitle: '选择 .nuistkey 文件');
+      final file = await FilePicker.pickFile(dialogTitle: '选择 .ahpukey 文件');
       if (file == null) return;
       final bytes = await _log.operation(
         'file.read',
@@ -99,7 +99,7 @@ class _PortalImportPageState extends State<PortalImportPage> {
               'details': {'source': source},
             },
           );
-          _message('这不是 NUIST++ 导出的通行密钥');
+          _message('这不是 AHPU++ 导出的通行密钥');
           return;
         }
         final pin = await showPinDialog(
@@ -155,8 +155,14 @@ class _PortalImportPageState extends State<PortalImportPage> {
 
   Future<bool> _preview(PasskeyBundle bundle, {required bool replacing}) async {
     final createdAt = bundle.createdAt;
+    final authTypeLabel = switch (bundle.authType) {
+      PortalAuthType.password => '统一身份账密',
+      PortalAuthType.webSession => '网页会话',
+      _ => '通行密钥',
+    };
     final rows = <(String, String)>[
       ('学号', bundle.studentId ?? '未知'),
+      ('登录方式', authTypeLabel),
       ('凭据名称', bundle.deviceName.isEmpty ? '未记录' : bundle.deviceName),
       (
         '绑定时间',
@@ -232,14 +238,14 @@ class _PortalImportPageState extends State<PortalImportPage> {
                     PortalActionRow(
                       icon: Icons.content_paste_outlined,
                       label: '粘贴文本',
-                      hint: '粘贴以 nuistkey1: 开头的内容',
+                      hint: '粘贴以 ahpukey1: 开头的内容',
                       onTap: _busy ? null : _fromText,
                       showDivider: true,
                     ),
                     PortalActionRow(
                       icon: Icons.folder_open_outlined,
                       label: '选择文件',
-                      hint: '读取 .nuistkey 文件',
+                      hint: '读取 .ahpukey 文件',
                       onTap: _busy ? null : _fromFile,
                       showDivider: false,
                     ),
@@ -345,7 +351,7 @@ class _PasteDialogState extends State<_PasteDialog> {
           controller: _controller,
           autofocus: widget.initial.isEmpty,
           maxLines: 6,
-          label: 'nuistkey1:…',
+          label: 'ahpukey1:…',
           useLabelAsPlaceholder: true,
           textStyle: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
           onChanged: (_) => setState(() {}),

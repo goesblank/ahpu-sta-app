@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ahpu_campus_app/core/auth/passkey_bundle.dart';
+import 'package:ahpu_campus_app/core/auth/passkey_transfer.dart';
 import 'package:ahpu_campus_app/core/auth/portal_exceptions.dart';
+import 'package:ahpu_campus_app/core/config/campus_config.dart';
 import 'package:ahpu_campus_app/core/refresh/silent_refresh.dart';
 import 'package:ahpu_campus_app/mini_apps/academic/academic_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/academic/academic_models.dart';
@@ -18,6 +20,7 @@ import 'package:ahpu_campus_app/mini_apps/score/score_models.dart';
 import 'package:ahpu_campus_app/mini_apps/student_info/student_info_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/student_info/student_info_models.dart';
 import 'package:ahpu_campus_app/shell/profile/portal_bind/portal_bind_page.dart';
+import 'package:ahpu_campus_app/shell/profile/portal_bind/portal_bind_widgets.dart';
 import 'package:ahpu_campus_app/shell/profile/portal_bind/portal_binding_actions.dart';
 
 void main() {
@@ -635,6 +638,67 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, isNull);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('PasskeyTransfer AHPU++ 加密传输', () {
+    test('安工程账密模式导出 ahpukey1:、生成二维码与解密往返一致，错 PIN 与旧前缀均拒绝', () async {
+      final createdAt = DateTime.fromMillisecondsSinceEpoch(1760000000000);
+      final source = PasskeyBundle.password(
+        studentId: '202512340001',
+        password: 'Ahpu@Test#2026',
+        rpId: CampusHosts.authserver,
+        deviceName: 'AHPU++ 测试机',
+        createdAt: createdAt,
+      );
+
+      final exported = await PasskeyTransfer.encrypt(source, '135790');
+      expect(exported.startsWith('ahpukey1:'), isTrue);
+      expect(PasskeyTransfer.looksLikeExport(exported), isTrue);
+      expect(exportQrCode(exported).moduleCount, greaterThan(0));
+
+      final restored = await PasskeyTransfer.decrypt(exported, '135790');
+      expect(restored.isPasswordMode, isTrue);
+      expect(restored.studentId, '202512340001');
+      expect(restored.password, 'Ahpu@Test#2026');
+      expect(restored.rpId, CampusHosts.authserver);
+      expect(restored.deviceName, 'AHPU++ 测试机');
+      expect(restored.createdAt, createdAt);
+
+      await expectLater(
+        PasskeyTransfer.decrypt(exported, '000000'),
+        throwsA(isA<PasskeyTransferError>()),
+      );
+
+      final legacyText = 'nuistkey1:${exported.substring(PasskeyTransfer.prefix.length)}';
+      expect(PasskeyTransfer.looksLikeExport(legacyText), isFalse);
+      await expectLater(
+        PasskeyTransfer.decrypt(legacyText, '135790'),
+        throwsA(
+          isA<PasskeyTransferError>().having(
+            (e) => e.message,
+            'message',
+            '这不是 AHPU++ 导出的通行密钥',
+          ),
+        ),
+      );
+    });
+
+    test('网页会话模式明确拒绝导出', () async {
+      final webBundle = PasskeyBundle.webSession(
+        studentId: '202512340001',
+        rpId: CampusHosts.authserver,
+      );
+      await expectLater(
+        PasskeyTransfer.encrypt(webBundle, '246810'),
+        throwsA(
+          isA<PasskeyTransferError>().having(
+            (e) => e.code,
+            'code',
+            'web_session_export_unsupported',
+          ),
+        ),
+      );
     });
   });
 }

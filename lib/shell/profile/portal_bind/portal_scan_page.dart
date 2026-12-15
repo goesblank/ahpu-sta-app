@@ -61,7 +61,7 @@ class _PortalScanPageState extends State<PortalScanPage> {
 
   String _errorText(ScannerException error) {
     if (error is CameraPermissionException) {
-      return '没有相机权限，请到系统设置里允许 NUIST++ 使用相机';
+      return '没有相机权限，请到系统设置里允许 AHPU++ 使用相机';
     }
     if (error.message.isNotEmpty) {
       return '相机启动失败：${error.message}';

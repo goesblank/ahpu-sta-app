@@ -16,8 +16,9 @@ import 'webauthn_signer.dart';
 
 /// 通行密钥在设备间搬运时的加密封装。
 ///
-/// 导出物是一段 `nuistkey1:` 开头的 Base64URL 文本，剪贴板、`.nuistkey` 文件、
-/// 二维码三种渠道装的都是同一个字符串。加密方案：
+/// 导出物是一段 `ahpukey1:` 开头的 Base45 文本，剪贴板、`.ahpukey` 文件、
+/// 二维码三种渠道装的都是同一个字符串，同时支持安工程统一身份账密凭据与
+/// WebAuthn 通行密钥凭据。加密方案：
 ///
 /// 1. APP 内置密钥的 16 字节，末六字节换成用户输入的六位 PIN（ASCII），直接
 ///    作为 AES-128 的密钥；
@@ -38,7 +39,7 @@ import 'webauthn_signer.dart';
 class PasskeyTransfer {
   PasskeyTransfer._();
 
-  static const prefix = 'nuistkey1:';
+  static const prefix = 'ahpukey1:';
 
   /// APP 内置密钥（16 个 ASCII 字符 = 128 位），末六字节换成 PIN 后才是
   /// 真正的 AES 密钥。真实值在 [kPasskeyExportKey]（hex 编码存储）。
@@ -57,20 +58,22 @@ class PasskeyTransfer {
   static Future<PasskeyBundle> decrypt(String text, String pin) async {
     _checkPin(pin);
     final bundle = await Isolate.run(() => _decryptSync(text, pin));
-    // 解得出来不代表能用，顺手过一遍签名器的 PKCS#8 解析。
-    try {
-      Es256Key.fromPkcs8Pem(bundle.privateKeyPkcs8Pem);
-    } on Exception catch (error, stackTrace) {
-      Error.throwWithStackTrace(
-        PasskeyTransferError(
-          '导入的私钥无法解析',
-          code: 'import_private_key_invalid',
-          stage: 'passkey.validate',
-          cause: error,
-          causeStackTrace: stackTrace,
-        ),
-        stackTrace,
-      );
+    // 仅 WebAuthn 通行密钥模式携带 PKCS#8 私钥，账密模式跳过私钥解析校验。
+    if (bundle.isPasskeyMode) {
+      try {
+        Es256Key.fromPkcs8Pem(bundle.privateKeyPkcs8Pem);
+      } on Exception catch (error, stackTrace) {
+        Error.throwWithStackTrace(
+          PasskeyTransferError(
+            '导入的私钥无法解析',
+            code: 'import_private_key_invalid',
+            stage: 'passkey.validate',
+            cause: error,
+            causeStackTrace: stackTrace,
+          ),
+          stackTrace,
+        );
+      }
     }
     return bundle;
   }
@@ -99,7 +102,7 @@ class PasskeyTransfer {
   static PasskeyBundle _decryptSync(String text, String pin) {
     final trimmed = text.trim();
     if (!trimmed.startsWith(prefix)) {
-      throw const PasskeyTransferError('这不是 NUIST++ 导出的通行密钥');
+      throw const PasskeyTransferError('这不是 AHPU++ 导出的通行密钥');
     }
     final Uint8List blob;
     try {
@@ -183,14 +186,22 @@ class PasskeyTransfer {
 ///
 /// 布局（大端）：
 /// ```
-/// flags(1)                      仅 flagRpId 一个标志位，其余位必须为 0
+/// flags(1)                      bit0=flagRpId, bit1=flagPasswordMode，其余位必须为 0
 /// [rpId: len(1)+utf8]           仅 flagRpId 置位时出现，否则用默认 rpId
-/// credentialId: len(1)+bytes
-/// key: len(1)+32                私钥标量
-/// userId: len(1)+bytes
-/// anonbiometricsd: len(1)+bytes
-/// deviceName: len(1)+utf8
-/// createdAt: 毫秒时间戳(8)
+///
+/// 当 flagPasswordMode == 0（WebAuthn 通行密钥模式）：
+///   credentialId: len(1)+bytes
+///   key: len(1)+32              私钥标量
+///   userId: len(1)+bytes
+///   anonbiometricsd: len(1)+bytes
+///   deviceName: len(1)+utf8
+///   createdAt: 毫秒时间戳(8)
+///
+/// 当 flagPasswordMode == 1（安工程统一身份账密模式）：
+///   userId: len(1)+bytes        学号原始字节
+///   password: len(1)+utf8       统一身份认证密码
+///   deviceName: len(1)+utf8
+///   createdAt: 毫秒时间戳(8)
 /// ```
 class _Payload {
   _Payload._();
@@ -198,6 +209,9 @@ class _Payload {
   static final defaultRpId = CampusHosts.authserver;
 
   static const _flagRpId = 1 << 0;
+  static const _flagPasswordMode = 1 << 1;
+  static const _knownFlags = _flagRpId | _flagPasswordMode;
+  static const _maxTimestampMs = 4102444800000; // 2100-01-01 UTC
 
   /// WebCrypto `exportKey("pkcs8")` 对 P-256 的固定输出：
   /// PrivateKeyInfo{ v0, {id-ecPublicKey, prime256v1}, OCTET STRING{
@@ -207,11 +221,41 @@ class _Payload {
   static const _derPubPrefixHex = 'a144034200';
 
   static Uint8List encode(PasskeyBundle bundle, ECDomainParameters domain) {
+    if (bundle.isWebSessionMode) {
+      throw const PasskeyTransferError(
+        '当前为网页会话登录，暂不支持跨设备导出，请改用学号密码绑定或在新设备直接网页登录',
+        code: 'web_session_export_unsupported',
+        stage: 'passkey.encode',
+      );
+    }
+
     var flags = 0;
     final out = BytesBuilder();
 
     if (bundle.rpId != defaultRpId) {
       flags |= _flagRpId;
+    }
+
+    if (bundle.isPasswordMode) {
+      final password = bundle.password ?? '';
+      if (password.isEmpty) {
+        throw const PasskeyTransferError(
+          '本机未保存门户密码，无法导出',
+          code: 'password_missing',
+          stage: 'passkey.encode',
+        );
+      }
+      flags |= _flagPasswordMode;
+      final userId = _packBase64Url(bundle.userId, '用户 ID');
+      out.addByte(flags);
+      if (flags & _flagRpId != 0) _putField(out, utf8.encode(bundle.rpId));
+      _putField(out, userId);
+      _putField(out, utf8.encode(password));
+      _putField(out, utf8.encode(bundle.deviceName));
+      out.add(
+        _bigIntToBytes(BigInt.from(bundle.createdAt.millisecondsSinceEpoch), 8),
+      );
+      return out.toBytes();
     }
 
     final credentialId = _packBase64Url(bundle.credentialId, '凭据 ID');
@@ -239,13 +283,43 @@ class _Payload {
   static PasskeyBundle decode(Uint8List bytes, ECDomainParameters domain) {
     final reader = _Reader(bytes);
     final flags = reader.byte();
-    if (flags & ~_flagRpId != 0) {
+    if (flags & ~_knownFlags != 0) {
       throw const PasskeyTransferError('解密结果不是有效的凭据');
     }
 
     final rpId = flags & _flagRpId != 0
         ? utf8.decode(reader.field())
         : defaultRpId;
+
+    if (flags & _flagPasswordMode != 0) {
+      final userId = _unpackBase64Url(reader.field());
+      final password = utf8.decode(reader.field());
+      final deviceName = utf8.decode(reader.field());
+      final createdAt = _bytesToBigInt(reader.take(8)).toInt();
+      if (!reader.done ||
+          userId.isEmpty ||
+          password.isEmpty ||
+          createdAt < 0 ||
+          createdAt > _maxTimestampMs) {
+        throw const PasskeyTransferError('解密结果不是有效的凭据');
+      }
+      final bundle = PasskeyBundle(
+        rpId: rpId,
+        credentialId: 'ahpu-password',
+        privateKeyPkcs8Pem: '',
+        userId: userId,
+        anonbiometricsd: '',
+        deviceName: deviceName,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(createdAt),
+        authType: PortalAuthType.password,
+        password: password,
+      );
+      if (bundle.studentId == null) {
+        throw const PasskeyTransferError('解密结果不是有效的凭据');
+      }
+      return bundle;
+    }
+
     final credentialId = _unpackBase64Url(reader.field());
     final der = _templateDerFromScalar(reader.field(), domain);
     final userId = _unpackBase64Url(reader.field());

@@ -1389,7 +1389,7 @@ class RotatingLogStore {
     await _pruneExports(keep: 2);
     final file = File(
       '${exports.path}${Platform.pathSeparator}'
-      'nuistpp-diagnostics-${DateTime.now().toUtc().microsecondsSinceEpoch}.log',
+      'ahpupp-diagnostics-${DateTime.now().toUtc().microsecondsSinceEpoch}.log',
     );
     final bytes = await _encodeExport({
       ...metadata,

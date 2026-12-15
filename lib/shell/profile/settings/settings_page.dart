@@ -465,7 +465,7 @@ class _DiagnosticLogSectionState extends State<_DiagnosticLogSection> {
           return SharePlus.instance.share(
             ShareParams(
               files: [XFile(file.path, mimeType: 'text/plain')],
-              subject: 'NUIST++ 诊断日志',
+              subject: 'AHPU++ 诊断日志',
               sharePositionOrigin: box == null
                   ? null
                   : box.localToGlobal(Offset.zero) & box.size,

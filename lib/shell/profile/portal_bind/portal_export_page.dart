@@ -103,14 +103,14 @@ class _PortalExportPageState extends State<PortalExportPage> {
         final stamp = '${now.year}${two(now.month)}${two(now.day)}';
         final file = File(
           '${dir.path}${Platform.pathSeparator}'
-          'nuist-passkey-${bundle.studentId ?? 'unknown'}-$stamp.nuistkey',
+          'ahpu-passkey-${bundle.studentId ?? 'unknown'}-$stamp.ahpukey',
         );
         await file.writeAsString(text, flush: true);
         stage = 'passkey.export.share';
         await SharePlus.instance.share(
           ShareParams(
             files: [XFile(file.path, mimeType: 'text/plain')],
-            subject: 'NUIST++ 通行密钥',
+            subject: 'AHPU++ 通行密钥',
           ),
         );
       }, errorFields: (_) => {'stage': stage});
@@ -149,6 +149,7 @@ class _PortalExportPageState extends State<PortalExportPage> {
   List<Widget> _setupChildren() {
     final palette = AppPalette.of(context);
     final bundle = _bundle;
+    final unsupportedWebSession = bundle != null && bundle.isWebSessionMode;
     return [
       PortalCard(
         child: Padding(
@@ -157,7 +158,7 @@ class _PortalExportPageState extends State<PortalExportPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '导出后怎么用',
+                unsupportedWebSession ? '当前登录方式暂不支持导出' : '导出后怎么用',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -166,9 +167,12 @@ class _PortalExportPageState extends State<PortalExportPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                '生成的内容会用你设置的六位 PIN 加密。在另一台设备上打开 NUIST++，'
-                '进入「我的 → 绑定统一门户 → 导入通行密钥」，扫码、粘贴或选择文件，'
-                '再输入同一个 PIN 即可。',
+                unsupportedWebSession
+                    ? '当前为网页会话登录，本机未保存可跨设备迁移的统一身份凭据。'
+                          '如需导出到另一台设备，请先改用学号密码绑定，或在新设备直接通过网页登录。'
+                    : '生成的内容会用你设置的六位 PIN 加密。在另一台设备上打开 AHPU++，'
+                          '进入「我的 → 统一门户 → 导入通行密钥」，扫码、粘贴或选择 .ahpukey 文件，'
+                          '再输入同一个 PIN 即可。',
                 style: TextStyle(
                   fontSize: 13,
                   color: palette.labelText,
@@ -179,14 +183,23 @@ class _PortalExportPageState extends State<PortalExportPage> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: (bundle == null || _generating) ? null : _generate,
+                  onPressed:
+                      (bundle == null || unsupportedWebSession || _generating)
+                      ? null
+                      : _generate,
                   child: _generating
                       ? const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Text(bundle == null ? '本机没有通行密钥' : '设置 PIN 并生成'),
+                      : Text(
+                          bundle == null
+                              ? '本机没有通行密钥'
+                              : unsupportedWebSession
+                              ? '网页会话暂不支持导出'
+                              : '设置 PIN 并生成',
+                        ),
                 ),
               ),
             ],
@@ -243,7 +256,7 @@ class _PortalExportPageState extends State<PortalExportPage> {
             PortalActionRow(
               icon: Icons.insert_drive_file_outlined,
               label: '分享为文件',
-              hint: '保存或发送一个 .nuistkey 文件',
+              hint: '保存或发送一个 .ahpukey 文件',
               onTap: _shareFile,
               showDivider: false,
             ),

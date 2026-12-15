@@ -741,7 +741,7 @@ Future<void> shareTimetablePaletteJson(
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path, mimeType: 'application/json')],
-        text: 'NUIST++ 课表色卡：${palette.name}',
+        text: 'AHPU++ 课表色卡：${palette.name}',
       ),
     );
   } catch (_) {
