@@ -50,6 +50,8 @@ class _SecondClassPageState extends State<SecondClassPage>
     if (!mounted) return;
     if (_controller.portalBound && _controller.overview == null) {
       await _controller.refresh(userInitiated: false, trigger: 'page_open');
+    } else if (_controller.portalBound) {
+      await _controller.ensureSquareLoaded();
     }
   }
 
@@ -506,6 +508,57 @@ class _SecondClassPageState extends State<SecondClassPage>
             ),
             const SizedBox(height: 10),
           ],
+          if (!c.hasActiveSearch) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < SecondClassChannel.values.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    _FilterChipPill(
+                      key: Key(
+                        'second_class_channel_${SecondClassChannel.values[i].typeCode}',
+                      ),
+                      label: SecondClassChannel.values[i].label,
+                      selected:
+                          c.selectedTopicValue == null &&
+                          c.squareChannel == SecondClassChannel.values[i],
+                      onTap: () => unawaited(
+                        c.selectSquareChannel(SecondClassChannel.values[i]),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (c.squareTopics.isNotEmpty) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _FilterChipPill(
+                      key: const Key('second_class_topic_all'),
+                      label: '全部分类',
+                      selected: c.selectedTopicValue == null,
+                      onTap: () => unawaited(c.selectSquareTopic(null)),
+                    ),
+                    for (final topic in c.squareTopics) ...[
+                      const SizedBox(width: 8),
+                      _FilterChipPill(
+                        key: Key('second_class_topic_${topic.value}'),
+                        label: topic.label,
+                        selected: c.selectedTopicValue == topic.value,
+                        onTap: () =>
+                            unawaited(c.selectSquareTopic(topic.value)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -527,17 +580,17 @@ class _SecondClassPageState extends State<SecondClassPage>
             ),
           ),
           const SizedBox(height: 12),
-          if (c.isSearching || (c.loading && list.isEmpty)) ...[
+          if (c.isSearching || c.loadingSquare || (c.loading && list.isEmpty)) ...[
             const LinearProgressIndicator(minHeight: 2),
             const SizedBox(height: 12),
           ],
-          if (list.isEmpty && !c.loading && !c.isSearching)
+          if (list.isEmpty && !c.loading && !c.loadingSquare && !c.isSearching)
             _EmptyState(
               icon: Icons.event_note_outlined,
               title: c.hasActiveSearch ? '未找到匹配活动' : '暂无可展示的活动',
               subtitle: c.hasActiveSearch
                   ? '可以尝试更换关键词或清除搜索'
-                  : '下拉刷新拉取最新校内活动列表',
+                  : '切换其他榜单、分类或下拉刷新重试',
             )
           else ...[
             for (final item in list) ...[
@@ -602,6 +655,24 @@ class _SecondClassPageState extends State<SecondClassPage>
             ),
           ),
           const SizedBox(height: 10),
+          Row(
+            children: [
+              _FilterChipPill(
+                key: const Key('second_class_my_personal'),
+                label: '个人活动',
+                selected: !c.myActivitiesIsTeam,
+                onTap: () => unawaited(c.selectMyActivitiesTeam(false)),
+              ),
+              const SizedBox(width: 8),
+              _FilterChipPill(
+                key: const Key('second_class_my_team'),
+                label: '团队活动',
+                selected: c.myActivitiesIsTeam,
+                onTap: () => unawaited(c.selectMyActivitiesTeam(true)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -627,13 +698,17 @@ class _SecondClassPageState extends State<SecondClassPage>
             ),
           ),
           const SizedBox(height: 12),
-          if (list.isEmpty && !c.loading)
+          if (c.loadingMyActivities || (c.loading && list.isEmpty)) ...[
+            const LinearProgressIndicator(minHeight: 2),
+            const SizedBox(height: 12),
+          ],
+          if (list.isEmpty && !c.loading && !c.loadingMyActivities)
             const _EmptyState(
               icon: Icons.fact_check_outlined,
               title: '暂无参与活动记录',
               subtitle: '去「活动广场」发现感兴趣的校内活动并报名吧',
             )
-          else
+          else ...[
             for (final item in list) ...[
               _ActivityListCard(
                 activity: item.copyWith(enrolled: true),
@@ -641,6 +716,16 @@ class _SecondClassPageState extends State<SecondClassPage>
               ),
               const SizedBox(height: 10),
             ],
+            if (c.myHasMore)
+              Center(
+                child: TextButton(
+                  onPressed: c.loadingMyMore
+                      ? null
+                      : () => unawaited(c.loadMoreMyActivities()),
+                  child: Text(c.loadingMyMore ? '加载中…' : '加载更多'),
+                ),
+              ),
+          ],
         ],
       ),
     );
@@ -989,7 +1074,9 @@ class _ActivityListCard extends StatelessWidget {
               ),
               if (activity.organizer.isNotEmpty ||
                   activity.category.isNotEmpty ||
-                  activity.creditsText.isNotEmpty) ...[
+                  activity.levelText.isNotEmpty ||
+                  activity.creditsText.isNotEmpty ||
+                  (activity.enrolledCount ?? 0) > 0) ...[
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
@@ -998,11 +1085,22 @@ class _ActivityListCard extends StatelessWidget {
                   children: [
                     if (activity.category.isNotEmpty)
                       Text(
-                        '${activity.category}育',
+                        kSecondClassCategories.contains(activity.category)
+                            ? '${activity.category}育'
+                            : activity.category,
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFFFF6B35),
+                        ),
+                      ),
+                    if (activity.levelText.isNotEmpty)
+                      Text(
+                        activity.levelText,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: palette.accent,
                         ),
                       ),
                     if (activity.creditsText.isNotEmpty)
@@ -1014,6 +1112,11 @@ class _ActivityListCard extends StatelessWidget {
                           color: palette.success,
                         ),
                       ),
+                    if ((activity.enrolledCount ?? 0) > 0)
+                      Text(
+                        '已报名 ${activity.enrolledCount} 人',
+                        style: TextStyle(fontSize: 11, color: palette.hint),
+                      ),
                     if (activity.organizer.isNotEmpty)
                       Text(
                         activity.organizer,
@@ -1023,6 +1126,19 @@ class _ActivityListCard extends StatelessWidget {
                         ),
                       ),
                   ],
+                ),
+              ],
+              if (activity.description.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  activity.description.replaceAll(RegExp(r'\s+'), ' '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: palette.hint,
+                    height: 1.35,
+                  ),
                 ),
               ],
               if (activity.location.isNotEmpty) ...[

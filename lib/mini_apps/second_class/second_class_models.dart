@@ -22,6 +22,47 @@ enum SecondClassActivityStatus {
   final String label;
 }
 
+/// 第二课堂活动广场官方榜单（对应 `/wxController/ActivityForStu` 的 `type` 参数）。
+enum SecondClassChannel {
+  /// 最新活动（`type=0`）。
+  latest('最新', '0'),
+
+  /// 热门活动（`type=1`）。
+  hot('热门', '1'),
+
+  /// 即将开始（`type=2`，需携带当前时间 `edt`）。
+  upcoming('即将开始', '2'),
+
+  /// 推荐 / 校级活动（`type=3`）。
+  recommended('推荐', '3'),
+
+  /// 我的关注（`type=5`）。
+  following('关注', '5');
+
+  const SecondClassChannel(this.label, this.typeCode);
+  final String label;
+  final String typeCode;
+}
+
+/// 第二课堂活动广场官方课程内容分类（来自 `/CylEnumService/getKcnr?flag=1`）。
+class SecondClassTopic {
+  const SecondClassTopic({required this.value, required this.label});
+
+  factory SecondClassTopic.fromJson(Map<String, dynamic> json) =>
+      SecondClassTopic(
+        value: _firstNonEmpty(
+          json,
+          const ['VALUE', 'value', 'EVALUE', 'evalue', 'id'],
+        ),
+        label: _firstNonEmpty(json, const ['LABEL', 'label', 'name']),
+      );
+
+  final String value;
+  final String label;
+
+  Map<String, dynamic> toJson() => {'value': value, 'label': label};
+}
+
 /// 学生在第二课堂中的社团/组织身份。
 class SecondClassOrg {
   const SecondClassOrg({
@@ -256,6 +297,9 @@ class SecondClassActivity {
     this.creditsText = '',
     this.description = '',
     this.contact = '',
+    this.levelText = '',
+    this.audience = '',
+    this.topicLabel = '',
     this.statusCode,
     this.enrolledCount,
     this.maxCount,
@@ -266,9 +310,15 @@ class SecondClassActivity {
   });
 
   factory SecondClassActivity.fromJson(Map<String, dynamic> json) {
-    final id = _firstNonEmpty(json, const ['ACID', 'acid', 'id', 'ID', 'hdbh']);
+    final id = _firstNonEmpty(
+      json,
+      const ['ACID', 'acid', '_id', 'id', 'ID', 'hdbh'],
+    );
     final name = _firstNonEmpty(json, const ['NAME', 'name', 'hdmc', 'HDMC']);
-    final cover = _firstNonEmpty(json, const ['HB', 'hb', 'LOGO', 'logo', 'coverUrl']);
+    final cover = _firstNonEmpty(
+      json,
+      const ['HB', 'hb', 'LOGO', 'logo', 'coverUrl'],
+    );
     final enrolState = _firstNonEmpty(json, const [
       'enrolStatusText',
       'bmzt',
@@ -286,23 +336,74 @@ class SecondClassActivity {
       id: id,
       name: name.isEmpty ? '未命名活动' : name,
       category: normalizeSecondClassCategory(
-        _firstNonEmpty(json, const ['category', 'submk', 'SUBMK', 'EKEY', 'ekey', 'hdlx']),
+        _firstNonEmpty(
+          json,
+          const ['category', 'submk', 'SUBMK', 'EKEY', 'ekey', 'MK', 'mk', 'hdlx'],
+        ),
       ),
-      organizer: _firstNonEmpty(json, const ['ZZMC', 'zzmc', 'SQDW', 'sqdw', 'organizer', 'jbdw']),
-      location: _firstNonEmpty(json, const ['LOCATION', 'location', 'hddz', 'HDDZ', 'address']),
-      startTime: _firstNonEmpty(json, const ['STARTDATETIME', 'startdatetime', 'startTime', 'hdkssj']),
-      endTime: _firstNonEmpty(json, const ['ENDDATETIME', 'enddatetime', 'endTime', 'hdjssj']),
-      enrolStartTime: _firstNonEmpty(json, const ['ENROLSTARTDATETIME', 'enrolstartdatetime', 'enrolStartTime', 'bmkssj']),
-      enrolEndTime: _firstNonEmpty(json, const ['ENROLENDDATETIME', 'enrolenddatetime', 'enrolEndTime', 'bmjssj']),
+      organizer: _firstNonEmpty(
+        json,
+        const ['ZZMC', 'zzmc', 'JBDW', 'jbdw', 'SQDW', 'sqdw', 'organizer'],
+      ),
+      location: _firstNonEmpty(
+        json,
+        const ['LOCATION', 'location', 'hddz', 'HDDZ', 'address'],
+      ),
+      startTime: _firstNonEmpty(
+        json,
+        const ['STARTDATETIME', 'startdatetime', 'startTime', 'hdkssj'],
+      ),
+      endTime: _firstNonEmpty(
+        json,
+        const ['ENDDATETIME', 'enddatetime', 'endTime', 'hdjssj'],
+      ),
+      enrolStartTime: _firstNonEmpty(
+        json,
+        const ['ENROLSTARTDATETIME', 'enrolstartdatetime', 'enrolStartTime', 'bmkssj'],
+      ),
+      enrolEndTime: _firstNonEmpty(
+        json,
+        const ['ENROLENDDATETIME', 'enrolenddatetime', 'enrolEndTime', 'bmjssj'],
+      ),
       coverUrl: _normalizeAssetUrl(cover),
-      creditsText: _firstNonEmpty(json, const ['creditsText', 'allxs', 'ALLXS', 'xs', 'XS', 'xf', 'XF']),
-      description: _firstNonEmpty(json, const ['description', 'hdjj', 'HDJJ', 'content', 'CONTENT', 'bz', 'BZ']),
-      contact: _firstNonEmpty(json, const ['contact', 'fzr', 'FZR', 'lxr', 'LXR']),
-      statusCode: _parseInt(json['ACSTATUS'] ?? json['acstatus'] ?? json['statusCode']),
-      enrolledCount: _parseInt(json['enrolledCount'] ?? json['bmrs'] ?? json['BMRS'] ?? json['ybrs']),
-      maxCount: _parseInt(json['maxCount'] ?? json['zdrs'] ?? json['ZDRS'] ?? json['rsxz'] ?? json['RSXZ']),
+      creditsText: _firstNonEmpty(
+        json,
+        const ['creditsText', 'allxs', 'ALLXS', 'xs', 'XS', 'xf', 'XF'],
+      ),
+      description: _firstNonEmpty(
+        json,
+        const ['description', 'body', 'BODY', 'hdjj', 'HDJJ', 'content', 'CONTENT', 'bz', 'BZ'],
+      ),
+      contact: _firstNonEmpty(
+        json,
+        const ['contact', 'fzr', 'FZR', 'lxr', 'LXR'],
+      ),
+      levelText: _firstNonEmpty(json, const ['levelText', 'hdjbmc', 'HDJBMC']),
+      audience: _firstNonEmpty(json, const ['audience', 'mxdx', 'MXDX']),
+      topicLabel: _firstNonEmpty(json, const ['topicLabel', 'hdlx', 'HDLX']),
+      statusCode: _parseInt(
+        json['ACSTATUS'] ?? json['acstatus'] ?? json['statusCode'],
+      ),
+      enrolledCount: _parseInt(
+        json['enrolledCount'] ??
+            json['bmcount'] ??
+            json['BMCOUNT'] ??
+            json['bmrs'] ??
+            json['BMRS'] ??
+            json['ybrs'],
+      ),
+      maxCount: _parseInt(
+        json['maxCount'] ??
+            json['zdrs'] ??
+            json['ZDRS'] ??
+            json['rsxz'] ??
+            json['RSXZ'],
+      ),
       enrolled: isBm,
-      collected: json['collected'] == true || json['isCollect'] == 1 || json['isCollect'] == true,
+      collected:
+          json['collected'] == true ||
+          json['isCollect'] == 1 ||
+          json['isCollect'] == true,
       enrolStatusText: enrolState,
       needsApproval: json['needsApproval'] == true ||
           '${json['BMSP'] ?? json['bmsp'] ?? ''}' == '0',
@@ -322,6 +423,9 @@ class SecondClassActivity {
   final String creditsText;
   final String description;
   final String contact;
+  final String levelText;
+  final String audience;
+  final String topicLabel;
   final int? statusCode;
   final int? enrolledCount;
   final int? maxCount;
@@ -370,6 +474,9 @@ class SecondClassActivity {
     String? description,
     String? creditsText,
     String? contact,
+    String? levelText,
+    String? audience,
+    String? topicLabel,
     int? maxCount,
     bool? needsApproval,
   }) => SecondClassActivity(
@@ -386,6 +493,9 @@ class SecondClassActivity {
     creditsText: creditsText ?? this.creditsText,
     description: description ?? this.description,
     contact: contact ?? this.contact,
+    levelText: levelText ?? this.levelText,
+    audience: audience ?? this.audience,
+    topicLabel: topicLabel ?? this.topicLabel,
     statusCode: statusCode,
     enrolledCount: enrolledCount ?? this.enrolledCount,
     maxCount: maxCount ?? this.maxCount,
@@ -409,6 +519,9 @@ class SecondClassActivity {
     'creditsText': creditsText,
     'description': description,
     'contact': contact,
+    'levelText': levelText,
+    'audience': audience,
+    'topicLabel': topicLabel,
     'statusCode': statusCode,
     'enrolledCount': enrolledCount,
     'maxCount': maxCount,
@@ -554,6 +667,13 @@ String formatSecondClassHours(double value) {
   return fixed.contains('.')
       ? fixed.replaceFirst(RegExp(r'\.?0+$'), '')
       : fixed;
+}
+
+/// 格式化「即将开始」榜单所需的 `edt` 时间参数（`yyyy-MM-dd HH:mm`）。
+String formatSecondClassEdt(DateTime time) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${time.year}-${two(time.month)}-${two(time.day)} '
+      '${two(time.hour)}:${two(time.minute)}';
 }
 
 String _firstNonEmpty(Map<String, dynamic> json, List<String> keys) {

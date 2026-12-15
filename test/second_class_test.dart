@@ -317,6 +317,99 @@ void main() {
               200,
             );
           }
+          if (path.endsWith('/wxController/ActivityForStu')) {
+            seenAuthParams['square_page'] =
+                '${options.queryParameters['pageIndex'] ?? ''}';
+            seenAuthParams['square_type'] =
+                '${options.queryParameters['type'] ?? ''}';
+            seenAuthParams['square_hdxs'] =
+                '${options.queryParameters['hdxs'] ?? ''}';
+            seenAuthParams['square_edt'] =
+                '${options.queryParameters['edt'] ?? ''}';
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {
+                    '_id': 'sq_01',
+                    'acid': 'sq_01',
+                    'name': '青年志愿宣讲会',
+                    'zzmc': '校青年志愿者协会',
+                    'location': '学术报告厅',
+                    'hdjbmc': '校级',
+                    'mxdx': '全校本科生',
+                    'bmcount': 68,
+                    'body': '分享志愿服务经验与活动报名流程。',
+                    'ekey': '活动类型-勤',
+                    'startdatetime': '2026-12-21 15:00:00',
+                    'enddatetime': '2026-12-21 17:00:00',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/CylEnumService/getKcnr')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {'VALUE': 'k1', 'LABEL': '团学活动'},
+                  {'VALUE': 'k2', 'LABEL': '志愿服务'},
+                ],
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/kcrepoController/getHdByKcnr')) {
+            seenAuthParams['topic_kcnr'] =
+                '${options.queryParameters['kcnr'] ?? ''}';
+            seenAuthParams['topic_rows'] =
+                '${options.queryParameters['rows'] ?? ''}';
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'rows': [
+                    {
+                      'ACID': 'tp_01',
+                      'NAME': '社区关爱志愿服务',
+                      'SUBMK': '劳',
+                      'JBDW': '人文学院',
+                      'STARTDATETIME': '2026-12-22 09:00:00',
+                      'ENDDATETIME': '2026-12-22 11:30:00',
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/acinfoService/MyActivity')) {
+            final map = options.data as Map?;
+            seenAuthParams['mine_page'] = '${map?['pageIndex'] ?? ''}';
+            seenAuthParams['mine_team'] = '${map?['isTeam'] ?? ''}';
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {
+                    'acid': 'my_01',
+                    'name': '团队科研训练营',
+                    'zzmc': '校科协',
+                    'ekey': '智',
+                    'startdatetime': '2026-12-23 14:00:00',
+                    'enddatetime': '2026-12-23 16:00:00',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
           if (path.endsWith('/userService/countScore')) {
             seenAuthParams['countScore'] =
                 '${options.queryParameters['xh'] ?? ''}';
@@ -366,6 +459,36 @@ void main() {
       expect(await SecondClassApi.cancelEnrol('ac_101'), '取消报名成功');
       await SecondClassApi.triggerScoreRecount();
       expect(seenAuthParams['countScore'], '202512340001');
+
+      final upcoming = await SecondClassApi.fetchSquareActivities(
+        type: SecondClassChannel.upcoming.typeCode,
+      );
+      expect(seenAuthParams['square_page'], '0');
+      expect(seenAuthParams['square_type'], '2');
+      expect(seenAuthParams['square_hdxs'], '10');
+      expect(
+        seenAuthParams['square_edt'],
+        matches(RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$')),
+      );
+      expect(upcoming.single.id, 'sq_01');
+      expect(upcoming.single.levelText, '校级');
+      expect(upcoming.single.audience, '全校本科生');
+      expect(upcoming.single.enrolledCount, 68);
+      expect(upcoming.single.category, '劳');
+
+      final topics = await SecondClassApi.fetchSquareTopics();
+      expect(topics.map((t) => t.label), ['团学活动', '志愿服务']);
+
+      final byTopic = await SecondClassApi.fetchActivitiesByTopic('k2');
+      expect(seenAuthParams['topic_kcnr'], 'k2');
+      expect(seenAuthParams['topic_rows'], '40');
+      expect(byTopic.single.id, 'tp_01');
+      expect(byTopic.single.organizer, '人文学院');
+
+      final teamMine = await SecondClassApi.fetchMyActivities(isTeam: true);
+      expect(seenAuthParams['mine_page'], '0');
+      expect(seenAuthParams['mine_team'], '1');
+      expect(teamMine.single.id, 'my_01');
     });
 
     test('SecondClassController 报名与取消同步课表日程，解绑时清空缓存与日程', () async {
@@ -396,8 +519,8 @@ void main() {
           notices: const [],
           fetchedAt: DateTime(2026, 12, 15, 10, 0),
         ),
-        fetchSquare: ({pageIndex = 1, type = ''}) async => [activity],
-        fetchMyActivities: ({pageIndex = 1}) async => const [],
+        fetchSquare: ({pageIndex = 0, type = '0'}) async => [activity],
+        fetchMyActivities: ({pageIndex = 0, isTeam = false}) async => const [],
         enrol: (_) async => '报名通过',
         cancelEnrol: (_) async => '已取消报名',
         now: () => DateTime(2026, 12, 15, 12, 0),
@@ -421,6 +544,73 @@ void main() {
       expect(cleared, isTrue);
       expect(controller.portalBound, isFalse);
       expect(controller.overview, isNull);
+    });
+
+    test('SecondClassController 支持切换榜单、课程分类及个人/团队我的活动', () async {
+      final seenCalls = <String>[];
+      const hotActivity = SecondClassActivity(
+        id: 'ac_hot',
+        name: '校级辩论赛决赛',
+        category: '德',
+        levelText: '校级',
+      );
+      const topicActivity = SecondClassActivity(
+        id: 'ac_topic',
+        name: '社区助老志愿行',
+        category: '劳',
+      );
+      const teamActivity = SecondClassActivity(
+        id: 'ac_team',
+        name: '数学建模团队集训',
+        category: '智',
+      );
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        fetchOverview: () async => SecondClassOverview(
+          profile: const SecondClassProfile(),
+          credits: SecondClassCreditSummary.fromItems(const []),
+          weekActivities: const [],
+          notices: const [],
+          fetchedAt: DateTime(2026, 12, 15, 10, 0),
+        ),
+        fetchTopics: () async => const [
+          SecondClassTopic(value: 'v1', label: '志愿服务'),
+        ],
+        fetchSquare: ({pageIndex = 0, type = '0'}) async {
+          seenCalls.add('square:$type:$pageIndex');
+          return type == SecondClassChannel.hot.typeCode
+              ? [hotActivity]
+              : const [];
+        },
+        fetchByTopic: (kcnr, {page = 1}) async {
+          seenCalls.add('topic:$kcnr:$page');
+          return [topicActivity];
+        },
+        fetchMyActivities: ({pageIndex = 0, isTeam = false}) async {
+          seenCalls.add('mine:$isTeam:$pageIndex');
+          return isTeam ? [teamActivity] : const [];
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.refresh(userInitiated: true);
+      expect(controller.squareTopics.single.label, '志愿服务');
+
+      await controller.selectSquareChannel(SecondClassChannel.hot);
+      expect(controller.squareChannel, SecondClassChannel.hot);
+      expect(controller.squareActivities.single.id, 'ac_hot');
+
+      await controller.selectSquareTopic('v1');
+      expect(controller.selectedTopicValue, 'v1');
+      expect(controller.squareActivities.single.id, 'ac_topic');
+
+      await controller.selectMyActivitiesTeam(true);
+      expect(controller.myActivitiesIsTeam, isTrue);
+      expect(controller.myActivities.single.id, 'ac_team');
+      expect(
+        seenCalls,
+        containsAll(['square:1:0', 'topic:v1:1', 'mine:true:0']),
+      );
     });
   });
 
@@ -481,9 +671,13 @@ void main() {
         bindingCheck: () async => true,
         readOverview: () async => overview,
         fetchOverview: () async => overview,
-        fetchSquare: ({pageIndex = 1, type = ''}) async => [futureActivity],
+        fetchSquare: ({pageIndex = 0, type = '0'}) async => [futureActivity],
+        fetchTopics: () async => const [
+          SecondClassTopic(value: 'k1', label: '团学活动'),
+        ],
+        fetchByTopic: (kcnr, {page = 1}) async => [futureActivity],
         searchActivities: (kw) async => kw == '沙龙' ? [futureActivity] : const [],
-        fetchMyActivities: ({pageIndex = 1}) async => const [],
+        fetchMyActivities: ({pageIndex = 0, isTeam = false}) async => const [],
         fetchDetail: (id, {fallback}) async =>
             (fallback ?? futureActivity).copyWith(description: '聚焦项目打磨与路演辅导'),
         enrol: (_) async => '报名通过',

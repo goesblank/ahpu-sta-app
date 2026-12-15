@@ -213,8 +213,16 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                     ),
                     if (_activity.category.isNotEmpty)
                       _TagChip(
-                        label: '${_activity.category}育',
+                        label:
+                            kSecondClassCategories.contains(_activity.category)
+                            ? '${_activity.category}育'
+                            : _activity.category,
                         color: const Color(0xFFFF6B35),
+                      ),
+                    if (_activity.levelText.isNotEmpty)
+                      _TagChip(
+                        label: _activity.levelText,
+                        color: palette.accent,
                       ),
                     if (_activity.creditsText.isNotEmpty)
                       _TagChip(
@@ -295,6 +303,12 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                     icon: Icons.people_outline_rounded,
                     label: '报名情况',
                     value: capacityText,
+                  ),
+                if (_activity.audience.isNotEmpty)
+                  _InfoLine(
+                    icon: Icons.groups_outlined,
+                    label: '面向对象',
+                    value: _activity.audience,
                   ),
                 if (_activity.contact.isNotEmpty)
                   _InfoLine(

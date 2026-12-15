@@ -25,8 +25,11 @@ class SecondClassController extends ChangeNotifier {
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
     fetchSquare,
+    Future<List<SecondClassTopic>> Function()? fetchTopics,
+    Future<List<SecondClassActivity>> Function(String kcnr, {int page})?
+    fetchByTopic,
     Future<List<SecondClassActivity>> Function(String keyword)? searchActivities,
-    Future<List<SecondClassActivity>> Function({int pageIndex})?
+    Future<List<SecondClassActivity>> Function({int pageIndex, bool isTeam})?
     fetchMyActivities,
     Future<SecondClassActivity> Function(
       String acid, {
@@ -46,6 +49,8 @@ class SecondClassController extends ChangeNotifier {
        _clearStore = clearStore ?? SecondClassStore.clear,
        _fetchOverview = fetchOverview ?? SecondClassApi.fetchOverview,
        _fetchSquare = fetchSquare ?? _defaultFetchSquare,
+       _fetchTopics = fetchTopics ?? SecondClassApi.fetchSquareTopics,
+       _fetchByTopic = fetchByTopic ?? _defaultFetchByTopic,
        _searchActivities = searchActivities ?? SecondClassApi.searchActivities,
        _fetchMyActivities = fetchMyActivities ?? _defaultFetchMyActivities,
        _fetchDetail = fetchDetail ?? SecondClassApi.fetchActivityDetail,
@@ -67,8 +72,11 @@ class SecondClassController extends ChangeNotifier {
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
     fetchSquare,
+    Future<List<SecondClassTopic>> Function()? fetchTopics,
+    Future<List<SecondClassActivity>> Function(String kcnr, {int page})?
+    fetchByTopic,
     Future<List<SecondClassActivity>> Function(String keyword)? searchActivities,
-    Future<List<SecondClassActivity>> Function({int pageIndex})?
+    Future<List<SecondClassActivity>> Function({int pageIndex, bool isTeam})?
     fetchMyActivities,
     Future<SecondClassActivity> Function(
       String acid, {
@@ -89,6 +97,8 @@ class SecondClassController extends ChangeNotifier {
     clearStore: clearStore ?? () async {},
     fetchOverview: fetchOverview,
     fetchSquare: fetchSquare,
+    fetchTopics: fetchTopics ?? () async => const [],
+    fetchByTopic: fetchByTopic ?? (_, {page = 1}) async => const [],
     searchActivities: searchActivities,
     fetchMyActivities: fetchMyActivities,
     fetchDetail: fetchDetail,
@@ -108,13 +118,22 @@ class SecondClassController extends ChangeNotifier {
       await PasskeyStore.read() != null;
 
   static Future<List<SecondClassActivity>> _defaultFetchSquare({
-    int pageIndex = 1,
-    String type = '',
+    int pageIndex = 0,
+    String type = '0',
   }) => SecondClassApi.fetchSquareActivities(pageIndex: pageIndex, type: type);
 
+  static Future<List<SecondClassActivity>> _defaultFetchByTopic(
+    String kcnr, {
+    int page = 1,
+  }) => SecondClassApi.fetchActivitiesByTopic(kcnr, page: page);
+
   static Future<List<SecondClassActivity>> _defaultFetchMyActivities({
-    int pageIndex = 1,
-  }) => SecondClassApi.fetchMyActivities(pageIndex: pageIndex);
+    int pageIndex = 0,
+    bool isTeam = false,
+  }) => SecondClassApi.fetchMyActivities(
+    pageIndex: pageIndex,
+    isTeam: isTeam,
+  );
 
   final Future<bool> Function() _bindingCheck;
   final Future<SecondClassOverview?> Function() _readOverview;
@@ -125,9 +144,12 @@ class SecondClassController extends ChangeNotifier {
   final Future<SecondClassOverview> Function() _fetchOverview;
   final Future<List<SecondClassActivity>> Function({int pageIndex, String type})
   _fetchSquare;
+  final Future<List<SecondClassTopic>> Function() _fetchTopics;
+  final Future<List<SecondClassActivity>> Function(String kcnr, {int page})
+  _fetchByTopic;
   final Future<List<SecondClassActivity>> Function(String keyword)
   _searchActivities;
-  final Future<List<SecondClassActivity>> Function({int pageIndex})
+  final Future<List<SecondClassActivity>> Function({int pageIndex, bool isTeam})
   _fetchMyActivities;
   final Future<SecondClassActivity> Function(
     String acid, {
@@ -142,12 +164,21 @@ class SecondClassController extends ChangeNotifier {
 
   SecondClassOverview? _overview;
   List<SecondClassActivity> _squareActivities = const [];
+  List<SecondClassTopic> _squareTopics = const [];
+  SecondClassChannel _squareChannel = SecondClassChannel.latest;
+  String? _selectedTopicValue;
   List<SecondClassActivity> _myActivities = const [];
+  bool _myActivitiesIsTeam = false;
   List<SecondClassActivity>? _searchResults;
   String _searchKeyword = '';
-  int _squarePage = 1;
+  int _squarePage = 0;
   bool _squareHasMore = true;
+  bool _loadingSquare = false;
   bool _loadingSquareMore = false;
+  int _myPage = 0;
+  bool _myHasMore = false;
+  bool _loadingMyActivities = false;
+  bool _loadingMyMore = false;
   bool _loading = false;
   bool _searching = false;
   bool _recounting = false;
@@ -155,6 +186,8 @@ class SecondClassController extends ChangeNotifier {
   String? _error;
   DateTime? _lastSyncedAt;
   int _bindingRevision = 0;
+  int _squareQueryRevision = 0;
+  int _myQueryRevision = 0;
   Future<void>? _starting;
   Future<void>? _localLoading;
   Future<void>? _refreshing;
@@ -164,17 +197,30 @@ class SecondClassController extends ChangeNotifier {
   SecondClassCreditSummary? get credits => _overview?.credits;
   SecondClassProfile? get profile => _overview?.profile;
   List<SecondClassNotice> get notices => _overview?.notices ?? const [];
-  List<SecondClassActivity> get squareActivities =>
-      _searchResults ??
-      (_squareActivities.isNotEmpty
-          ? _squareActivities
-          : (_overview?.weekActivities ?? const []));
+  SecondClassChannel get squareChannel => _squareChannel;
+  List<SecondClassTopic> get squareTopics => _squareTopics;
+  String? get selectedTopicValue => _selectedTopicValue;
+  List<SecondClassActivity> get squareActivities {
+    if (_searchResults != null) return _searchResults!;
+    if (_squareActivities.isNotEmpty) return _squareActivities;
+    if (_selectedTopicValue == null &&
+        _squareChannel == SecondClassChannel.latest &&
+        !_loadingSquare) {
+      return _overview?.weekActivities ?? const [];
+    }
+    return const [];
+  }
   List<SecondClassActivity> get myActivities => _myActivities;
+  bool get myActivitiesIsTeam => _myActivitiesIsTeam;
   String get searchKeyword => _searchKeyword;
   bool get isSearching => _searching;
   bool get hasActiveSearch => _searchKeyword.trim().isNotEmpty;
   bool get squareHasMore => _squareHasMore && !hasActiveSearch;
+  bool get loadingSquare => _loadingSquare;
   bool get loadingSquareMore => _loadingSquareMore;
+  bool get myHasMore => _myHasMore;
+  bool get loadingMyActivities => _loadingMyActivities;
+  bool get loadingMyMore => _loadingMyMore;
   bool get loading => _loading;
   bool get recounting => _recounting;
   bool get portalBound => _portalBound;
@@ -234,7 +280,13 @@ class SecondClassController extends ChangeNotifier {
     if (!bound) {
       _overview = null;
       _squareActivities = const [];
+      _squareTopics = const [];
+      _squareChannel = SecondClassChannel.latest;
+      _selectedTopicValue = null;
       _myActivities = const [];
+      _myActivitiesIsTeam = false;
+      _myPage = 0;
+      _myHasMore = false;
       _searchResults = null;
       _searchKeyword = '';
       _lastSyncedAt = null;
@@ -321,10 +373,40 @@ class SecondClassController extends ChangeNotifier {
         action: () async {
           final overview = await _fetchOverview();
           if (revision != _bindingRevision) return;
-          List<SecondClassActivity> square = overview.weekActivities;
+          if (_squareTopics.isEmpty) {
+            try {
+              final topics = await _fetchTopics();
+              if (topics.isNotEmpty) {
+                _squareTopics = List.unmodifiable(topics);
+              }
+            } catch (error, stackTrace) {
+              _log.warning(
+                'topics.fallback',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }
+          }
+          List<SecondClassActivity> square =
+              _selectedTopicValue == null &&
+                  _squareChannel == SecondClassChannel.latest
+              ? overview.weekActivities
+              : _squareActivities;
+          var squarePage = _selectedTopicValue == null ? 0 : 1;
+          var squareHasMore = false;
           try {
-            final fetchedSquare = await _fetchSquare(pageIndex: 1, type: '');
-            if (fetchedSquare.isNotEmpty) square = fetchedSquare;
+            final fetchedSquare = _selectedTopicValue != null
+                ? await _fetchByTopic(_selectedTopicValue!, page: 1)
+                : await _fetchSquare(
+                    pageIndex: 0,
+                    type: _squareChannel.typeCode,
+                  );
+            if (fetchedSquare.isNotEmpty || _selectedTopicValue != null) {
+              square = fetchedSquare;
+            }
+            squareHasMore = _selectedTopicValue != null
+                ? fetchedSquare.length >= 40
+                : fetchedSquare.length >= 10;
           } catch (error, stackTrace) {
             _log.warning(
               'square.fallback_to_week',
@@ -333,8 +415,13 @@ class SecondClassController extends ChangeNotifier {
             );
           }
           List<SecondClassActivity> mine = _myActivities;
+          var myHasMore = false;
           try {
-            mine = await _fetchMyActivities(pageIndex: 1);
+            mine = await _fetchMyActivities(
+              pageIndex: 0,
+              isTeam: _myActivitiesIsTeam,
+            );
+            myHasMore = mine.length >= 10;
           } catch (error, stackTrace) {
             _log.warning(
               'my_activities.fallback',
@@ -345,15 +432,21 @@ class SecondClassController extends ChangeNotifier {
           if (revision != _bindingRevision) return;
           _overview = overview;
           _squareActivities = List.unmodifiable(square);
-          _squarePage = 1;
-          _squareHasMore = square.length >= 10;
+          _squarePage = squarePage;
+          _squareHasMore = squareHasMore;
           _myActivities = List.unmodifiable(mine);
+          _myPage = 0;
+          _myHasMore = myHasMore;
           _lastSyncedAt = _now();
           await _enqueueWrite(() async {
             await _saveOverview(overview);
-            await _saveMyActivities(mine);
+            if (!_myActivitiesIsTeam) {
+              await _saveMyActivities(mine);
+            }
           });
-          await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+          if (!_myActivitiesIsTeam) {
+            await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+          }
         },
         userInitiated: userInitiated,
         trigger: trigger,
@@ -379,16 +472,149 @@ class SecondClassController extends ChangeNotifier {
     }
   }
 
-  /// 活动广场加载下一页。
-  Future<void> loadMoreSquare() async {
-    if (_loadingSquareMore || !_squareHasMore || hasActiveSearch || !_portalBound) {
+  /// 缓存命中总览时补拉一次活动广场首屏与官方分类，避免仅停留在 3 条本周活动。
+  Future<void> ensureSquareLoaded() async {
+    if (!_portalBound ||
+        _loading ||
+        _loadingSquare ||
+        _squareActivities.isNotEmpty) {
       return;
     }
+    final queryRev = ++_squareQueryRevision;
+    _loadingSquare = true;
+    notifyListeners();
+    try {
+      if (_squareTopics.isEmpty) {
+        try {
+          final topics = await _fetchTopics();
+          if (queryRev == _squareQueryRevision && topics.isNotEmpty) {
+            _squareTopics = List.unmodifiable(topics);
+          }
+        } catch (error, stackTrace) {
+          _log.warning(
+            'topics.preload_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+      final list = _selectedTopicValue != null
+          ? await _fetchByTopic(_selectedTopicValue!, page: 1)
+          : await _fetchSquare(pageIndex: 0, type: _squareChannel.typeCode);
+      if (queryRev != _squareQueryRevision) return;
+      _squareActivities = List.unmodifiable(list);
+      _squarePage = _selectedTopicValue != null ? 1 : 0;
+      _squareHasMore = _selectedTopicValue != null
+          ? list.length >= 40
+          : list.length >= 10;
+    } catch (error, stackTrace) {
+      _log.warning(
+        'square.preload_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      if (queryRev == _squareQueryRevision) {
+        _loadingSquare = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// 切换活动广场官方榜单（最新 / 热门 / 即将开始 / 推荐 / 关注）。
+  Future<void> selectSquareChannel(SecondClassChannel channel) async {
+    if (!_portalBound) return;
+    final queryRev = ++_squareQueryRevision;
+    _squareChannel = channel;
+    _selectedTopicValue = null;
+    _searchKeyword = '';
+    _searchResults = null;
+    _loadingSquare = true;
+    _squareActivities = const [];
+    _squarePage = 0;
+    _squareHasMore = false;
+    notifyListeners();
+    try {
+      final list = await _fetchSquare(
+        pageIndex: 0,
+        type: channel.typeCode,
+      );
+      if (queryRev != _squareQueryRevision) return;
+      _squareActivities = List.unmodifiable(list);
+      _squarePage = 0;
+      _squareHasMore = list.length >= 10;
+    } catch (error, stackTrace) {
+      _log.warning(
+        'square.channel_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      if (queryRev == _squareQueryRevision) {
+        _loadingSquare = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// 按课程内容分类筛选活动广场；传 `null` 回到当前榜单。
+  Future<void> selectSquareTopic(String? topicValue) async {
+    if (!_portalBound) return;
+    if (topicValue == null || topicValue.trim().isEmpty) {
+      await selectSquareChannel(_squareChannel);
+      return;
+    }
+    final queryRev = ++_squareQueryRevision;
+    _selectedTopicValue = topicValue;
+    _searchKeyword = '';
+    _searchResults = null;
+    _loadingSquare = true;
+    _squareActivities = const [];
+    _squarePage = 1;
+    _squareHasMore = false;
+    notifyListeners();
+    try {
+      final list = await _fetchByTopic(topicValue, page: 1);
+      if (queryRev != _squareQueryRevision) return;
+      _squareActivities = List.unmodifiable(list);
+      _squarePage = 1;
+      _squareHasMore = list.length >= 40;
+    } catch (error, stackTrace) {
+      _log.warning(
+        'square.topic_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      if (queryRev == _squareQueryRevision) {
+        _loadingSquare = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// 活动广场加载下一页。
+  Future<void> loadMoreSquare() async {
+    if (_loadingSquareMore ||
+        _loadingSquare ||
+        !_squareHasMore ||
+        hasActiveSearch ||
+        !_portalBound) {
+      return;
+    }
+    final queryRev = _squareQueryRevision;
     _loadingSquareMore = true;
     notifyListeners();
     try {
       final nextPage = _squarePage + 1;
-      final more = await _fetchSquare(pageIndex: nextPage, type: '');
+      final topic = _selectedTopicValue;
+      final more = topic != null
+          ? await _fetchByTopic(topic, page: nextPage)
+          : await _fetchSquare(
+              pageIndex: nextPage,
+              type: _squareChannel.typeCode,
+            );
+      if (queryRev != _squareQueryRevision) return;
       if (more.isEmpty) {
         _squareHasMore = false;
       } else {
@@ -400,13 +626,100 @@ class SecondClassController extends ChangeNotifier {
         ];
         _squareActivities = List.unmodifiable(merged);
         _squarePage = nextPage;
-        _squareHasMore = more.length >= 10;
+        _squareHasMore = topic != null ? more.length >= 40 : more.length >= 10;
       }
     } catch (error, stackTrace) {
-      _log.warning('square.load_more_failed', error: error, stackTrace: stackTrace);
+      _log.warning(
+        'square.load_more_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
     } finally {
-      _loadingSquareMore = false;
-      notifyListeners();
+      if (queryRev == _squareQueryRevision) {
+        _loadingSquareMore = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// 切换「我的活动」视图（个人活动 / 团队活动）。
+  Future<void> selectMyActivitiesTeam(bool isTeam) async {
+    if (!_portalBound || (_myActivitiesIsTeam == isTeam && !_loadingMyActivities && _myActivities.isNotEmpty)) {
+      return;
+    }
+    final queryRev = ++_myQueryRevision;
+    _myActivitiesIsTeam = isTeam;
+    _loadingMyActivities = true;
+    _myActivities = const [];
+    _myPage = 0;
+    _myHasMore = false;
+    notifyListeners();
+    try {
+      final list = await _fetchMyActivities(pageIndex: 0, isTeam: isTeam);
+      if (queryRev != _myQueryRevision) return;
+      _myActivities = List.unmodifiable(list);
+      _myPage = 0;
+      _myHasMore = list.length >= 10;
+      if (!isTeam) {
+        await _enqueueWrite(() => _saveMyActivities(list));
+        await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+      }
+    } catch (error, stackTrace) {
+      _log.warning(
+        'my_activities.switch_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      if (queryRev == _myQueryRevision) {
+        _loadingMyActivities = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// 我的活动加载下一页。
+  Future<void> loadMoreMyActivities() async {
+    if (_loadingMyMore ||
+        _loadingMyActivities ||
+        !_myHasMore ||
+        !_portalBound) {
+      return;
+    }
+    final queryRev = _myQueryRevision;
+    _loadingMyMore = true;
+    notifyListeners();
+    try {
+      final nextPage = _myPage + 1;
+      final more = await _fetchMyActivities(
+        pageIndex: nextPage,
+        isTeam: _myActivitiesIsTeam,
+      );
+      if (queryRev != _myQueryRevision) return;
+      if (more.isEmpty) {
+        _myHasMore = false;
+      } else {
+        final seen = {for (final a in _myActivities) a.id};
+        final merged = [
+          ..._myActivities,
+          for (final item in more)
+            if (item.id.isEmpty || seen.add(item.id)) item,
+        ];
+        _myActivities = List.unmodifiable(merged);
+        _myPage = nextPage;
+        _myHasMore = more.length >= 10;
+      }
+    } catch (error, stackTrace) {
+      _log.warning(
+        'my_activities.load_more_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      if (queryRev == _myQueryRevision) {
+        _loadingMyMore = false;
+        notifyListeners();
+      }
     }
   }
 

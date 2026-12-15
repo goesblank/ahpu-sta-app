@@ -159,7 +159,7 @@ class SecondClassApi {
             fetchedAt: DateTime.now(),
           );
         },
-        fields: const {'service': 'second_class'},
+        fields: const {'stage': 'second_class.overview'},
         successLevel: AppLogLevel.debug,
       );
 
@@ -176,28 +176,39 @@ class SecondClassApi {
             session: session,
           );
         },
-        fields: const {'service': 'second_class'},
+        fields: const {'stage': 'second_class.recount'},
         successLevel: AppLogLevel.debug,
       );
 
   /// 分页查询活动广场列表（`/wxController/ActivityForStu`）。
+  ///
+  /// 服务端 `pageIndex` 从 `0` 开始，`hdxs` 为每页条数（默认 `10`），
+  /// `type` 为榜单编码（`0` 最新、`1` 热门、`2` 即将开始、`3` 推荐、`5` 关注）；
+  /// 当查询「即将开始」（`type=2`）且未显式传入 `edt` 时，自动填入当前本地时间。
   static Future<List<SecondClassActivity>> fetchSquareActivities({
-    int pageIndex = 1,
-    String type = '',
-    String hdxs = '',
-    String edt = '',
+    int pageIndex = 0,
+    String type = '0',
+    String hdxs = '10',
+    String? edt,
     PortalSession? session,
   }) => _log.operation(
     'activities.square',
     () async {
+      final effectiveType = type.trim().isEmpty ? '0' : type.trim();
+      final effectiveHdxs = hdxs.trim().isEmpty ? '10' : hdxs.trim();
+      final effectiveEdt =
+          edt ??
+          (effectiveType == SecondClassChannel.upcoming.typeCode
+              ? formatSecondClassEdt(DateTime.now())
+              : '');
       final raw = await _send(
         path: '/wxController/ActivityForStu',
         method: 'GET',
         query: {
           'pageIndex': '$pageIndex',
-          'type': type,
-          'hdxs': hdxs,
-          'edt': edt,
+          'type': effectiveType,
+          'hdxs': effectiveHdxs,
+          'edt': effectiveEdt,
         },
         userIdParam: 'userId',
         endpoint: 'second_class.square',
@@ -205,7 +216,59 @@ class SecondClassApi {
       );
       return _parseActivityList(raw);
     },
-    fields: {'service': 'second_class', 'page': pageIndex},
+    fields: {
+      'stage': 'second_class.square',
+      'details': {'page_index': pageIndex, 'type': type},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 获取活动广场官方课程内容分类（`/CylEnumService/getKcnr?flag=1`）。
+  static Future<List<SecondClassTopic>> fetchSquareTopics({
+    PortalSession? session,
+  }) => _log.operation(
+    'activities.topics',
+    () async {
+      final raw = await _send(
+        path: '/CylEnumService/getKcnr',
+        method: 'GET',
+        query: const {'flag': '1'},
+        endpoint: 'second_class.topics',
+        session: session,
+      );
+      if (raw is! List) return const [];
+      return [
+        for (final item in raw)
+          if (item is Map)
+            SecondClassTopic.fromJson(Map<String, dynamic>.from(item)),
+      ].where((t) => t.value.isNotEmpty && t.label.isNotEmpty).toList();
+    },
+    fields: const {'stage': 'second_class.topics'},
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 按课程内容分类分页查询活动（`/kcrepoController/getHdByKcnr`）。
+  static Future<List<SecondClassActivity>> fetchActivitiesByTopic(
+    String kcnr, {
+    int page = 1,
+    int rows = 40,
+    PortalSession? session,
+  }) => _log.operation(
+    'activities.by_topic',
+    () async {
+      final raw = await _send(
+        path: '/kcrepoController/getHdByKcnr',
+        method: 'GET',
+        query: {'page': '$page', 'rows': '$rows', 'kcnr': kcnr},
+        endpoint: 'second_class.topic_activities',
+        session: session,
+      );
+      return _parseActivityList(raw);
+    },
+    fields: {
+      'stage': 'second_class.by_topic',
+      'details': {'page': page, 'kcnr': kcnr},
+    },
     successLevel: AppLogLevel.debug,
   );
 
@@ -233,13 +296,19 @@ class SecondClassApi {
       );
       return _parseActivityList(raw);
     },
-    fields: {'service': 'second_class', 'page': page},
+    fields: {
+      'stage': 'second_class.search',
+      'details': {'page': page},
+    },
     successLevel: AppLogLevel.debug,
   );
 
   /// 查询我的活动列表（`/acinfoService/MyActivity`）。
+  ///
+  /// 服务端 `pageIndex` 从 `0` 开始，`isTeam` 为必填参数（`0` 个人活动，`1` 团队活动）。
   static Future<List<SecondClassActivity>> fetchMyActivities({
-    int pageIndex = 1,
+    int pageIndex = 0,
+    bool isTeam = false,
     String status = '',
     PortalSession? session,
   }) => _log.operation(
@@ -250,6 +319,7 @@ class SecondClassApi {
         method: 'POST',
         data: {
           'pageIndex': '$pageIndex',
+          'isTeam': isTeam ? '1' : '0',
           if (status.isNotEmpty) 'zt': status,
         },
         userIdParam: 'userId',
@@ -258,7 +328,10 @@ class SecondClassApi {
       );
       return _parseActivityList(raw);
     },
-    fields: {'service': 'second_class', 'page': pageIndex},
+    fields: {
+      'stage': 'second_class.mine',
+      'details': {'page_index': pageIndex, 'is_team': isTeam},
+    },
     successLevel: AppLogLevel.debug,
   );
 
@@ -298,7 +371,7 @@ class SecondClassApi {
         stage: 'second_class.decode',
       );
     },
-    fields: const {'service': 'second_class'},
+    fields: const {'stage': 'second_class.detail'},
     successLevel: AppLogLevel.debug,
   );
 
@@ -328,7 +401,7 @@ class SecondClassApi {
       }
       return dataText.isNotEmpty && dataText != 'null' ? dataText : '报名成功';
     },
-    fields: const {'service': 'second_class'},
+    fields: const {'stage': 'second_class.enrol'},
   );
 
   /// 取消活动报名（`/wxController/cancelEnrol`）；写入接口不自动重放。
@@ -350,7 +423,7 @@ class SecondClassApi {
       final dataText = '${result['data'] ?? ''}'.trim();
       return dataText.isNotEmpty && dataText != 'null' ? dataText : '已取消报名';
     },
-    fields: const {'service': 'second_class'},
+    fields: const {'stage': 'second_class.cancel_enrol'},
   );
 
   /// 收藏 / 取消收藏活动（`/hdinfo/subcribeHd`）。
@@ -370,7 +443,7 @@ class SecondClassApi {
         session: session,
       );
     },
-    fields: const {'service': 'second_class'},
+    fields: const {'stage': 'second_class.collect'},
   );
 
   static Future<Object?> _send({
