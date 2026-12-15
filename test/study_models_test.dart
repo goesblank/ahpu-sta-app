@@ -646,19 +646,18 @@ void main() {
       expect(() => registry.byId.clear(), throwsUnsupportedError);
     });
 
-    test('学习页注册四张核心卡片，第二课堂、校园网与校历提供首页入口', () {
+    test('学习页注册四张核心卡片，第二课堂与校历提供首页入口', () {
       expect(appRegistry.studyApps.map((app) => app.id), [
         'student-info',
         'academic',
         'scores',
         'second-class',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(12));
+      expect(appRegistry.homeGridApps, hasLength(11));
       expect(
         appRegistry.homeGridApps.map((app) => app.id),
         containsAll([
           'second-class',
-          'campus-net',
           'calendar',
           'campus-map',
           'mobile-jwxt',
@@ -670,7 +669,6 @@ void main() {
       for (final id in [
         'scores',
         'second-class',
-        'campus-net',
         'calendar',
         'mobile-jwxt',
         'library-seat',

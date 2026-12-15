@@ -226,9 +226,6 @@ class MainActivity : FlutterActivity() {
         if (!flutterEngine.plugins.has(WebProxyPlugin::class.java)) {
             flutterEngine.plugins.add(WebProxyPlugin())
         }
-        if (!flutterEngine.plugins.has(CampusWifiPlugin::class.java)) {
-            flutterEngine.plugins.add(CampusWifiPlugin())
-        }
         MethodChannel(messenger, "ahpu/webview_cookies")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
