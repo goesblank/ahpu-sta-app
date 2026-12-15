@@ -406,13 +406,33 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final creditListScrollable = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('图书馆志愿整理'),
+        180,
+        scrollable: creditListScrollable,
+      );
       expect(find.text('图书馆志愿整理'), findsOneWidget);
       expect(find.text('蓝桥杯校赛'), findsOneWidget);
 
       // 点选五育「智」筛选明细
-      await tester.ensureVisible(find.byKey(const Key('second_class_cat_智')));
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_cat_智')),
+        -180,
+        scrollable: creditListScrollable,
+      );
       await tester.tap(find.byKey(const Key('second_class_cat_智')));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('蓝桥杯校赛'),
+        180,
+        scrollable: creditListScrollable,
+      );
       expect(find.text('蓝桥杯校赛'), findsOneWidget);
       expect(find.text('图书馆志愿整理'), findsNothing);
 

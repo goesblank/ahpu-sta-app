@@ -245,15 +245,25 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(
+      final listScrollable = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
         find.byKey(const Key('campus_net_import_id_btn')),
+        150,
+        scrollable: listScrollable,
       );
       await tester.tap(find.byKey(const Key('campus_net_import_id_btn')));
       await tester.pumpAndSettle();
       expect(find.text('202512340001'), findsOneWidget);
 
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('campus_net_op_custom')),
+        150,
+        scrollable: listScrollable,
       );
       await tester.tap(find.byKey(const Key('campus_net_op_custom')));
       await tester.pumpAndSettle();
@@ -262,12 +272,19 @@ void main() {
         findsOneWidget,
       );
 
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('campus_net_password_field')),
+        -150,
+        scrollable: listScrollable,
+      );
       await tester.enterText(
         find.byKey(const Key('campus_net_password_field')),
         'pass1234',
       );
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('campus_net_connect_btn')),
+        -150,
+        scrollable: listScrollable,
       );
       await tester.tap(find.byKey(const Key('campus_net_connect_btn')));
       await tester.pumpAndSettle();
