@@ -281,11 +281,8 @@ void main() {
         find.byKey(const Key('campus_net_password_field')),
         'pass1234',
       );
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('campus_net_connect_btn')),
-        -150,
-        scrollable: listScrollable,
-      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('campus_net_connect_btn')));
       await tester.pumpAndSettle();
 
