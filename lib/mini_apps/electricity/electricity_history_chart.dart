@@ -254,9 +254,9 @@ class ElectricityHistoryChart extends StatelessWidget {
         '${ElectricityChartSeries.dayLabel(series.startDate)} ~ '
         '${ElectricityChartSeries.dayLabel(series.endDate)}';
     final modeCaption = isSingle
-        ? '近 $days 天（$rangeText）· 已有 1 天记录（${formatKwh(series.points.first.kwh)} 度）'
+        ? '近 $days 天（$rangeText）· 已有 1 天记录（${formatKwh(series.points.first.kwh)} 元）'
         : '近 $days 天（$rangeText）· 已有 ${series.points.length} 天记录 · '
-              '最高 ${formatKwh(maxKwh)} / 最低 ${formatKwh(minKwh)} 度';
+              '最高 ${formatKwh(maxKwh)} / 最低 ${formatKwh(minKwh)} 元';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -399,7 +399,7 @@ class ElectricityHistoryChart extends StatelessWidget {
                           spot.spotIndex < series.points.length)
                         LineTooltipItem(
                           '${formatShortTime(series.points[spot.spotIndex].time)}\n'
-                          '${formatKwh(spot.y)} 度',
+                          '${formatKwh(spot.y)} 元',
                           const TextStyle(color: Colors.white, fontSize: 11),
                         ),
                   ],

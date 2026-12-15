@@ -135,7 +135,7 @@ class _ElectricityHomeCardState extends State<ElectricityHomeCard> {
                                     ),
                                   ),
                                   TextSpan(
-                                    text: ' 度',
+                                    text: ' 元',
                                     style: TextStyle(
                                       fontSize: 14,
                                       color: palette.labelText,

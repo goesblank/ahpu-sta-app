@@ -126,7 +126,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
                         Row(
                           children: [
                             Text(
-                              '历史电量',
+                              '历史余额',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -192,7 +192,7 @@ class _StatusHeader extends StatelessWidget {
         icon: Icons.home_outlined,
         color: palette.hint,
         title: '未绑定宿舍',
-        subtitle: '选择区域、楼栋和房间后，首页会常驻显示剩余电量。',
+        subtitle: '选择区域、楼栋和房间后，首页会常驻显示宿舍电费余额。',
       );
     }
 
@@ -236,7 +236,7 @@ class _StatusHeader extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '度',
+                        '元',
                         style: TextStyle(
                           fontSize: 13,
                           color: palette.labelText,
@@ -271,7 +271,7 @@ class _StatusHeader extends StatelessWidget {
                   ] else if (c.isLow) ...[
                     const SizedBox(height: 4),
                     Text(
-                      '电量不足，请及时充值',
+                      '余额不足，请及时充值',
                       style: TextStyle(fontSize: 11, color: elec.warning),
                     ),
                   ],

@@ -12,6 +12,7 @@ import 'package:ahpu_campus_app/mini_apps/electricity/electricity_api.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_auth_page.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_history_chart.dart';
+import 'package:ahpu_campus_app/mini_apps/electricity/electricity_home_card.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_models.dart';
 import 'package:ahpu_campus_app/mini_apps/electricity/electricity_store.dart';
 import 'package:cookie_jar/cookie_jar.dart';
@@ -131,6 +132,24 @@ void main() {
           }),
         ),
         50.0,
+      );
+
+      expect(
+        ElectricityApi.parseAhpuRoomInfoResponse(
+          jsonEncode({
+            'query_elec_roominfo': {'retcode': '0', 'errmsg': '剩余金额48.50元'},
+          }),
+        ),
+        48.5,
+      );
+
+      expect(
+        ElectricityApi.parseAhpuRoomInfoResponse(
+          jsonEncode({
+            'query_elec_roominfo': {'retcode': '0', 'errmsg': '余额:-1.25元'},
+          }),
+        ),
+        -1.25,
       );
 
       expect(
@@ -511,7 +530,8 @@ void main() {
       ], days: 7);
       expect(find.byType(LineChart), findsOneWidget);
       expect(find.textContaining('近 7 天（12-08 ~ 12-14）'), findsOneWidget);
-      expect(find.textContaining('已有 1 天记录'), findsOneWidget);
+      expect(find.textContaining('已有 1 天记录（120.5 元）'), findsOneWidget);
+      expect(find.textContaining('度'), findsNothing);
 
       await pumpChart([
         ElecReading(time: DateTime(2026, 12, 14, 16, 0), kwh: 120.5),
@@ -525,7 +545,37 @@ void main() {
       ], days: 7);
       expect(find.byType(LineChart), findsOneWidget);
       expect(find.textContaining('已有 2 天记录'), findsOneWidget);
+      expect(find.textContaining('最高 130 / 最低 118.5 元'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ElectricityHomeCard 展示电费余额单位为元', (tester) async {
+      const room = ElecRoom(
+        campus: ElectricityApi.ahpuDefaultArea,
+        building: ElecOption(name: '梦溪7-5栋', value: '69'),
+        room: ElecOption(name: '312', value: '312'),
+      );
+      final controller = ElectricityController.forTesting(
+        bindingCheck: () async => true,
+        readRoom: () async => room,
+        readLatest: (_) async =>
+            ElecReading(time: DateTime(2026, 12, 14, 12, 0), kwh: 56.8),
+        queryBalance: (_) async => 56.8,
+        appendReading: (_, _) async {},
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: Scaffold(body: ElectricityHomeCard(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('56.8'), findsOneWidget);
+      expect(find.textContaining('元'), findsOneWidget);
+      expect(find.textContaining('度'), findsNothing);
     });
   });
 }

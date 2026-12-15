@@ -306,14 +306,14 @@ class ElectricityApi {
     }
 
     final primary = RegExp(
-      r'(?:剩余)?电量\s*[:：]?\s*(-?\d+(?:\.\d+)?)',
+      r'(?:剩余)?(?:电量|电费|金额|余额)\s*[:：]?\s*(-?\d+(?:\.\d+)?)',
     ).firstMatch(errmsg);
     final fallback =
         primary ?? RegExp(r'(-?\d+(?:\.\d+)?)').firstMatch(errmsg);
     final parsed = double.tryParse(fallback?.group(1) ?? '');
     if (parsed == null) {
       throw DiagnosticException(
-        '电费接口未返回可识别的剩余电量，请稍后重试',
+        '电费接口未返回可识别的电费余额，请稍后重试',
         code: 'balance_field_unavailable',
         stage: 'tysf.balance',
         context: {'service': 'tysf', 'retcode': retcode},
@@ -387,7 +387,7 @@ class ElectricityApi {
     return null;
   }
 
-  /// 查询剩余电量（度）。
+  /// 查询宿舍电费余额（元）。
   static Future<double> queryBalance(
     ElecRoom room, {
     PortalSession? session,
@@ -456,7 +456,7 @@ class ElectricityApi {
       final kwh = _extractSurplus(map);
       if (kwh == null) {
         throw DiagnosticException(
-          '电费接口未返回可识别的剩余电量，请稍后重试',
+          '电费接口未返回可识别的电费余额，请稍后重试',
           code: 'balance_field_unavailable',
           stage: 'icard.balance',
           context: {
