@@ -630,13 +630,19 @@ class AhpuWebVpnSpec extends ServiceAuthSpec<void> {
   static Future<Response<dynamic>> landWithEnlinkFallback(
     CampusTransport transport,
     Uri casLandingUri, {
+    Map<String, dynamic>? headers,
     CancelToken? cancelToken,
   }) async {
-    final landed = await transport.get(casLandingUri, cancelToken: cancelToken);
+    final landed = await transport.get(
+      casLandingUri,
+      headers: headers,
+      cancelToken: cancelToken,
+    );
     if (_landedOnEnlinkClient(landed)) {
       final proxiedUri = WebVpnUrlCodec.instance.rewriteUri(casLandingUri);
       final exchanged = await transport.get(
         proxiedUri,
+        headers: headers,
         cancelToken: cancelToken,
       );
       if (!isLandingFailed(exchanged)) {
@@ -809,6 +815,15 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
   /// 在请求 `extra` 中声明需要自动注入 [SecondClassSession.studentId] 的参数名。
   static const studentIdParamExtraKey = 'secondClassStudentIdParam';
 
+  /// 第二课堂移动端落地页 UA，与 WebView 一致，确保 `login_ahpu.jsp` 进入移动端 `/yb/` 跳转分支。
+  static const mobileUserAgent =
+      'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+  static const Map<String, dynamic> _mobileHeaders = {
+    'User-Agent': mobileUserAgent,
+  };
+
   @override
   String get id => 'ahpu.second_class';
   @override
@@ -816,10 +831,16 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
   @override
   List<String> get cookieHosts => [CampusHosts.secondClass];
 
-  /// 从 `login_ahpu.jsp` 响应地址、重定向链或跳转脚本提取 `yb_uid`。
+  /// 从 `login_ahpu.jsp` 响应地址、重定向链、Location 头或跳转脚本提取 `yb_uid`。
   static String? extractYbUid(Response<dynamic> response) {
     final fromReal = _extractUidFromUri(response.realUri);
     if (fromReal != null) return fromReal;
+    final location = response.headers.value('location');
+    if (location != null && location.trim().isNotEmpty) {
+      final resolved = response.realUri.resolve(location.trim());
+      final fromLocation = _extractUidFromUri(resolved);
+      if (fromLocation != null) return fromLocation;
+    }
     for (final hop in response.redirects.reversed) {
       final fromHop = _extractUidFromUri(hop.location);
       if (fromHop != null) return fromHop;
@@ -827,7 +848,7 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
     final raw = response.data;
     if (raw is String && raw.isNotEmpty) {
       final match = RegExp(
-        r'(?:yb_uid|openId|userid|userId)\s*=\s*([A-Za-z0-9_-]{8,})',
+        r'(?:yb_uid|openId|userid|userId)(?:\s*=\s*|%3D)([A-Za-z0-9_-]{8,})',
         caseSensitive: false,
       ).firstMatch(raw);
       final value = match?.group(1)?.trim();
@@ -836,6 +857,52 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
       }
     }
     return null;
+  }
+
+  /// 从 `login_ahpu.jsp` 落地 HTML 中提取前端 JS 跳转目标（优先默认学生分支）。
+  static List<Uri> extractJsRedirectUris(String html, Uri baseUri) {
+    if (html.isEmpty) return const [];
+    // 截断到手动表单登录回调之前，避免把失败/绑定回调中的 `/home/bindUserInfo` 当作自动跳转。
+    final loginFnIdx = html.indexOf('function login(');
+    final head = loginFnIdx > 0 ? html.substring(0, loginFnIdx) : html;
+    final seen = <String>{};
+    final results = <Uri>[];
+
+    void addCandidate(String? raw) {
+      final trimmed = raw?.trim() ?? '';
+      if (trimmed.isEmpty ||
+          trimmed.startsWith('javascript:') ||
+          trimmed.contains('bindUserInfo')) {
+        return;
+      }
+      final Uri resolved;
+      try {
+        resolved = baseUri.resolve(trimmed);
+      } on FormatException {
+        return;
+      }
+      if (resolved.scheme != 'http' && resolved.scheme != 'https') return;
+      final key = resolved.toString();
+      if (seen.add(key)) results.add(resolved);
+    }
+
+    // 优先提取 `else { if (true==true) { window.location = '...'; } }` 默认落地分支。
+    final defaultBranch = RegExp(
+      r'''else\s*\{\s*if\s*\(\s*true\s*==\s*true\s*\)\s*\{\s*(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]''',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(head);
+    addCandidate(defaultBranch?.group(1));
+
+    // 其次收集其余非拼接的 `window.location = '...'` / `location.replace('...')` 语句。
+    final general = RegExp(
+      r'''(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]\s*;|location\.replace\(\s*['"]([^'"]+)['"]\s*\)''',
+      caseSensitive: false,
+    );
+    for (final m in general.allMatches(head)) {
+      addCandidate(m.group(1) ?? m.group(2));
+    }
+    return results;
   }
 
   static String? _extractUidFromUri(Uri uri) {
@@ -863,15 +930,69 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
     final landed = await AhpuWebVpnSpec.landWithEnlinkFallback(
       transport,
       casLandingUri,
+      headers: _mobileHeaders,
     );
-    final extractedUid = extractYbUid(landed) ?? '';
+    var extractedUid = extractYbUid(landed) ?? '';
+    final inspectedPaths = <String>[];
+
+    // `login_ahpu.jsp` 可能通过前端 `window.location = '...'` 跳转到中间路由再 302 附带 `yb_uid`。
+    if (extractedUid.isEmpty && landed.data is String) {
+      var currentHtml = landed.data as String;
+      var currentBase = landed.realUri;
+      for (var hop = 0; hop < 2 && extractedUid.isEmpty; hop++) {
+        final candidates = extractJsRedirectUris(currentHtml, currentBase);
+        if (candidates.isEmpty) break;
+        Uri? nextToFetch;
+        for (final uri in candidates) {
+          inspectedPaths.add(uri.path);
+          final direct = _extractUidFromUri(uri);
+          if (direct != null && direct.isNotEmpty) {
+            extractedUid = direct;
+            break;
+          }
+          nextToFetch ??= uri;
+        }
+        if (extractedUid.isNotEmpty || nextToFetch == null) break;
+        final followed = await transport.get(
+          nextToFetch,
+          headers: _mobileHeaders,
+        );
+        extractedUid = extractYbUid(followed) ?? '';
+        if (extractedUid.isNotEmpty) break;
+        if (followed.data is String) {
+          currentHtml = followed.data as String;
+          currentBase = followed.realUri;
+        } else {
+          break;
+        }
+      }
+    }
+
+    if (extractedUid.isEmpty) {
+      throw PortalLoginError(
+        '第二课堂未返回有效的用户标识，请稍后重试',
+        code: 'second_class_uid_missing',
+        stage: 'second_class.establish',
+        context: {
+          'status_code': landed.statusCode,
+          'details': {
+            'landed_path': landed.realUri.path,
+            'js_redirect_paths': inspectedPaths,
+          },
+        },
+      );
+    }
+
     final bindRes = await transport.get(
       Uri.http(CampusHosts.secondClass, '/wxController/isUserBind', {
         'userno': '',
         'userId': extractedUid,
         'verify_request': '',
       }),
-      headers: {'Referer': 'http://${CampusHosts.secondClass}/yb/'},
+      headers: {
+        ..._mobileHeaders,
+        'Referer': 'http://${CampusHosts.secondClass}/yb/',
+      },
     );
     if ((bindRes.statusCode ?? 0) >= 400 || isGlobalAuthExpired(bindRes)) {
       throw PortalLoginError(

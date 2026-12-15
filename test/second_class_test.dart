@@ -76,6 +76,97 @@ void main() {
       expect(AhpuSecondClassSpec.extractYbUid(fromScript), 'uid_script_987654');
     });
 
+    test('login_ahpu.jsp 经中间 JS 跳转与 302 fragment 携带 yb_uid 时可完成建立会话', () async {
+      final seenUas = <String>[];
+      final cookieStore = PortalCookieStore(storage: _MemoryStorage());
+      final dio = Dio()
+        ..httpClientAdapter = _StubAdapter((options) {
+          seenUas.add('${options.headers['User-Agent'] ?? ''}');
+          final path = options.uri.path;
+          if (path.endsWith('/login_ahpu.jsp')) {
+            return ResponseBody.fromString(
+              '''
+<script>
+\$(function () {
+  var url = window.location.href;
+  if (url.indexOf("content") >= 0 && true==true){
+    window.location = '/wxController/ybBridge?type=' + type;
+    return;
+  }else {
+    if (true==true) {
+      window.location = '/wxController/ybBridge';
+      return;
+    } else {
+      window.location = '/home/main';
+      return;
+    }
+  }
+  function login(e) {
+    window.location.href = '/home/bindUserInfo?xh=' + userCode;
+  }
+});
+</script>
+''',
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/ybBridge')) {
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': [
+                  'http://${CampusHosts.secondClass}/yb/#/?veryfy_request=111&yb_uid=mock_redirect_uid_99&content=null&ver=6.7.0',
+                ],
+              },
+            );
+          }
+          if (path == '/yb/' || path == '/yb') {
+            return ResponseBody.fromString('<html><body>SPA</body></html>', 200);
+          }
+          if (path.endsWith('/wxController/isUserBind')) {
+            expect(options.queryParameters['userId'], 'mock_redirect_uid_99');
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'userId': 'mock_redirect_uid_99',
+                  'xh': '202512340001',
+                  'xm': '测试同学',
+                  'unread': 1,
+                },
+              }),
+              200,
+            );
+          }
+          return ResponseBody.fromString(
+            jsonEncode({'code': 200, 'msg': 'ok', 'data': const {}}),
+            200,
+          );
+        });
+      final transport = CampusTransport.fromDio(dio, cookieStore: cookieStore);
+      addTearDown(() => dio.close(force: true));
+
+      const spec = AhpuSecondClassSpec();
+      final session = await spec.establish(
+        transport,
+        Uri.parse('http://${CampusHosts.secondClass}/login_ahpu.jsp'),
+      );
+      expect(session.userId, 'mock_redirect_uid_99');
+      expect(session.studentId, '202512340001');
+      expect(seenUas.first, contains('Mobile'));
+    });
+
+    test('normalizeSecondClassCategory 兼容安工程三全六专活动类型标签', () {
+      expect(normalizeSecondClassCategory('活动类型-正'), '德');
+      expect(normalizeSecondClassCategory('活动类型-学'), '智');
+      expect(normalizeSecondClassCategory('活动类型-壮'), '体');
+      expect(normalizeSecondClassCategory('活动类型-乐'), '美');
+      expect(normalizeSecondClassCategory('活动类型-和'), '美');
+      expect(normalizeSecondClassCategory('活动类型-勤'), '劳');
+    });
+
     test('SecondClassApi 完整拉取总览、五育学分、活动详情与报名/取消并自动注入 userId', () async {
       final seenAuthParams = <String, String>{};
       final cookieStore = PortalCookieStore(storage: _MemoryStorage());

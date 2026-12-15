@@ -503,25 +503,41 @@ class SecondClassOverview {
   };
 }
 
-/// 归类「德/智/体/美/劳」五育标签，兼容「德育/思想政治」「智育/创新创业」等全称。
+/// 归类「德/智/体/美/劳」五育标签，兼容「德育/思想政治」及安工程「三全六专」（正/学/壮/乐/勤/和）命名。
 String normalizeSecondClassCategory(String raw) {
-  final text = raw.trim();
-  if (text.isEmpty) return '';
+  final cleaned = raw.trim().replaceFirst(RegExp(r'^活动类型[-—:\s]+'), '');
+  if (cleaned.isEmpty) return '';
   for (final key in kSecondClassCategories) {
-    if (text == key || text.startsWith(key)) return key;
+    if (cleaned == key || cleaned.startsWith(key)) return key;
   }
-  if (text.contains('思政') || text.contains('思想')) return '德';
-  if (text.contains('创新') || text.contains('学术') || text.contains('科技')) {
+  if (cleaned.contains('思政') || cleaned.contains('思想') || cleaned.startsWith('正')) {
+    return '德';
+  }
+  if (cleaned.contains('创新') ||
+      cleaned.contains('学术') ||
+      cleaned.contains('科技') ||
+      cleaned.startsWith('学')) {
     return '智';
   }
-  if (text.contains('体育') || text.contains('运动')) return '体';
-  if (text.contains('艺术') || text.contains('文化') || text.contains('美育')) {
+  if (cleaned.contains('体育') ||
+      cleaned.contains('运动') ||
+      cleaned.startsWith('壮')) {
+    return '体';
+  }
+  if (cleaned.contains('艺术') ||
+      cleaned.contains('文化') ||
+      cleaned.contains('美育') ||
+      cleaned.startsWith('乐') ||
+      cleaned.startsWith('和')) {
     return '美';
   }
-  if (text.contains('劳动') || text.contains('实践') || text.contains('志愿')) {
+  if (cleaned.contains('劳动') ||
+      cleaned.contains('实践') ||
+      cleaned.contains('志愿') ||
+      cleaned.startsWith('勤')) {
     return '劳';
   }
-  return text;
+  return cleaned;
 }
 
 /// 解析第二课堂接口常见时间格式（`yyyy-MM-dd HH:mm:ss` / `yyyy-MM-dd HH:mm` / ISO）。
