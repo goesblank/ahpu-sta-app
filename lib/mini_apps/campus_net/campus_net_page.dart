@@ -37,6 +37,7 @@ class _CampusNetPageState extends State<CampusNetPage> {
 
   WebViewController? _webController;
   Uri? _loadedUri;
+  int _loadedSessionId = -1;
 
   @override
   void initState() {
@@ -64,11 +65,15 @@ class _CampusNetPageState extends State<CampusNetPage> {
   void _onControllerChanged() {
     if (!mounted) return;
     final target = _controller.activePortalUri;
-    if (target != null && target != _loadedUri) {
+    final sessionId = _controller.portalSessionId;
+    if (target != null &&
+        (target != _loadedUri || sessionId != _loadedSessionId)) {
       _loadedUri = target;
+      _loadedSessionId = sessionId;
       unawaited(_loadPortalUri(target));
     } else if (target == null) {
       _loadedUri = null;
+      _loadedSessionId = -1;
     }
   }
 
@@ -104,9 +109,33 @@ class _CampusNetPageState extends State<CampusNetPage> {
               );
             }
           },
+          onWebResourceError: (err) {
+            _controller.handleWebError(
+              errorCode: err.errorCode,
+              description: err.description,
+              isMainFrame: err.isForMainFrame ?? true,
+              failedUri: err.url == null ? null : Uri.tryParse(err.url!),
+            );
+          },
+          onHttpError: (err) {
+            final status = err.response?.statusCode ?? 0;
+            final uri = err.request?.uri;
+            final isFavicon = uri?.path.toLowerCase().endsWith('/favicon.ico') ?? false;
+            if (status >= 400 && !isFavicon) {
+              _controller.handleWebError(
+                errorCode: status,
+                description: 'HTTP $status',
+                isMainFrame: false,
+                failedUri: uri,
+              );
+            }
+          },
         ),
       );
     _webController = created;
+    if (mounted) {
+      setState(() {});
+    }
     return created;
   }
 

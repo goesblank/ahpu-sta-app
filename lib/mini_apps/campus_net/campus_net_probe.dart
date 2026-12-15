@@ -66,17 +66,31 @@ class CampusNetProbe {
       final res = await (singleProbe?.call(uri) ?? _probeOnce(uri));
       if (res.isOnline || res.isCaptivePortal) {
         _log.debug(
-          'probe.result',
+          'probe.completed',
           fields: {
-            'kind': res.kind.name,
-            'status_code': res.statusCode,
-            'has_portal_uri': res.portalUri != null,
+            'stage': 'campus_net.probe',
+            'outcome': res.isOnline ? 'success' : 'captive_portal',
+            'status_code': ?res.statusCode,
+            'details': {
+              'probe_host': uri.host,
+              'kind': res.kind.name,
+              'portal_host': ?res.portalUri?.host,
+              'portal_path': ?res.portalUri?.path,
+            },
           },
         );
         return res;
       }
       last = res;
     }
+    _log.debug(
+      'probe.completed',
+      fields: {
+        'stage': 'campus_net.probe',
+        'outcome': 'unreachable',
+        'details': {'kind': last.kind.name, 'probe_count': _probeUrls.length},
+      },
+    );
     return last;
   }
 

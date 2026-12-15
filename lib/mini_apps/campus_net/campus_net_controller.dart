@@ -109,6 +109,7 @@ class CampusNetController extends ChangeNotifier {
   CampusNetPhase get phase => _phase;
   String get statusMessage => _statusMessage;
   Uri? get activePortalUri => _activePortalUri;
+  int get portalSessionId => _sessionToken;
   bool get forceRelogin => _forceRelogin;
   bool get showWebView => _showWebView;
   bool get isBusy => _phase.isBusy;
@@ -217,6 +218,20 @@ class CampusNetController extends ChangeNotifier {
       if (token != _sessionToken) return;
       _wifiStatus = status;
       _networkBound = status.bound;
+      _log.info(
+        'wifi.bind.completed',
+        fields: {
+          'stage': 'campus_net.wifi_bind',
+          'outcome': status.connected ? 'success' : 'failure',
+          'details': {
+            'connected': status.connected,
+            'bound': status.bound,
+            'captive_portal': status.captivePortal,
+            'validated': status.validated,
+            'force_relogin': forceRelogin,
+          },
+        },
+      );
 
       if (!status.connected) {
         await _releaseBinding();
@@ -250,6 +265,20 @@ class CampusNetController extends ChangeNotifier {
       _statusMessage = forceRelogin
           ? '正在打开校园网门户执行下线重连…'
           : '正在打开校园网认证门户并自动填表…';
+      _log.info(
+        'portal.open',
+        fields: {
+          'stage': 'campus_net.portal',
+          'outcome': 'started',
+          'details': {
+            'probe_kind': probeResult.kind.name,
+            'portal_scheme': targetUri.scheme,
+            'portal_host': targetUri.host,
+            'portal_path': targetUri.path,
+            'force_relogin': forceRelogin,
+          },
+        },
+      );
       _startTimeoutGuard(token);
       notifyListeners();
     } catch (error, stackTrace) {
@@ -276,7 +305,20 @@ class CampusNetController extends ChangeNotifier {
 
     final type = '${event['type'] ?? ''}'.trim();
     final message = '${event['message'] ?? ''}'.trim();
-    _log.debug('script.event', fields: {'type': type});
+    final pageHost = '${event['host'] ?? ''}'.trim();
+    final pagePath = '${event['path'] ?? ''}'.trim();
+    _log.debug(
+      'script.event',
+      fields: {
+        'stage': 'campus_net.script',
+        'details': {
+          'event_type': type,
+          'message': message,
+          if (pageHost.isNotEmpty) 'page_host': pageHost,
+          if (pagePath.isNotEmpty) 'page_path': pagePath,
+        },
+      },
+    );
 
     switch (type) {
       case 'progress':
@@ -321,6 +363,45 @@ class CampusNetController extends ChangeNotifier {
     }
   }
 
+  /// 处理内嵌认证网页的主文档资源/HTTP 加载异常，避免主入口不可达时死等超时。
+  void handleWebError({
+    required int errorCode,
+    required String description,
+    required bool isMainFrame,
+    Uri? failedUri,
+  }) {
+    _log.warning(
+      'webview.error',
+      fields: {
+        'stage': 'campus_net.webview',
+        'outcome': 'failure',
+        'reason_code': 'webview_load_failed',
+        'details': {
+          'error_code': errorCode,
+          'description': description,
+          'is_main_frame': isMainFrame,
+          'failed_scheme': ?failedUri?.scheme,
+          'failed_host': ?failedUri?.host,
+          'failed_path': ?failedUri?.path,
+        },
+      },
+    );
+    if (!isMainFrame || _phase != CampusNetPhase.authenticating) return;
+    if (!_triedFallbackPortal &&
+        _activePortalUri != CampusNetProbe.fallbackPortalUri) {
+      _triedFallbackPortal = true;
+      _activePortalUri = CampusNetProbe.fallbackPortalUri;
+      _statusMessage = '门户主入口加载异常，正在尝试备用入口…';
+      notifyListeners();
+      return;
+    }
+    _timeoutTimer?.cancel();
+    _phase = CampusNetPhase.needsManualAction;
+    _showWebView = true;
+    _statusMessage = '认证门户加载失败（$errorCode），请确认已连入校园网 Wi-Fi 后重试或手动操作';
+    notifyListeners();
+  }
+
   /// 用户在展开的网页中手动完成后，点击「验证网络状态」触发终验与解绑。
   Future<void> verifyManualCompletion() async {
     final token = _sessionToken;
@@ -344,6 +425,18 @@ class CampusNetController extends ChangeNotifier {
     _timeoutTimer?.cancel();
     _timeoutTimer = Timer(const Duration(seconds: 35), () {
       if (token != _sessionToken || !_phase.isBusy) return;
+      _log.warning(
+        'connect.timeout',
+        fields: {
+          'stage': 'campus_net.timeout',
+          'outcome': 'timeout',
+          'reason_code': 'campus_net_auth_timeout',
+          'details': {
+            'portal_host': ?_activePortalUri?.host,
+            'portal_path': ?_activePortalUri?.path,
+          },
+        },
+      );
       _phase = CampusNetPhase.needsManualAction;
       _showWebView = true;
       _statusMessage = '自动认证耗时较长，已展开门户网页，可查看状态或手动完成';

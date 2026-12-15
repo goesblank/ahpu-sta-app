@@ -65,6 +65,7 @@ class CampusWifiPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         try {
             cm.registerNetworkCallback(request, callback)
@@ -90,11 +91,19 @@ class CampusWifiPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun findBestWifiNetwork(): Pair<Network, NetworkCapabilities>? {
         val cm = connectivityManager ?: return null
         val candidates = LinkedHashSet<Network>()
         cm.activeNetwork?.let { candidates.add(it) }
         candidates.addAll(wifiNetworks)
+        try {
+            cm.allNetworks.forEach { candidates.add(it) }
+        } catch (_: SecurityException) {
+            // 权限受限时仅检查活跃网络与已回调 Wi-Fi。
+        } catch (_: RuntimeException) {
+            // 兼容部分机型系统异常。
+        }
 
         var fallback: Pair<Network, NetworkCapabilities>? = null
         for (network in candidates) {

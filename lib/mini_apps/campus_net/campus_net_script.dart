@@ -39,14 +39,19 @@ class CampusNetScript {
   const isPortalHost =
     host === cfg.defaultHost ||
     (cfg.extraHost && host === cfg.extraHost) ||
-    /\\/portal\\//i.test(location.pathname || '');
+    /\\/(?:e)?portal\\//i.test(location.pathname || '');
   if (!isPortalHost) return;
   window.__ahpuCampusNetRunning = true;
 
   function emit(type, message) {
     try {
       if (window.$jsChannelName && typeof window.$jsChannelName.postMessage === 'function') {
-        window.$jsChannelName.postMessage(JSON.stringify({ type: type, message: message || '' }));
+        window.$jsChannelName.postMessage(JSON.stringify({
+          type: type,
+          message: message || '',
+          host: location.hostname || '',
+          path: location.pathname || ''
+        }));
       }
     } catch (_) {}
   }

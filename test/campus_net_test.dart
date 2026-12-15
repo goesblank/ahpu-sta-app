@@ -75,6 +75,8 @@ void main() {
       expect(script, contains('"202512340001"'));
       expect(script, contains('中国电信'));
       expect(script, contains('"forceRelogin":true'));
+      expect(script, contains('(?:e)?portal'));
+      expect(kCampusCleartextHosts, contains(CampusHosts.campusNet));
     });
 
     test('CampusWifiBridge 在 Android 上正确桥接 getWifiStatus/bindToWifi/unbindNetwork', () async {
@@ -218,6 +220,44 @@ void main() {
       await controller.cancel();
       expect(controller.phase, CampusNetPhase.idle);
       expect(unbindCount, 1);
+    });
+
+    test('主文档加载错误时优先切换备用入口，备用仍失败则展开网页提示', () async {
+      final controller = CampusNetController.forTesting(
+        readConfig: () async => const CampusNetConfig(
+          username: '202512340001',
+          password: 'secret',
+        ),
+        bindToWifi: () async =>
+            const CampusWifiStatus(connected: true, bound: true),
+        probe: () async => CampusNetProbeResult(
+          kind: CampusNetProbeKind.captivePortal,
+          portalUri: CampusNetProbe.defaultPortalUri,
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.connect();
+      expect(controller.activePortalUri, CampusNetProbe.defaultPortalUri);
+
+      controller.handleWebError(
+        errorCode: -2,
+        description: 'ERR_NAME_NOT_RESOLVED',
+        isMainFrame: true,
+        failedUri: CampusNetProbe.defaultPortalUri,
+      );
+      expect(controller.activePortalUri, CampusNetProbe.fallbackPortalUri);
+      expect(controller.phase, CampusNetPhase.authenticating);
+
+      controller.handleWebError(
+        errorCode: -2,
+        description: 'ERR_NAME_NOT_RESOLVED',
+        isMainFrame: true,
+        failedUri: CampusNetProbe.fallbackPortalUri,
+      );
+      expect(controller.phase, CampusNetPhase.needsManualAction);
+      expect(controller.showWebView, isTrue);
+      expect(controller.statusMessage, contains('-2'));
     });
   });
 
