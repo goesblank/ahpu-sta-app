@@ -3,6 +3,7 @@ import 'academic/academic_manifest.dart';
 import 'bulletin/bulletin_manifest.dart';
 import 'calendar/calendar_manifest.dart';
 import 'campus_map/campus_map_manifest.dart';
+import 'campus_net/campus_net_manifest.dart';
 import 'chaoxing_work/chaoxing_work_manifest.dart';
 import 'electricity/electricity_manifest.dart';
 import 'library/library_manifest.dart';
@@ -27,6 +28,7 @@ final appRegistry = AppRegistry([
   examScheduleManifest,
   calendarManifest,
   campusMapManifest,
+  campusNetManifest,
   studentInfoManifest,
   academicManifest,
   scoreManifest,

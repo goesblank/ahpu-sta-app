@@ -26,8 +26,14 @@ const String _webVpnIvHex = '4341534232303231456e4c696e6b2121';
 // 自托管校园地图后端地址（默认留空，二期可接入自建静态/矢量瓦片源）
 const String _mapBaseUrlHex = '';
 
-// 仅支持明文 HTTP 的校内固定主机列表（逗号分隔后整体 hex 编码；Gradle 构建期同步写入 NSC）
-const String _cleartextHostsHex = '6964732e616870752e6564752e636e2c786a7778742e616870752e6564752e636e2c692e616870752e6564752e636e2c326e64632e616870752e6564752e636e2c747973662e616870752e6564752e636e2c79642e786a7778742e616870752e6564752e636e2c7778736d6172742e616870752e6564752e636e';
+// 仅支持明文 HTTP 的校内固定主机与校园网 204 连通性探测主机列表（逗号分隔后整体 hex 编码；Gradle 构建期同步写入 NSC）
+const String _cleartextHostsHex = '6964732e616870752e6564752e636e2c786a7778742e616870752e6564752e636e2c692e616870752e6564752e636e2c326e64632e616870752e6564752e636e2c747973662e616870752e6564752e636e2c79642e786a7778742e616870752e6564752e636e2c7778736d6172742e616870752e6564752e636e2c636f6e6e6563742e726f6d2e6d6975692e636f6d2c636f6e6e6563746976697479636865636b2e706c6174666f726d2e6869636c6f75642e636f6d';
+
+/// 校园网连通性检测与网关劫持捕获用的公开 HTTP 204 端点（不携带任何个人凭据或 Cookie）。
+const List<String> kCampusNetProbeUrls = [
+  'http://connect.rom.miui.com/generate_204',
+  'http://connectivitycheck.platform.hicloud.com/generate_204',
+];
 
 // 通行凭据导出用的内置 AES 密钥（16 个 ASCII 字符）
 const String _passkeyExportKeyHex = '41485055323032364b65795661756c74';
@@ -114,6 +120,9 @@ abstract final class CampusHosts {
 
   /// 安工程第二课堂系统主机（主机前缀 2ndc）。
   static final secondClass = '2ndc.$kCampusRootDomain';
+
+  /// 安工程校园网锐捷 SAM+ 认证门户主机（主机前缀 sam）。
+  static final campusNet = 'sam.$kCampusRootDomain';
 
   /// 兼容旧诊断分类映射：统一指向 WebVPN 网关。
   static final vpnController = webvpn;

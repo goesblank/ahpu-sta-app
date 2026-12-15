@@ -213,14 +213,15 @@ void main() {
     expect(find.text('移动教务'), findsOneWidget);
     expect(find.text('座位预约'), findsOneWidget);
     expect(find.text('校园地图'), findsOneWidget);
+    expect(find.text('校园网'), findsOneWidget);
     expect(find.text('首页'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
     expect(find.text('学习通作业'), findsOneWidget);
-    expect(find.byType(AppGridItem), findsNWidgets(11));
+    expect(find.byType(AppGridItem), findsNWidgets(12));
 
     await tester.tap(find.text('学习'));
     await tester.pumpAndSettle();
-    for (final label in const ['本学期', '学业概览', '成绩查询']) {
+    for (final label in const ['本学期', '学业概览', '成绩查询', '第二课堂学分']) {
       expect(find.text(label), findsOneWidget);
     }
 
