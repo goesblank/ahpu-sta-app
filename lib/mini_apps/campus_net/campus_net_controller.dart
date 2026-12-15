@@ -73,7 +73,7 @@ class CampusNetController extends ChangeNotifier {
 
   static Future<String?> _defaultPortalStudentId() async {
     final bundle = await PasskeyStore.read();
-    final id = bundle?.studentId.trim();
+    final id = bundle?.studentId?.trim();
     return (id == null || id.isEmpty) ? null : id;
   }
 

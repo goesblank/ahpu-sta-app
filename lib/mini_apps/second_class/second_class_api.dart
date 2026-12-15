@@ -419,10 +419,8 @@ class SecondClassApi {
         contentType: Headers.formUrlEncodedContentType,
         responseType: ResponseType.plain,
         extra: {
-          if (userIdParam != null)
-            AhpuSecondClassSpec.userIdParamExtraKey: userIdParam,
-          if (studentIdParam != null)
-            AhpuSecondClassSpec.studentIdParamExtraKey: studentIdParam,
+          AhpuSecondClassSpec.userIdParamExtraKey: ?userIdParam,
+          AhpuSecondClassSpec.studentIdParamExtraKey: ?studentIdParam,
         },
       ),
       idempotent: idempotent,

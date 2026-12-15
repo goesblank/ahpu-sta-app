@@ -37,16 +37,15 @@ class CampusNetProbe {
   CampusNetProbe({
     List<String>? probeUrls,
     Duration? timeout,
-    Future<CampusNetProbeResult> Function(Uri url)? singleProbe,
+    this.singleProbe,
   }) : _probeUrls = probeUrls ?? kCampusNetProbeUrls,
-       _timeout = timeout ?? const Duration(milliseconds: 2500),
-       _singleProbe = singleProbe;
+       _timeout = timeout ?? const Duration(milliseconds: 2500);
 
   static final _log = AppLog.logger('campus_net.probe');
 
   final List<String> _probeUrls;
   final Duration _timeout;
-  final Future<CampusNetProbeResult> Function(Uri url)? _singleProbe;
+  final Future<CampusNetProbeResult> Function(Uri url)? singleProbe;
 
   /// 安工程 SAM+ 官方主认证入口。
   static Uri get defaultPortalUri =>
@@ -64,7 +63,7 @@ class CampusNetProbe {
     for (final raw in _probeUrls) {
       final uri = Uri.tryParse(raw);
       if (uri == null) continue;
-      final res = await (_singleProbe?.call(uri) ?? _probeOnce(uri));
+      final res = await (singleProbe?.call(uri) ?? _probeOnce(uri));
       if (res.isOnline || res.isCaptivePortal) {
         _log.debug(
           'probe.result',

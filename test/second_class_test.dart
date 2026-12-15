@@ -237,7 +237,10 @@ void main() {
             200,
           );
         });
-      final transport = CampusTransport(dio: dio, cookieStore: cookieStore);
+      final transport = CampusTransport.fromDio(
+        dio,
+        cookieStore: cookieStore,
+      );
       final executor = SessionExecutor(
         transport: transport,
         cookieStore: cookieStore,

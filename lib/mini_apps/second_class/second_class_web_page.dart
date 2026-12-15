@@ -113,9 +113,10 @@ class _SecondClassWebViewPageState extends State<SecondClassWebViewPage> {
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        final navigator = Navigator.of(context);
         final active = _controller;
         if (active == null) {
-          Navigator.of(context).pop();
+          navigator.pop();
           return;
         }
         unawaited(() async {
@@ -124,7 +125,7 @@ class _SecondClassWebViewPageState extends State<SecondClassWebViewPage> {
             await _refreshBackState();
           } else if (mounted) {
             setState(() => _canGoBack = false);
-            Navigator.of(context).pop();
+            navigator.pop();
           }
         }());
       },

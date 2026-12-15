@@ -941,8 +941,8 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
         ...Map<String, dynamic>.from(options.data as Map),
         key: value,
       };
-    } else if (options.data == null) {
-      options.data = <String, dynamic>{key: value};
+    } else {
+      options.data ??= <String, dynamic>{key: value};
     }
   }
 
