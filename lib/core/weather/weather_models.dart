@@ -564,6 +564,84 @@ String? buildActivityWeatherHint({
   return null;
 }
 
+/// 为指定自然日构建桌面小组件克制版异常天气短提示；晴好天气返回 null。
+({String advisory, bool severe})? buildWidgetWeatherAdvisory({
+  required CampusWeatherSnapshot weather,
+  required DateTime date,
+  required DateTime now,
+}) {
+  final day = weather.dailyForDate(date);
+  if (day == null) return null;
+  final info = day.info;
+  final isToday =
+      date.year == now.year && date.month == now.month && date.day == now.day;
+  final isTomorrow =
+      date.year == now.add(const Duration(days: 1)).year &&
+      date.month == now.add(const Duration(days: 1)).month &&
+      date.day == now.add(const Duration(days: 1)).day;
+  final dayPrefix = isToday
+      ? '今日'
+      : isTomorrow
+      ? '明日'
+      : '${date.month}/${date.day}';
+  final range = '${day.tempMinC.round()}~${day.tempMaxC.round()}°';
+  if (day.precipitationProbabilityMax >= 45 || info.isPrecipitation) {
+    final label = info.isPrecipitation ? info.label : '有雨';
+    return (
+      advisory: '$dayPrefix$label $range · 记得带伞',
+      severe: info.isSevere || day.precipitationProbabilityMax >= 75,
+    );
+  }
+  if (day.windSpeedMaxKmh >= 40) {
+    return (advisory: '$dayPrefix大风 $range · 注意防风', severe: false);
+  }
+  if (day.tempMinC <= 4.0) {
+    return (advisory: '$dayPrefix低温 $range · 注意添衣', severe: day.tempMinC <= 0);
+  }
+  if (day.tempMaxC >= 35.0) {
+    return (advisory: '$dayPrefix高温 $range · 注意防暑', severe: true);
+  }
+  final prev = weather.dailyForDate(date.subtract(const Duration(days: 1)));
+  if (prev != null && prev.tempMaxC - day.tempMaxC >= 8.0) {
+    return (advisory: '$dayPrefix降温 $range · 注意添衣', severe: false);
+  }
+  return null;
+}
+
+/// 构造下发给 Android 桌面小组件的极简天气快照（未来 5 天，零多余字段）。
+Map<String, Object?> buildWidgetWeatherPayloadJson({
+  required CampusWeatherSnapshot weather,
+  required DateTime now,
+}) {
+  final days = <String, Map<String, Object?>>{};
+  for (final day in weather.daily.take(5)) {
+    final adv = buildWidgetWeatherAdvisory(
+      weather: weather,
+      date: day.date,
+      now: now,
+    );
+    final info = day.info;
+    days[_dateKey(day.date)] = {
+      'label': info.label,
+      'minTemp': day.tempMinC.round(),
+      'maxTemp': day.tempMaxC.round(),
+      'rainProb': day.precipitationProbabilityMax,
+      'precip': info.isPrecipitation || day.precipitationProbabilityMax >= 45,
+      'severe': adv?.severe ?? info.isSevere,
+      if (adv != null) 'advisory': adv.advisory,
+    };
+  }
+  return {
+    'campus': weather.campus.shortLabel,
+    'fetchedAt': weather.fetchedAt.millisecondsSinceEpoch,
+    'currentTemp': weather.currentTempC.round(),
+    'currentLabel': weather.currentInfo.label,
+    'currentPrecip': weather.currentInfo.isPrecipitation,
+    'currentSevere': weather.currentInfo.isSevere,
+    'days': days,
+  };
+}
+
 String _hhmm(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 

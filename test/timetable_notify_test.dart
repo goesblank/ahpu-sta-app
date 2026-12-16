@@ -94,7 +94,7 @@ void main() {
       }
     });
 
-    test('4×6 当周课表传递 week 尺寸', () async {
+    test('4×6 当周课表传递 week 尺寸，4×4 今明课表传递 dual 尺寸', () async {
       messenger.setMockMethodCallHandler(channel, (call) async {
         expect(call.method, 'pinWidget');
         expect(call.arguments, {'size': 'week'});
@@ -102,6 +102,16 @@ void main() {
       });
       expect(
         await bridge.pinWidget(size: WidgetPinSize.week),
+        WidgetPinResult.requested,
+      );
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'pinWidget');
+        expect(call.arguments, {'size': 'dual'});
+        return WidgetPinResult.requested.name;
+      });
+      expect(
+        await bridge.pinWidget(size: WidgetPinSize.dual),
         WidgetPinResult.requested,
       );
     });

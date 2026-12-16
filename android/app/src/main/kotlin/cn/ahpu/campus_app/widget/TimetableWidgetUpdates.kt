@@ -9,10 +9,11 @@ import android.content.Intent
 import cn.ahpu.campus_app.NotifyStore
 import cn.ahpu.campus_app.TimetableWeekWidgetProvider
 import cn.ahpu.campus_app.TimetableWidget2x2Provider
+import cn.ahpu.campus_app.TimetableWidget4x4Provider
 import cn.ahpu.campus_app.TimetableWidgetProvider
 import java.util.Calendar
 
-/** 三种尺寸共用刷新闹钟；周组件按自身渲染输入决定是否需要全量更新。 */
+/** 四种尺寸共用刷新闹钟；周组件按自身渲染输入决定是否需要全量更新。 */
 internal object TimetableWidgetUpdates {
     const val ACTION_TICK = "cn.ahpu.campus_app.WIDGET_TICK"
     const val ACTION_REFRESH = "cn.ahpu.campus_app.WIDGET_REFRESH"
@@ -20,6 +21,7 @@ internal object TimetableWidgetUpdates {
     private val receivers = listOf(
         TimetableWidgetProvider::class.java,
         TimetableWidget2x2Provider::class.java,
+        TimetableWidget4x4Provider::class.java,
         TimetableWeekWidgetProvider::class.java,
     )
 
@@ -71,7 +73,7 @@ internal object TimetableWidgetUpdates {
             alarm.cancel(pending)
             return
         }
-        val hasDailyWidgets = receivers.take(2).any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+        val hasDailyWidgets = receivers.take(3).any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
         val at = nextRefresh(TimetableWidgetData.read(context), hasDailyWidgets) + 50L
         try {
             if (NotifyStore.canExact(context)) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)

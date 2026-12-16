@@ -278,6 +278,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
 
+    await tester.tap(find.text('4×4 今明'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tt_widget_preview_4x4')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tt_settings_widget_pin')));
+    await tester.pumpAndSettle();
+    expect(find.text('添加「今明课表」'), findsOneWidget);
+    await tester.drag(find.byType(BottomSheet), const Offset(0, 700));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+
     // 重置树回到设置页进入保活引导页
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

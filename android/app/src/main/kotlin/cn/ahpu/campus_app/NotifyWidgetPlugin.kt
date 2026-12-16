@@ -277,6 +277,7 @@ class NotifyWidgetPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
         if (!mgr.isRequestPinAppWidgetSupported) return manual
         val provider = when (size) {
             "week" -> TimetableWeekWidgetProvider::class.java
+            "dual" -> TimetableWidget4x4Provider::class.java
             "square" -> TimetableWidget2x2Provider::class.java
             "wide" -> TimetableWidgetProvider::class.java
             else -> if (square) TimetableWidget2x2Provider::class.java

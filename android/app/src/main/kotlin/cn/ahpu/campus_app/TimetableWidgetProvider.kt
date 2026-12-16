@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import cn.ahpu.campus_app.widget.TimetableWeekWidgetRuntime
+import cn.ahpu.campus_app.widget.TimetableWidget4x4Runtime
 import cn.ahpu.campus_app.widget.TimetableWidgetRuntime
 import cn.ahpu.campus_app.widget.TimetableWidgetUpdates
 
@@ -25,6 +26,8 @@ open class TimetableWidgetProvider : AppWidgetProvider() {
                         manager.getAppWidgetIds(ComponentName(app, TimetableWidgetProvider::class.java)), false)
                     TimetableWidgetRuntime.render(app, manager,
                         manager.getAppWidgetIds(ComponentName(app, TimetableWidget2x2Provider::class.java)), true)
+                    TimetableWidget4x4Runtime.render(app, manager,
+                        manager.getAppWidgetIds(ComponentName(app, TimetableWidget4x4Provider::class.java)))
                     TimetableWeekWidgetRuntime.render(app, manager,
                         manager.getAppWidgetIds(ComponentName(app, TimetableWeekWidgetProvider::class.java)))
                     TimetableWidgetUpdates.schedule(app)

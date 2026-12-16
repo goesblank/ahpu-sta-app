@@ -85,7 +85,9 @@ internal class TimetableWeekWidgetContent(
         val title = context.getString(R.string.wg_week_label)
         val nextTitle = context.getString(R.string.wg_week_next_label)
         val titles = if (canFlip) listOf(title, nextTitle) else listOf(title)
-        val numberLabels = listOf(current.weekLabel, next?.weekLabel.orEmpty()).filter { it.isNotEmpty() }
+        val currentHeaderLabel = listOf(current.weekLabel, snapshot.weatherTag.orEmpty())
+            .filter { it.isNotEmpty() }.joinToString(" · ")
+        val numberLabels = listOf(currentHeaderLabel, next?.weekLabel.orEmpty()).filter { it.isNotEmpty() }
         // 跟 XML 的标题内距和按钮宽度一致，尺寸预算扣掉它们后再按像素测字。
         val textWidth = pixels.width - pixels.dp(18f) - pixels.dp(8f) - pixels.dp(4f) -
             pixels.dp(44f) * (if (canFlip) 2 else 1)

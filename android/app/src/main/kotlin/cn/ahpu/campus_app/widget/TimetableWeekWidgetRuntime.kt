@@ -43,7 +43,7 @@ internal object TimetableWeekWidgetRuntime {
         // 忽略本次读取的毫秒时刻：共享倒计时闹钟不应重建没有变动的周课表。
         val dataKey = renderKey(listOf(
             LAYOUT_VERSION, NotifyStore.today(snapshot.now), snapshot.state, snapshot.termStartMissing,
-            snapshot.reason, snapshot.hasIndependentLocalData, snapshot.preferences, snapshot.periods, current, next,
+            snapshot.reason, snapshot.hasIndependentLocalData, snapshot.weatherTag, snapshot.preferences, snapshot.periods, current, next,
             config.uiMode and Configuration.UI_MODE_NIGHT_MASK, config.densityDpi, config.fontScale,
             config.locales.toLanguageTags(),
             AppIconStore.currentLauncherComponent(context),
@@ -63,7 +63,9 @@ internal object TimetableWeekWidgetRuntime {
             onMain {
                 // 布局生成期间的点击已经更新内存选中态，不能被旧快照覆盖。
                 val showNext = (frames[id] ?: stored)?.showNext == true && nextPlan != null
-                val frame = RenderedWeeks(key, currentPlan.weekLabel, nextPlan?.weekLabel, showNext)
+                val currentHeaderLabel = listOf(currentPlan.weekLabel, snapshot.weatherTag.orEmpty())
+                    .filter { it.isNotEmpty() }.joinToString(" · ")
+                val frame = RenderedWeeks(key, currentHeaderLabel, nextPlan?.weekLabel, showNext)
                 views.applyWeekSelection(context, showNext, frame.selectedLabel)
                 Trace.beginSection("npp.week.publishFull")
                 try {

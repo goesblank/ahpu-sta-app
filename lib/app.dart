@@ -30,6 +30,7 @@ import 'mini_apps/timetable/timetable_change_alert.dart';
 import 'mini_apps/timetable/timetable_controller.dart';
 import 'mini_apps/timetable/timetable_lifecycle.dart';
 import 'mini_apps/timetable/timetable_notify_bridge.dart';
+import 'mini_apps/timetable/timetable_notify_service.dart';
 import 'mini_apps/timetable/timetable_week_classes.dart';
 import 'router.dart';
 import 'shell/privacy/privacy_policy_page.dart';
@@ -149,8 +150,10 @@ class _AhpuAppState extends State<AhpuApp> with WidgetsBindingObserver {
     fetchPuCalendarEntries ??=
         SecondClassController.instance.fetchUpcomingCalendarEntries;
     applyPuCalendarEntries ??= TimetableController.instance.replacePuEvents;
-    onCampusWeatherUpdated ??= () =>
-        unawaited(TimetableController.instance.updateNextDayReminder());
+    onCampusWeatherUpdated ??= () {
+      unawaited(TimetableController.instance.updateNextDayReminder());
+      unawaited(TimetableNotifyService.instance.reschedule());
+    };
     AppThemeMode.instance.load();
     AppPredictiveBack.instance.load();
     AppBackAnimationSpeed.instance.load();

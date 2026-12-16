@@ -91,6 +91,7 @@ internal data class WeekSnapshot(
     val termStartMissing: Boolean = false,
     val reason: String = "",
     val hasIndependentLocalData: Boolean = false,
+    val weatherTag: String? = null,
 ) {
     fun displayWeek(offset: Int = 0): WeekBlock? {
         // 本地课程在未设置开学日时沿用 App 网格的第 1 周。
@@ -210,6 +211,8 @@ internal object TimetableWeekWidgetData {
                     )
                 }
             }
+            val weatherTag = TimetableWidgetData.parseWeather(root.optJSONObject("weather"), now)
+                ?.compactTodayTag(now)
             WeekSnapshot(
                 now = now,
                 preferences = preferences,
@@ -220,6 +223,7 @@ internal object TimetableWeekWidgetData {
                 termStartMissing = week.optBoolean("termStartMissing", false),
                 reason = source.reason,
                 hasIndependentLocalData = source.hasIndependentLocalData,
+                weatherTag = weatherTag,
             )
         } catch (_: Exception) {
             WeekSnapshot(now)

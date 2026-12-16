@@ -10,6 +10,7 @@ import '../../core/app_snack_bar.dart';
 import '../../core/colors.dart';
 import '../../core/ui/app_bottom_sheet.dart';
 import '../../core/ui/miuix_dialog.dart';
+import '../../core/weather/weather_controller.dart';
 import 'timetable_appearance_page.dart';
 import 'timetable_change_log_page.dart';
 import 'timetable_colors.dart';
@@ -835,6 +836,7 @@ class _TimetableWidgetSettingsPageState
     final a = widget.actions ?? ReminderActions(controller: c);
     final week = _size == WidgetPinSize.week;
     final square = _size == WidgetPinSize.square;
+    final dual = _size == WidgetPinSize.dual;
     return _SettingsSubpage(
       title: TtSettingsText.widgetCard,
       controller: c,
@@ -846,6 +848,7 @@ class _TimetableWidgetSettingsPageState
           value: switch (_size) {
             WidgetPinSize.wide => '4×2',
             WidgetPinSize.square => '2×2',
+            WidgetPinSize.dual => '4×4',
             WidgetPinSize.week => '4×6',
           },
           showChevron: true,
@@ -857,29 +860,26 @@ class _TimetableWidgetSettingsPageState
             children: [
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: SegmentedButton<WidgetPinSize>(
+                child: Wrap(
                   key: const Key('tt_settings_widget_size'),
-                  segments: const [
-                    ButtonSegment(
-                      value: WidgetPinSize.square,
-                      label: Text('2×2 日课表'),
-                    ),
-                    ButtonSegment(
-                      value: WidgetPinSize.wide,
-                      label: Text('4×2 日课表'),
-                    ),
-                    ButtonSegment(
-                      value: WidgetPinSize.week,
-                      label: Text('4×6 周课表'),
-                    ),
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in const [
+                      (WidgetPinSize.square, '2×2 日课表'),
+                      (WidgetPinSize.wide, '4×2 日课表'),
+                      (WidgetPinSize.dual, '4×4 今明'),
+                      (WidgetPinSize.week, '4×6 周课表'),
+                    ])
+                      ChoiceChip(
+                        label: Text(item.$2),
+                        selected: _size == item.$1,
+                        onSelected: (_) => setState(() => _size = item.$1),
+                      ),
                   ],
-                  selected: {_size},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (value) =>
-                      setState(() => _size = value.single),
                 ),
               ),
-              if (!week)
+              if (!week && !dual)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                   child: Wrap(
@@ -2242,6 +2242,12 @@ class _WidgetSettingsPreview extends StatelessWidget {
                   now: DateTime.now(),
                 );
               }
+              if (size == WidgetPinSize.dual) {
+                return _DualWidgetSettingsPreview(
+                  settings: settings,
+                  weatherEnabled: WeatherController.instance.enabled,
+                );
+              }
               final width = constraints.maxWidth
                   .clamp(0.0, square ? 160.0 : 320.0)
                   .toDouble();
@@ -2753,6 +2759,226 @@ class _ReminderCardState extends State<_ReminderCard>
           onTap: _openGuide,
         ),
       ],
+    );
+  }
+}
+
+/// 4×4「今明课表」并排双栏预览：示例内容展示左右两栏课程与克制版天气联动。
+class _DualWidgetSettingsPreview extends StatelessWidget {
+  const _DualWidgetSettingsPreview({
+    required this.settings,
+    required this.weatherEnabled,
+  });
+
+  final TimetableSettings settings;
+  final bool weatherEnabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TimetableTheme.colorsOf(context);
+    final accent = TimetableTheme.settingsAccentText(context);
+
+    Widget miniCourse({
+      required String name,
+      required String nodes,
+      required String time,
+      required String room,
+      required String teacher,
+      required Color barColor,
+    }) {
+      final sub = [
+        if (settings.widgetShowPeriod) nodes,
+        time,
+      ].where((s) => s.isNotEmpty).join(' · ');
+      final meta = [
+        if (settings.widgetShowLocation) room,
+        if (settings.widgetShowTeacher) teacher,
+      ].where((s) => s.isNotEmpty).join(' · ');
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        decoration: BoxDecoration(
+          color: colors.pageBg,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: 3,
+                decoration: BoxDecoration(
+                  color: barColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: colors.titleText,
+                      ),
+                    ),
+                    if (sub.isNotEmpty)
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 9, color: colors.labelText),
+                      ),
+                    if (meta.isNotEmpty)
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 9, color: colors.labelText),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget column({
+      required String dayLabel,
+      required String dateLabel,
+      required String weatherTag,
+      required List<Widget> items,
+    }) {
+      return Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$dayLabel $dateLabel 第 16 周',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: colors.titleText,
+              ),
+            ),
+            if (weatherEnabled) ...[
+              const SizedBox(height: 2),
+              Text(
+                weatherTag,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 9, color: colors.labelText),
+              ),
+            ],
+            const SizedBox(height: 6),
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: 5),
+              items[i],
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Container(
+          key: const Key('tt_widget_preview_4x4'),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: colors.divider),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    column(
+                      dayLabel: '今天',
+                      dateLabel: '12.16 周三',
+                      weatherTag: '小雨 8~15°',
+                      items: [
+                        miniCourse(
+                          name: '高等数学 A',
+                          nodes: '1-2节',
+                          time: '08:00–09:35',
+                          room: 'A101',
+                          teacher: '张老师',
+                          barColor: accent,
+                        ),
+                        miniCourse(
+                          name: '大学英语',
+                          nodes: '3-4节',
+                          time: '09:55–11:30',
+                          room: 'C102',
+                          teacher: '李老师',
+                          barColor: const Color(0xFF00A870),
+                        ),
+                      ],
+                    ),
+                    Container(
+                      width: 1,
+                      margin: const EdgeInsets.symmetric(horizontal: 8),
+                      color: colors.divider,
+                    ),
+                    column(
+                      dayLabel: '明天',
+                      dateLabel: '12.17 周四',
+                      weatherTag: '晴 6~17°',
+                      items: [
+                        miniCourse(
+                          name: '数据结构',
+                          nodes: '1-2节',
+                          time: '08:00–09:35',
+                          room: 'X512',
+                          teacher: '王老师',
+                          barColor: const Color(0xFFFF8F1F),
+                        ),
+                        miniCourse(
+                          name: '线性代数',
+                          nodes: '6-7节',
+                          time: '14:30–16:05',
+                          room: '5J105',
+                          teacher: '赵老师',
+                          barColor: const Color(0xFF7B61FF),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (weatherEnabled) ...[
+                const SizedBox(height: 8),
+                Divider(height: 1, color: colors.divider),
+                const SizedBox(height: 5),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '今日小雨 8~15° · 记得带伞',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 9, color: accent),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

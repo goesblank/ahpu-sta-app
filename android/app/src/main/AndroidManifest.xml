@@ -223,6 +223,18 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_timetable_2x2_info"/>
         </receiver>
+        <!-- 4×4 今明课表（左右并排显示今天与明天课程及轻量天气联动）。 -->
+        <receiver
+            android:name=".TimetableWidget4x4Provider"
+            android:exported="true"
+            android:label="@string/wg_4x4_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_timetable_4x4_info"/>
+        </receiver>
         <!-- 4×6 当周课表共用刷新广播，翻周只更新当前实例。 -->
         <receiver
             android:name=".TimetableWeekWidgetProvider"

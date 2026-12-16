@@ -360,12 +360,29 @@ private fun TimetableCard(data: WidgetSnapshot, square: Boolean, modifier: Glanc
 private fun Header(data: WidgetSnapshot, square: Boolean, shown: Int, modifier: GlanceModifier) {
     val calendar = Calendar.getInstance().apply { timeInMillis = data.now }
     val weekdays = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+    val weather = data.weather
+    val todayKey = NotifyStore.today(data.now)
+    val weatherTag = if (!square) {
+        weather?.compactTodayTag(data.now)
+    } else if (weather != null && weather.isTodayPrecip(todayKey)) {
+        "${weather.currentLabel}${weather.currentTemp}°"
+    } else {
+        null
+    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Label(if (square) "我的课表" else "今日课表", if (square) 11f else 12f, R.color.wg_t2,
             modifier = GlanceModifier.defaultWeight())
+        if (!weatherTag.isNullOrBlank()) {
+            Label(
+                weatherTag,
+                10f,
+                if (weather?.isTodayPrecip(todayKey) == true) R.color.wg_acc else R.color.wg_t3,
+                modifier = GlanceModifier.padding(start = 4.dp),
+            )
+        }
         val hidden = data.pending.size - shown
         if (!square && data.usable && data.preferences.showCount && hidden > 0) {
-            Label("+$hidden", 12f, R.color.wg_link, modifier = GlanceModifier.padding(start = 8.dp))
+            Label("+$hidden", 12f, R.color.wg_link, modifier = GlanceModifier.padding(start = 6.dp))
         }
         Label("${calendar.get(Calendar.MONTH) + 1}/${calendar.get(Calendar.DAY_OF_MONTH)}",
             if (square) 10f else 11f, R.color.wg_t2, modifier = GlanceModifier.padding(start = 4.dp))

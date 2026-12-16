@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Brightness, Color;
 
 import '../../core/logging/app_log.dart';
+import '../../core/weather/weather_controller.dart';
 import 'timetable_controller.dart';
 import 'timetable_course_color.dart';
 import 'timetable_models.dart';
@@ -477,6 +478,10 @@ class TimetableNotifyService {
         if (bgLight.useWakeupStyle) 'useWakeupStyle': true,
       };
     }
+    if (WeatherController.instance.buildWidgetWeatherPayload(now: now)
+        case final weather?) {
+      payload['weather'] = weather;
+    }
     return payload;
   }
 
@@ -523,6 +528,7 @@ class TimetableNotifyService {
       _ctl.hasReminderScheduleSource,
       synced,
       _lastSyncFailed,
+      WeatherController.instance.reminderInputKey,
     );
   }
 

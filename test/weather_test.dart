@@ -438,5 +438,52 @@ void main() {
       expect(find.byKey(const Key('home_weather_tip')), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    test('buildWidgetWeatherPayloadJson 仅对异常天气输出短提示，晴好留空且关闭开关返回 null', () {
+      final now = DateTime(2026, 10, 20, 10, 0);
+      final calm = _sampleWeather(
+        campus: CampusZone.main,
+        rainProb: 10,
+        tomorrowCode: 0,
+        tomorrowRainProb: 5,
+      );
+      final calmPayload = buildWidgetWeatherPayloadJson(
+        weather: calm,
+        now: now,
+      );
+      expect(calmPayload['campus'], '本部');
+      expect(calmPayload['currentLabel'], '晴');
+      final calmDays = calmPayload['days'] as Map<String, Map<String, Object?>>;
+      expect(calmDays['2026-10-20']?['advisory'], isNull);
+      expect(calmDays['2026-10-21']?['advisory'], isNull);
+
+      final rainy = _sampleWeather(
+        campus: CampusZone.iec,
+        tomorrowCode: 61,
+        tomorrowRainProb: 75,
+      );
+      final rainyPayload = buildWidgetWeatherPayloadJson(
+        weather: rainy,
+        now: now,
+      );
+      final rainyDays =
+          rainyPayload['days'] as Map<String, Map<String, Object?>>;
+      expect(rainyDays['2026-10-21']?['advisory'], contains('明日小雨'));
+      expect(rainyDays['2026-10-21']?['advisory'], contains('带伞'));
+
+      final ctl = WeatherController.forTesting(
+        fetchForecast: (z) async => rainy,
+        now: () => now,
+      );
+      addTearDown(ctl.dispose);
+      ctl.debugSetState(enabled: true, campus: CampusZone.iec, snapshot: rainy);
+      expect(ctl.buildWidgetWeatherPayload(now: now), isNotNull);
+      ctl.debugSetState(
+        enabled: false,
+        campus: CampusZone.iec,
+        snapshot: rainy,
+      );
+      expect(ctl.buildWidgetWeatherPayload(now: now), isNull);
+    });
   });
 }

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 今明课表 4×4：左右并排双栏（今天 | 明天）与顶部日期周次示意。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="256dp"
+    android:height="256dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:fillColor="@color/wg_bg"
+        android:pathData="M20,0h216q20,0 20,20v216q0,20 -20,20H20q-20,0 -20,-20V20q0,-20 20,-20z" />
+    <!-- 中间细分隔线 -->
+    <path
+        android:fillColor="@color/wg_divider"
+        android:pathData="M127.5,16h1v224h-1z" />
+    <!-- 左右顶部日期标题 -->
+    <path
+        android:fillColor="@color/wg_t1"
+        android:pathData="M14,18h86v6H14z M138,18h86v6H138z" />
+    <path
+        android:fillColor="@color/wg_t3"
+        android:pathData="M14,29h48v4H14z M138,29h48v4H138z" />
+    <!-- 左栏两张课程卡 -->
+    <path
+        android:fillColor="@color/wg_chip"
+        android:pathData="M22,42h90q8,0 8,8v36q0,8 -8,8H22q-8,0 -8,-8V50q0,-8 8,-8z M22,102h90q8,0 8,8v36q0,8 -8,8H22q-8,0 -8,-8V110q0,-8 8,-8z" />
+    <path
+        android:fillColor="@color/wg_acc"
+        android:pathData="M20,48q2,0 2,2v36q0,2 -2,2t-2,-2V50q0,-2 2,-2z M20,108q2,0 2,2v36q0,2 -2,2t-2,-2V110q0,-2 2,-2z" />
+    <path
+        android:fillColor="@color/wg_t1"
+        android:pathData="M28,50h68v6H28z M28,110h58v6H28z" />
+    <path
+        android:fillColor="@color/wg_t3"
+        android:pathData="M28,62h54v4H28z M28,72h42v4H28z M28,122h54v4H28z M28,132h40v4H28z" />
+    <!-- 右栏两张课程卡 -->
+    <path
+        android:fillColor="@color/wg_chip"
+        android:pathData="M146,42h88q8,0 8,8v36q0,8 -8,8H146q-8,0 -8,-8V50q0,-8 8,-8z M146,102h88q8,0 8,8v36q0,8 -8,8H146q-8,0 -8,-8V110q0,-8 8,-8z" />
+    <path
+        android:fillColor="@color/wg_weekday"
+        android:pathData="M144,48q2,0 2,2v36q0,2 -2,2t-2,-2V50q0,-2 2,-2z M144,108q2,0 2,2v36q0,2 -2,2t-2,-2V110q0,-2 2,-2z" />
+    <path
+        android:fillColor="@color/wg_t1"
+        android:pathData="M152,50h62v6H152z M152,110h68v6H152z" />
+    <path
+        android:fillColor="@color/wg_t3"
+        android:pathData="M152,62h52v4H152z M152,72h38v4H152z M152,122h52v4H152z M152,132h44v4H152z" />
+</vector>

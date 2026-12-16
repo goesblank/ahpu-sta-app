@@ -199,6 +199,13 @@ class WeatherController extends ChangeNotifier {
     return map;
   }
 
+  /// 构造供桌面小组件使用的轻量天气快照；关闭开关或无缓存时返回 null。
+  Map<String, Object?>? buildWidgetWeatherPayload({DateTime? now}) {
+    final snap = current;
+    if (snap == null) return null;
+    return buildWidgetWeatherPayloadJson(weather: snap, now: now ?? _now());
+  }
+
   /// 测试用：直接写入内存天气状态并重置启动标记。
   @visibleForTesting
   void debugSetState({

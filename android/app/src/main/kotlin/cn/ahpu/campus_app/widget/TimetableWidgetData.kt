@@ -82,7 +82,70 @@ internal data class WidgetDay(
     val date: String,
     val courses: List<WidgetCourse>,
     val tomorrowFirst: WidgetCourse?,
+    val week: Int? = null,
 )
+
+/** 单日校园天气精简摘要（仅由 Dart 端在开启天气开关时注入）。 */
+internal data class WidgetWeatherDay(
+    val label: String,
+    val minTemp: Int,
+    val maxTemp: Int,
+    val rainProb: Int,
+    val precip: Boolean,
+    val severe: Boolean,
+    val advisory: String,
+)
+
+/** 桌面小组件轻量天气快照（过期 36 小时后自动静默隐藏）。 */
+internal data class WidgetWeather(
+    val campus: String,
+    val fetchedAt: Long,
+    val currentTemp: Int,
+    val currentLabel: String,
+    val currentPrecip: Boolean,
+    val currentSevere: Boolean,
+    val days: Map<String, WidgetWeatherDay>,
+) {
+    /** 优先展示 6 小时内实况温度天气，否则回落到当日预报温度区间。 */
+    fun todayTag(now: Long): String? {
+        val todayKey = NotifyStore.today(now)
+        val fresh = fetchedAt > 0L && now - fetchedAt <= 6L * 60 * 60 * 1000L
+        if (fresh && currentLabel.isNotBlank()) return "$currentLabel ${currentTemp}°"
+        return dayTag(todayKey)
+    }
+
+    /** 4×2 / 4×6 顶栏使用的极简实况或当日天气标签。 */
+    fun compactTodayTag(now: Long): String? {
+        val todayKey = NotifyStore.today(now)
+        val fresh = fetchedAt > 0L && now - fetchedAt <= 6L * 60 * 60 * 1000L
+        if (fresh && currentLabel.isNotBlank()) return "$currentLabel ${currentTemp}°"
+        val day = days[todayKey] ?: return null
+        return if (day.label.isNotBlank()) "${day.label} ${day.minTemp}~${day.maxTemp}°" else null
+    }
+
+    /** 指定自然日的轻量天气标签（如「晴 6~17°」）。 */
+    fun dayTag(dateKey: String): String? {
+        val day = days[dateKey] ?: return null
+        if (day.label.isBlank()) return null
+        return "${day.label} ${day.minTemp}~${day.maxTemp}°"
+    }
+
+    fun isTodayPrecip(todayKey: String): Boolean =
+        currentPrecip || days[todayKey]?.precip == true
+
+    /** 仅在今明存在异常天气时返回单行出行提示与严重标记；晴好天气返回 null。 */
+    fun advisoryFor(todayKey: String, tomorrowKey: String): Pair<String, Boolean>? {
+        val todayDay = days[todayKey]
+        if (todayDay != null && todayDay.advisory.isNotBlank()) {
+            return todayDay.advisory to todayDay.severe
+        }
+        val tomorrowDay = days[tomorrowKey]
+        if (tomorrowDay != null && tomorrowDay.advisory.isNotBlank()) {
+            return tomorrowDay.advisory to tomorrowDay.severe
+        }
+        return null
+    }
+}
 
 /** 随色卡或自定义背景同步给 2×2 / 4×2 桌面的卡片背景颜色。 */
 internal data class WidgetTheme(
@@ -109,8 +172,16 @@ internal data class WidgetSnapshot(
     val reason: String = "",
     val jwxtExpiresAt: Long? = null,
     val widgetTheme: WidgetTheme? = null,
+    val weather: WidgetWeather? = null,
 ) {
     val today: WidgetDay? get() = days.firstOrNull { it.date == NotifyStore.today(now) }
+    val tomorrowDay: WidgetDay? get() {
+        val date = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        return days.firstOrNull { it.date == NotifyStore.today(date) }
+    }
     val pending: List<WidgetCourse> get() = today?.courses.orEmpty().filter { it.end > now }
     val usable: Boolean get() = today != null && (state == "ok" || state == "loadFailed" && hasCache)
     val tomorrow: WidgetCourse? get() {
@@ -189,7 +260,8 @@ internal object TimetableWidgetData {
                         else root.optJSONObject("tomorrowFirst")
                     val first = if (tomorrow != null && !source.isVisible(tomorrow))
                         course(day.optJSONObject("localTomorrowFirst")) else course(tomorrow)
-                    add(WidgetDay(day.optString("date"), courses, first))
+                    val weekNum = day.optInt("week", 0).takeIf { it > 0 }
+                    add(WidgetDay(day.optString("date"), courses, first, weekNum))
                 }
             }
             val themeObj = root.optJSONObject("widgetTheme")
@@ -208,6 +280,7 @@ internal object TimetableWidgetData {
                     null
                 }
             }
+            val weather = parseWeather(root.optJSONObject("weather"), now)
             WidgetSnapshot(
                 now = now,
                 preferences = preferences,
@@ -217,10 +290,50 @@ internal object TimetableWidgetData {
                 reason = source.reason,
                 jwxtExpiresAt = source.jwxtExpiresAt,
                 widgetTheme = widgetTheme,
+                weather = weather,
             )
         } catch (_: Exception) {
             WidgetSnapshot(now)
         }
     }
+
+    internal fun parseWeather(obj: JSONObject?, now: Long): WidgetWeather? {
+        if (obj == null) return null
+        val fetchedAt = obj.optLong("fetchedAt", 0L)
+        if (fetchedAt > 0L && now - fetchedAt > WEATHER_STALE_MS) return null
+        val daysObj = obj.optJSONObject("days")
+        val days = buildMap<String, WidgetWeatherDay> {
+            val keys = daysObj?.keys() ?: return@buildMap
+            while (keys.hasNext()) {
+                val dateKey = keys.next()
+                val d = daysObj.optJSONObject(dateKey) ?: continue
+                put(
+                    dateKey,
+                    WidgetWeatherDay(
+                        label = d.optString("label", "").trim(),
+                        minTemp = d.optInt("minTemp", 0),
+                        maxTemp = d.optInt("maxTemp", 0),
+                        rainProb = d.optInt("rainProb", 0),
+                        precip = d.optBoolean("precip", false),
+                        severe = d.optBoolean("severe", false),
+                        advisory = d.optString("advisory", "").trim(),
+                    ),
+                )
+            }
+        }
+        val currentLabel = obj.optString("currentLabel", "").trim()
+        if (currentLabel.isEmpty() && days.isEmpty()) return null
+        return WidgetWeather(
+            campus = obj.optString("campus", "").trim(),
+            fetchedAt = fetchedAt,
+            currentTemp = obj.optInt("currentTemp", 0),
+            currentLabel = currentLabel,
+            currentPrecip = obj.optBoolean("currentPrecip", false),
+            currentSevere = obj.optBoolean("currentSevere", false),
+            days = days,
+        )
+    }
+
+    private const val WEATHER_STALE_MS = 36L * 60 * 60 * 1000L
 
 }
