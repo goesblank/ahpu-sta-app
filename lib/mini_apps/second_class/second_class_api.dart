@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/app_directories.dart';
 import '../../core/auth/portal_session.dart';
 import '../../core/auth/safe_message.dart';
 import '../../core/auth/service_auth_spec.dart';
@@ -29,6 +31,23 @@ class SecondClassApi {
 
   /// 网页版原始单点入口地址（供顶栏「网页版」兜底长尾功能使用）。
   static Uri get webEntryUri => Uri.parse('$_baseUrl/login_ahpu.jsp');
+
+  /// 构造单条审批在官方网页端的详情地址（用于需手写电子签名或特殊表单附件时兜底）。
+  static Uri approvalWebUri(SecondClassApprovalItem item) {
+    if (item.webPath.isEmpty) return webEntryUri;
+    final query = Uri(
+      queryParameters: {
+        'id': item.relativeId,
+        'type': '${item.apType}',
+        'spzt': '${item.status.code}',
+        'nodeid': item.nodeId,
+        'zzbh': item.orgId,
+      },
+    ).query;
+    return Uri.parse(
+      '$_baseUrl/yb/#/page_sy/approveDetails${item.webPath}?$query',
+    );
+  }
 
   static SessionExecutor _executor(PortalSession? session) =>
       debugExecutor ?? (session ?? PortalSession.instance).executor;
@@ -146,6 +165,33 @@ class SecondClassApi {
             );
           }
 
+          var pendingApprovalCount = 0;
+          try {
+            final pendingList = await fetchApprovals(
+              pageIndex: 0,
+              spzt: SecondClassApprovalStatus.pending.code,
+              session: session,
+            );
+            pendingApprovalCount = pendingList.length;
+          } catch (error, stackTrace) {
+            _log.warning(
+              'approvals.count_fallback',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+
+          var serverWarnings = const <SecondClassServerWarning>[];
+          try {
+            serverWarnings = await fetchServerWarnings(session: session);
+          } catch (error, stackTrace) {
+            _log.warning(
+              'warnings.fallback',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+
           return SecondClassOverview(
             profile: profile,
             credits: SecondClassCreditSummary.fromItems(
@@ -156,6 +202,8 @@ class SecondClassApi {
             notices: notices,
             weekActivityCount: weekActivityCount,
             weekEnrolCount: weekEnrolCount,
+            pendingApprovalCount: pendingApprovalCount,
+            serverWarnings: serverWarnings,
             fetchedAt: DateTime.now(),
           );
         },
@@ -539,6 +587,511 @@ class SecondClassApi {
     },
     fields: const {'stage': 'second_class.collect'},
   );
+
+  // ────────────────────────── 官方预警接口 ──────────────────────────
+
+  /// 查询服务端下发的第二课堂成绩预警列表（`GET /userService/getStuYjsh`）。
+  static Future<List<SecondClassServerWarning>> fetchServerWarnings({
+    PortalSession? session,
+  }) => _log.operation(
+    'warnings.fetch',
+    () async {
+      final raw = await _send(
+        path: '/userService/getStuYjsh',
+        method: 'GET',
+        userIdParam: 'openId',
+        endpoint: 'second_class.warnings',
+        session: session,
+      );
+      if (raw is! List) return const [];
+      return [
+        for (final entry in raw)
+          if (entry is Map)
+            SecondClassServerWarning.fromJson(Map<String, dynamic>.from(entry)),
+      ];
+    },
+    fields: const {'stage': 'second_class.warnings'},
+    successLevel: AppLogLevel.debug,
+  );
+
+  // ────────────────────────── 二课审批接口 ──────────────────────────
+
+  /// 分页查询二课审批列表（`GET /wxController/flow`）。
+  ///
+  /// `spzt`: `0` 待办、`1` 已通过、`2` 未通过；服务端每页最多返回 100 条。
+  static Future<List<SecondClassApprovalItem>> fetchApprovals({
+    int pageIndex = 0,
+    int spzt = 0,
+    PortalSession? session,
+  }) => _log.operation(
+    'approvals.list',
+    () async {
+      final raw = await _send(
+        path: '/wxController/flow',
+        method: 'GET',
+        query: {'pageIndex': '$pageIndex', 'spzt': '$spzt'},
+        userIdParam: 'openId',
+        endpoint: 'second_class.approvals',
+        session: session,
+      );
+      if (raw is! List) return const [];
+      return [
+        for (final entry in raw)
+          if (entry is Map)
+            SecondClassApprovalItem.fromJson(Map<String, dynamic>.from(entry)),
+      ];
+    },
+    fields: {
+      'stage': 'second_class.approvals',
+      'details': {'page_index': pageIndex, 'spzt': spzt},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 拉取单条审批的详情与流程进度（自动按 `apType` 聚合活动 / 自主申报 / 组织变动详情）。
+  static Future<SecondClassApprovalDetail> fetchApprovalDetail(
+    SecondClassApprovalItem item, {
+    PortalSession? session,
+  }) => _log.operation(
+    'approvals.detail',
+    () async {
+      final summaryFields = <({String label, String value})>[];
+      var description = '';
+      final imageUrls = <String>[];
+      var processNodes = const <SecondClassApprovalProcessNode>[];
+      var memberChanges = const <SecondClassApprovalMemberChange>[];
+      SecondClassActivity? activity;
+
+      // 1. 通用审批流程历史
+      if (item.relativeId.isNotEmpty) {
+        try {
+          final procRaw = await _send(
+            path: '/wxController/processInfo',
+            method: 'GET',
+            query: {'type': '${item.apType}', 'rId': item.relativeId},
+            endpoint: 'second_class.approval_process',
+            session: session,
+          );
+          if (procRaw is List) {
+            processNodes = [
+              for (final entry in procRaw.reversed)
+                if (entry is Map)
+                  SecondClassApprovalProcessNode.fromJson(
+                    Map<String, dynamic>.from(entry),
+                  ),
+            ];
+          }
+        } catch (error, stackTrace) {
+          _log.warning(
+            'approvals.process_fallback',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+
+      // 2. 按类型拉取业务详情
+      if (item.relativeId.isNotEmpty &&
+          (item.apType == 0 ||
+              item.apType == 2 ||
+              item.apType == 30 ||
+              item.apType == 32)) {
+        try {
+          final act = await fetchActivityDetail(
+            item.relativeId,
+            session: session,
+          );
+          activity = act;
+          if (act.category.isNotEmpty) {
+            summaryFields.add((label: '活动模块', value: '${act.category}育'));
+          }
+          if (act.organizer.isNotEmpty) {
+            summaryFields.add((label: '主办组织', value: act.organizer));
+          }
+          if (act.location.isNotEmpty) {
+            summaryFields.add((label: '活动地点', value: act.location));
+          }
+          if (act.startTime.isNotEmpty || act.endTime.isNotEmpty) {
+            summaryFields.add((
+              label: '活动时间',
+              value: [
+                act.startTime,
+                act.endTime,
+              ].where((s) => s.isNotEmpty).join(' ~ '),
+            ));
+          }
+          if (act.creditsText.isNotEmpty) {
+            summaryFields.add((label: '拟定学时', value: act.creditsText));
+          }
+          if (act.audience.isNotEmpty) {
+            summaryFields.add((label: '面向群体', value: act.audience));
+          }
+          if (act.description.isNotEmpty) {
+            description = act.description;
+          }
+          if (act.coverUrl.isNotEmpty) {
+            imageUrls.add(act.coverUrl);
+          }
+        } catch (error, stackTrace) {
+          _log.warning(
+            'approvals.activity_fallback',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+
+        if (item.apType == 2) {
+          try {
+            final summaryRaw = await _send(
+              path: '/acinfoService/getHdzjForSp',
+              method: 'GET',
+              query: {'hdbh': item.relativeId},
+              endpoint: 'second_class.approval_summary',
+              session: session,
+            );
+            if (summaryRaw is Map) {
+              final content = '${summaryRaw['CONTENT'] ?? ''}'.trim();
+              if (content.isNotEmpty) {
+                description = description.isEmpty
+                    ? content
+                    : '$description\n\n活动总结：$content';
+              }
+              _appendMediaUrls(
+                imageUrls,
+                summaryRaw['hdtp'],
+                '${summaryRaw['file_sev_domain'] ?? ''}',
+              );
+            }
+          } catch (error, stackTrace) {
+            _log.warning(
+              'approvals.hdzj_fallback',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+        }
+      } else if (item.relativeId.isNotEmpty &&
+          (item.apType == 4 || item.apType == 16)) {
+        try {
+          final xfsqRaw = await _send(
+            path: '/wxController/getXfsq',
+            method: 'GET',
+            query: {'gcid': item.relativeId},
+            endpoint: 'second_class.approval_xfsq',
+            session: session,
+          );
+          if (xfsqRaw is Map) {
+            final infoList = xfsqRaw['info'];
+            if (infoList is List &&
+                infoList.isNotEmpty &&
+                infoList.first is Map) {
+              final info = Map<String, dynamic>.from(infoList.first as Map);
+              void addField(String label, List<String> keys) {
+                for (final k in keys) {
+                  final v = '${info[k] ?? ''}'.trim();
+                  if (v.isNotEmpty && v != 'null') {
+                    summaryFields.add((label: label, value: v));
+                    return;
+                  }
+                }
+              }
+
+              addField('认定项', const ['SBJX', 'sbjx', 'HDMC', 'hdmc']);
+              addField('发生时间', const ['HJSJ', 'hjsj']);
+              addField('申报学时', const ['ALLXS', 'allxs', 'XS', 'xs']);
+              addField('所属模块', const ['SUBMK', 'submk', 'MK', 'mk']);
+              final intro = '${info['INTRO'] ?? info['intro'] ?? ''}'.trim();
+              if (intro.isNotEmpty && intro != 'null') {
+                description = intro;
+              }
+            }
+            _appendMediaUrls(
+              imageUrls,
+              xfsqRaw['media'],
+              '${xfsqRaw['file_sev_domain'] ?? ''}',
+            );
+          }
+        } catch (error, stackTrace) {
+          _log.warning(
+            'approvals.xfsq_fallback',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      } else if (item.relativeId.isNotEmpty &&
+          (item.apType == 1 ||
+              item.apType == 3 ||
+              item.apType == 7 ||
+              item.apType == 8)) {
+        try {
+          final actRaw = await _send(
+            path: '/wxController/actionDetail',
+            method: 'GET',
+            query: {'gcId': item.relativeId, 'type': '${item.apType}'},
+            endpoint: 'second_class.approval_org_action',
+            session: session,
+          );
+          if (actRaw is List) {
+            memberChanges = [
+              for (final entry in actRaw)
+                if (entry is Map)
+                  SecondClassApprovalMemberChange.fromJson(
+                    Map<String, dynamic>.from(entry),
+                  ),
+            ];
+          }
+        } catch (error, stackTrace) {
+          _log.warning(
+            'approvals.org_action_fallback',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+
+      return SecondClassApprovalDetail(
+        item: item,
+        summaryFields: List.unmodifiable(summaryFields),
+        description: description,
+        imageUrls: List.unmodifiable(imageUrls),
+        processNodes: List.unmodifiable(processNodes),
+        memberChanges: List.unmodifiable(memberChanges),
+        activity: activity,
+      );
+    },
+    fields: {
+      'stage': 'second_class.approval_detail',
+      'details': {'ap_type': item.apType},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 提交审批意见（`POST /wxController/flow`）；写入接口不自动重放。
+  ///
+  /// `status`: `1` 同意 / `2` 拒绝（拒绝时 `advice` 必填）。
+  static Future<String> submitApproval({
+    required String nodeId,
+    required int status,
+    required String advice,
+    required int type,
+    String? signature,
+    PortalSession? session,
+  }) => _log.operation(
+    'approvals.submit',
+    () async {
+      final result = await _sendEnvelope(
+        path: '/wxController/flow',
+        method: 'POST',
+        data: {
+          'nodeId': nodeId,
+          'status': '$status',
+          'advice': advice.trim(),
+          'type': '$type',
+          if (signature != null && signature.isNotEmpty) 'qm': signature,
+        },
+        userIdParam: 'openId',
+        endpoint: 'second_class.approval_submit',
+        idempotent: false,
+        session: session,
+      );
+      final msg = '${result['msg'] ?? ''}'.trim();
+      return msg.isNotEmpty && msg != 'ok' ? msg : '提交成功';
+    },
+    fields: {
+      'stage': 'second_class.approval_submit',
+      'details': {'status': status, 'type': type},
+    },
+  );
+
+  // ────────────────────────── 二课成绩单接口 ──────────────────────────
+
+  /// 生成完整版官方二课成绩单 PDF 下载地址或发送至邮箱（`POST /userService/sendMail`）。
+  ///
+  /// `email` 为空时直接返回官方 PDF 下载链接；填写邮箱时服务端同时发送邮件并返回链接。
+  static Future<String> requestOfficialTranscriptUrl({
+    String email = '',
+    PortalSession? session,
+  }) => _log.operation(
+    'transcript.official_url',
+    () async {
+      final raw = await _send(
+        path: '/userService/sendMail',
+        method: 'POST',
+        data: {'email': email.trim()},
+        userIdParam: 'userId',
+        endpoint: 'second_class.transcript_official',
+        idempotent: false,
+        session: session,
+      );
+      return _resolveAbsoluteUrl('$raw');
+    },
+    fields: {
+      'stage': 'second_class.transcript_official',
+      'details': {'has_email': email.trim().isNotEmpty},
+    },
+  );
+
+  /// 查询自选成绩单候选列表（`GET /wxController/getGrcjList`）。
+  ///
+  /// `isPosition`: `false` 竞赛获奖（`type=0`），`true` 任职经历（`type=1`）。
+  static Future<List<SecondClassTranscriptRecord>>
+  fetchOptionalTranscriptItems({
+    required bool isPosition,
+    PortalSession? session,
+  }) => _log.operation(
+    'transcript.optional_list',
+    () async {
+      final raw = await _send(
+        path: '/wxController/getGrcjList',
+        method: 'GET',
+        query: {'type': isPosition ? '1' : '0'},
+        userIdParam: 'openId',
+        endpoint: 'second_class.transcript_optional_list',
+        session: session,
+      );
+      if (raw is! List) return const [];
+      return [
+        for (final entry in raw)
+          if (entry is Map)
+            SecondClassTranscriptRecord.fromJson(
+              Map<String, dynamic>.from(entry),
+            ),
+      ];
+    },
+    fields: {
+      'stage': 'second_class.transcript_optional_list',
+      'details': {'is_position': isPosition},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 保存自选成绩单的竞赛/任职条目与展示顺序（`POST /wxController/zxcjd`，最多 5 条）。
+  static Future<void> saveOptionalTranscriptSelection({
+    required List<String> ids,
+    required bool isPosition,
+    PortalSession? session,
+  }) => _log.operation(
+    'transcript.optional_save',
+    () async {
+      final trimmed = ids.take(5).toList();
+      final order = [for (var i = 0; i < trimmed.length; i++) '$i'];
+      await _sendEnvelope(
+        path: '/wxController/zxcjd',
+        method: 'POST',
+        data: {
+          'cjids': trimmed.join(','),
+          'type': isPosition ? '1' : '0',
+          'pxs': order.join(','),
+        },
+        userIdParam: 'openId',
+        endpoint: 'second_class.transcript_optional_save',
+        idempotent: false,
+        session: session,
+      );
+    },
+    fields: {
+      'stage': 'second_class.transcript_optional_save',
+      'details': {'count': ids.length, 'is_position': isPosition},
+    },
+  );
+
+  /// 生成自选版官方二课成绩单 PDF 下载地址（`POST /userService/generateOptionalReport`）。
+  static Future<String> requestOptionalTranscriptUrl({
+    PortalSession? session,
+  }) => _log.operation(
+    'transcript.optional_url',
+    () async {
+      final raw = await _send(
+        path: '/userService/generateOptionalReport',
+        method: 'POST',
+        data: const {'arr': '1'},
+        endpoint: 'second_class.transcript_optional_url',
+        idempotent: false,
+        session: session,
+      );
+      return _resolveAbsoluteUrl('$raw');
+    },
+    fields: const {'stage': 'second_class.transcript_optional_url'},
+  );
+
+  /// 经统一会话下载官方成绩单 PDF 文件到本地缓存目录，供系统分享、保存或外部应用打开。
+  static Future<File> downloadTranscriptPdf(
+    String url, {
+    String fileName = 'ahpu-second-class-transcript.pdf',
+    PortalSession? session,
+  }) => _log.operation(
+    'transcript.download_pdf',
+    () async {
+      final resolved = _resolveAbsoluteUrl(url);
+      if (resolved.isEmpty) {
+        throw const DiagnosticException(
+          '服务端未返回有效的成绩单下载地址',
+          code: 'second_class_transcript_url_empty',
+          stage: 'second_class.transcript',
+        );
+      }
+      final response = await _executor(session).execute(
+        _spec,
+        () => RequestOptions(
+          path: resolved,
+          method: 'GET',
+          responseType: ResponseType.bytes,
+        ),
+        idempotent: true,
+      );
+      requireServiceSuccess(
+        response,
+        endpoint: 'second_class.transcript_download',
+        service: 'second_class',
+      );
+      final bytes = response.data;
+      if (bytes is! List<int> || bytes.isEmpty) {
+        throw const DiagnosticException(
+          '成绩单文件下载为空，请稍后重试',
+          code: 'second_class_transcript_empty',
+          stage: 'second_class.transcript',
+        );
+      }
+      final tempDir = await AppDirectories.temporary();
+      final outDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}second_class_transcript',
+      );
+      await outDir.create(recursive: true);
+      final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._\-]'), '_');
+      final file = File('${outDir.path}${Platform.pathSeparator}$safeName');
+      await file.writeAsBytes(bytes, flush: true);
+      return file;
+    },
+    fields: const {'stage': 'second_class.transcript_download'},
+  );
+
+  static String _resolveAbsoluteUrl(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty || text == 'null') return '';
+    if (text.startsWith('http://') || text.startsWith('https://')) return text;
+    if (text.startsWith('/')) return '$_baseUrl$text';
+    return '$_baseUrl/$text';
+  }
+
+  static void _appendMediaUrls(
+    List<String> out,
+    Object? mediaRaw,
+    String domainPrefix,
+  ) {
+    final text = '${mediaRaw ?? ''}'.trim();
+    if (text.isEmpty || text == 'null') return;
+    final prefix = domainPrefix.trim() == 'null' ? '' : domainPrefix.trim();
+    for (final part in text.split(',')) {
+      final p = part.trim();
+      if (p.isEmpty || p == 'null') continue;
+      final full = p.startsWith('http://') || p.startsWith('https://')
+          ? p
+          : '$prefix$p';
+      if (full.startsWith('http://') || full.startsWith('https://')) {
+        if (!out.contains(full)) out.add(full);
+      }
+    }
+  }
 
   static Future<Object?> _send({
     required String path,

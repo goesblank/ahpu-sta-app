@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -15,10 +16,15 @@ class SecondClassWebViewPage extends StatefulWidget {
   const SecondClassWebViewPage({
     super.key,
     this.initialUri,
+    this.postLoginHashRoute,
     this.title = '第二课堂（网页版）',
   });
 
   final Uri? initialUri;
+
+  /// 若提供（如 `/page_sy/approveDetails/ActivitySp?id=...`），先经 `login_ahpu.jsp`
+  /// 完成单点落地与 `userId` 写入，再自动跳转至对应 `/yb/#` 路由。
+  final String? postLoginHashRoute;
   final String title;
 
   @override
@@ -33,6 +39,7 @@ class _SecondClassWebViewPageState extends State<SecondClassWebViewPage> {
   int _progress = 0;
   bool _canGoBack = false;
   bool _preparing = true;
+  bool _redirectedToHash = false;
   String? _error;
 
   @override
@@ -69,6 +76,21 @@ class _SecondClassWebViewPageState extends State<SecondClassWebViewPage> {
           onPageFinished: (url) {
             _diagnostics?.pageFinished(url);
             unawaited(_refreshBackState());
+            final hashRoute = widget.postLoginHashRoute;
+            if (hashRoute != null &&
+                hashRoute.isNotEmpty &&
+                !_redirectedToHash &&
+                url.contains('/yb/')) {
+              _redirectedToHash = true;
+              final normalized = hashRoute.startsWith('#')
+                  ? hashRoute
+                  : '#$hashRoute';
+              unawaited(
+                controller.runJavaScript(
+                  'window.location.hash = ${jsonEncode(normalized)};',
+                ),
+              );
+            }
           },
           onWebResourceError: (err) {
             _diagnostics?.resourceError(err);

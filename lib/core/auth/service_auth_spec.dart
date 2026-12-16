@@ -787,6 +787,7 @@ class SecondClassSession {
     this.studentId = '',
     this.name = '',
     this.unreadCount = 0,
+    this.unapprovedCount = 0,
   });
 
   /// 第二课堂接口使用的用户标识（`yb_uid` / `userId` / `openId`）。
@@ -800,6 +801,9 @@ class SecondClassSession {
 
   /// 未读系统/活动消息数。
   final int unreadCount;
+
+  /// 当前账号待审批事项数量（来自 `isUserBind` 的 `unapprova`）。
+  final int unapprovedCount;
 }
 
 /// 安徽工程大学第二课堂系统会话契约（`/yb/` 原生 REST JSON）。
@@ -1027,11 +1031,13 @@ class AhpuSecondClassSpec extends ServiceAuthSpec<SecondClassSession> {
       );
     }
     final unread = int.tryParse('${data['unread'] ?? ''}') ?? 0;
+    final unapproved = int.tryParse('${data['unapprova'] ?? ''}') ?? 0;
     return SecondClassSession(
       userId: resolvedUid,
       studentId: '${data['xh'] ?? ''}'.trim(),
       name: '${data['xm'] ?? ''}'.trim(),
       unreadCount: unread < 0 ? 0 : unread,
+      unapprovedCount: unapproved < 0 ? 0 : unapproved,
     );
   }
 

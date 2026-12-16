@@ -9,9 +9,12 @@ import '../../core/navigation/app_navigation.dart';
 import '../../core/navigation/app_page.dart';
 import '../../core/pull_to_refresh.dart';
 import '../../core/time_format.dart';
+import 'second_class_approval_page.dart';
 import 'second_class_controller.dart';
 import 'second_class_detail_page.dart';
 import 'second_class_models.dart';
+import 'second_class_transcript_page.dart';
+import 'second_class_warning_page.dart';
 import 'second_class_web_page.dart';
 
 /// 安徽工程大学第二课堂（`2ndc`）原生主页。
@@ -276,6 +279,34 @@ class _SecondClassPageState extends State<SecondClassPage>
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _openTranscript() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SecondClassTranscriptPage(controller: _controller),
+      ),
+    );
+  }
+
+  void _openApprovalCenter() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SecondClassApprovalPage(controller: _controller),
+      ),
+    );
+  }
+
+  void _openWarningDetail() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SecondClassWarningDetailPage(
+          controller: _controller,
+          onEditTarget: () => _showGraduationTargetSheet(context, _controller),
+          onTapGapCategory: _jumpToFindCategoryActivities,
         ),
       ),
     );
@@ -566,9 +597,18 @@ class _SecondClassPageState extends State<SecondClassPage>
             ),
           ),
           const SizedBox(height: 12),
+          _QuickActionRow(
+            pendingApprovals: c.pendingApprovalCount,
+            warningLevel: c.graduationReport?.effectiveLevel,
+            onOpenTranscript: _openTranscript,
+            onOpenApproval: _openApprovalCenter,
+            onOpenWarning: _openWarningDetail,
+          ),
+          const SizedBox(height: 12),
           if (c.graduationReport case final report?) ...[
             _GraduationWarningCard(
               report: report,
+              onOpenDetail: _openWarningDetail,
               onEditTarget: () => _showGraduationTargetSheet(context, c),
               onTapGapCategory: _jumpToFindCategoryActivities,
             ),
@@ -1458,21 +1498,182 @@ class _CategoryProgressRow extends StatelessWidget {
   }
 }
 
+class _QuickActionRow extends StatelessWidget {
+  const _QuickActionRow({
+    required this.pendingApprovals,
+    required this.warningLevel,
+    required this.onOpenTranscript,
+    required this.onOpenApproval,
+    required this.onOpenWarning,
+  });
+
+  final int pendingApprovals;
+  final SecondClassWarningLevel? warningLevel;
+  final VoidCallback onOpenTranscript;
+  final VoidCallback onOpenApproval;
+  final VoidCallback onOpenWarning;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final warningDotColor = switch (warningLevel) {
+      SecondClassWarningLevel.urgent => palette.danger,
+      SecondClassWarningLevel.attention => palette.warning,
+      SecondClassWarningLevel.qualified => palette.success,
+      _ => null,
+    };
+    return Row(
+      key: const Key('second_class_quick_actions'),
+      children: [
+        Expanded(
+          child: _QuickActionTile(
+            key: const Key('second_class_entry_transcript'),
+            icon: Icons.description_outlined,
+            iconColor: palette.accent,
+            label: '二课成绩单',
+            onTap: onOpenTranscript,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickActionTile(
+            key: const Key('second_class_entry_approval'),
+            icon: Icons.fact_check_outlined,
+            iconColor: const Color(0xFFFF6B35),
+            label: '审批中心',
+            badgeCount: pendingApprovals,
+            onTap: onOpenApproval,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickActionTile(
+            key: const Key('second_class_entry_warning'),
+            icon: Icons.shield_outlined,
+            iconColor: warningDotColor ?? palette.accent,
+            label: '预警详情',
+            statusDotColor: warningDotColor,
+            onTap: onOpenWarning,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickActionTile extends StatelessWidget {
+  const _QuickActionTile({
+    super.key,
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.onTap,
+    this.badgeCount = 0,
+    this.statusDotColor,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final VoidCallback onTap;
+  final int badgeCount;
+  final Color? statusDotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, size: 20, color: iconColor),
+                  if (badgeCount > 0)
+                    Positioned(
+                      right: -12,
+                      top: -6,
+                      child: Container(
+                        key: const Key('second_class_approval_badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.danger,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(
+                          badgeCount > 99 ? '99+' : '$badgeCount',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            height: 1.2,
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (statusDotColor != null)
+                    Positioned(
+                      right: -3,
+                      top: -2,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: statusDotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: palette.titleText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _GraduationWarningCard extends StatelessWidget {
   const _GraduationWarningCard({
     required this.report,
+    required this.onOpenDetail,
     required this.onEditTarget,
     required this.onTapGapCategory,
   });
 
   final SecondClassGraduationReport report;
+  final VoidCallback onOpenDetail;
   final VoidCallback onEditTarget;
   final void Function(String category) onTapGapCategory;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final (tone, icon) = switch (report.level) {
+    final effective = report.effectiveLevel;
+    final (tone, icon) = switch (effective) {
       SecondClassWarningLevel.qualified => (
         palette.success,
         Icons.verified_outlined,
@@ -1491,140 +1692,200 @@ class _GraduationWarningCard extends StatelessWidget {
       ),
     };
     final pct = (report.progress * 100).round();
+    final termWarning = report.termWarning;
     final showZeroActions =
         report.categoryDeficits.isEmpty &&
         report.level != SecondClassWarningLevel.qualified &&
         report.zeroCategories.isNotEmpty;
 
     return _SectionCard(
-      child: Padding(
-        key: const Key('second_class_graduation_warning_card'),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 18, color: tone),
-                const SizedBox(width: 6),
-                Text(
-                  '毕业预警',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: palette.titleText,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  key: const Key('second_class_warning_badge'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tone.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    report.level.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: tone,
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  key: const Key('second_class_target_edit_btn'),
-                  onPressed: onEditTarget,
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text('设置标准', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '已修 ${formatSecondClassHours(report.earnedTotalHours)} / '
-                    '${formatSecondClassHours(report.targetTotalHours)} 学时（$pct%）',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: palette.titleText,
-                    ),
-                  ),
-                ),
-                if (report.gradeProgressLabel case final label?)
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: 11, color: palette.hint),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: report.progress,
-                minHeight: 7,
-                color: tone,
-                backgroundColor: palette.rowDivider,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              report.headline,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: tone,
-              ),
-            ),
-            if (report.detail.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              Text(
-                report.detail,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: palette.labelText,
-                  height: 1.4,
-                ),
-              ),
-            ],
-            if (report.categoryDeficits.isNotEmpty || showZeroActions) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
+      child: InkWell(
+        onTap: onOpenDetail,
+        child: Padding(
+          key: const Key('second_class_graduation_warning_card'),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  for (final gap in report.categoryDeficits)
-                    _GapActionChip(
-                      key: Key('second_class_gap_action_${gap.category}'),
-                      label:
-                          '${gap.category}育差 ${formatSecondClassHours(gap.missingHours)} 学时 · 找活动 ›',
-                      color: tone,
-                      onTap: () => onTapGapCategory(gap.category),
-                    ),
-                  if (showZeroActions)
-                    for (final cat in report.zeroCategories)
-                      _GapActionChip(
-                        key: Key('second_class_gap_action_$cat'),
-                        label: '$cat育 0 学时 · 找活动 ›',
-                        color: palette.accent,
-                        onTap: () => onTapGapCategory(cat),
+                  Icon(icon, size: 18, color: tone),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      termWarning != null ? '学期与毕业预警' : '毕业预警',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: palette.titleText,
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    key: const Key('second_class_warning_badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tone.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      effective.label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: tone,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    key: const Key('second_class_target_edit_btn'),
+                    onPressed: onEditTarget,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('设置标准', style: TextStyle(fontSize: 12)),
+                  ),
                 ],
               ),
+              if (termWarning != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  key: const Key('second_class_term_warning_banner'),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: palette.pageBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '本学年（${termWarning.semesterLabel}）：'
+                              '${formatSecondClassHours(termWarning.yearEarnedHours)} / '
+                              '${formatSecondClassHours(termWarning.yearTargetHours)} 学时',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: palette.titleText,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '详情 ›',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '本学期已修 ${formatSecondClassHours(termWarning.semesterEarnedHours)} 学时 · ${termWarning.headline}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: switch (termWarning.level) {
+                            SecondClassWarningLevel.qualified => palette.success,
+                            SecondClassWarningLevel.onTrack => palette.labelText,
+                            SecondClassWarningLevel.attention => palette.warning,
+                            SecondClassWarningLevel.urgent => palette.danger,
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '毕业累计 ${formatSecondClassHours(report.earnedTotalHours)} / '
+                      '${formatSecondClassHours(report.targetTotalHours)} 学时（$pct%）',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: palette.titleText,
+                      ),
+                    ),
+                  ),
+                  if (report.gradeProgressLabel case final label?)
+                    Text(
+                      label,
+                      style: TextStyle(fontSize: 11, color: palette.hint),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: report.progress,
+                  minHeight: 7,
+                  color: tone,
+                  backgroundColor: palette.rowDivider,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                report.headline,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: tone,
+                ),
+              ),
+              if (report.detail.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  report.detail,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: palette.labelText,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+              if (report.categoryDeficits.isNotEmpty || showZeroActions) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final gap in report.categoryDeficits)
+                      _GapActionChip(
+                        key: Key('second_class_gap_action_${gap.category}'),
+                        label:
+                            '${gap.category}育差 ${formatSecondClassHours(gap.missingHours)} 学时 · 找活动 ›',
+                        color: tone,
+                        onTap: () => onTapGapCategory(gap.category),
+                      ),
+                    if (showZeroActions)
+                      for (final cat in report.zeroCategories)
+                        _GapActionChip(
+                          key: Key('second_class_gap_action_$cat'),
+                          label: '$cat育 0 学时 · 找活动 ›',
+                          color: palette.accent,
+                          onTap: () => onTapGapCategory(cat),
+                        ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1680,6 +1941,17 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
   late final TextEditingController _totalCtrl = TextEditingController(
     text: formatSecondClassHours(widget.initial.totalHours),
   );
+  late final TextEditingController _baseCtrl = TextEditingController(
+    text: widget.initial.minBaseHours > 0
+        ? formatSecondClassHours(widget.initial.minBaseHours)
+        : '',
+  );
+  late final List<TextEditingController> _yearCtrls = [
+    for (var g = 1; g <= 3; g++)
+      TextEditingController(
+        text: formatSecondClassHours(widget.initial.minHoursForGrade(g)),
+      ),
+  ];
   late final Map<String, TextEditingController> _catCtrls = {
     for (final cat in kSecondClassCategories)
       cat: TextEditingController(
@@ -1693,6 +1965,10 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
   @override
   void dispose() {
     _totalCtrl.dispose();
+    _baseCtrl.dispose();
+    for (final ctrl in _yearCtrls) {
+      ctrl.dispose();
+    }
     for (final ctrl in _catCtrls.values) {
       ctrl.dispose();
     }
@@ -1704,9 +1980,18 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
       _totalCtrl.text = formatSecondClassHours(
         SecondClassGraduationTarget.defaultTotalHours,
       );
+      _baseCtrl.text = formatSecondClassHours(
+        SecondClassGraduationTarget.defaultMinBaseHours,
+      );
       _studyYears = SecondClassGraduationTarget.defaultStudyYears;
-      for (final ctrl in _catCtrls.values) {
-        ctrl.clear();
+      for (var i = 0; i < _yearCtrls.length; i++) {
+        _yearCtrls[i].text = formatSecondClassHours(
+          SecondClassGraduationTarget.defaultYearlyMinHours[i],
+        );
+      }
+      for (final cat in kSecondClassCategories) {
+        final v = SecondClassGraduationTarget.defaultCategoryMinHours[cat] ?? 0;
+        _catCtrls[cat]!.text = v > 0 ? formatSecondClassHours(v) : '';
       }
     });
   }
@@ -1715,6 +2000,17 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
     final total =
         double.tryParse(_totalCtrl.text.trim()) ??
         SecondClassGraduationTarget.defaultTotalHours;
+    final base = (double.tryParse(_baseCtrl.text.trim()) ?? 0).clamp(
+      0.0,
+      999.0,
+    );
+    final yearly = <double>[
+      for (var i = 0; i < _yearCtrls.length; i++)
+        (double.tryParse(_yearCtrls[i].text.trim()) ??
+                SecondClassGraduationTarget.defaultYearlyMinHours[i])
+            .clamp(0.0, 999.0),
+      SecondClassGraduationTarget.defaultYearlyMinHours[3],
+    ];
     final mins = <String, double>{
       for (final cat in kSecondClassCategories)
         cat: (double.tryParse(_catCtrls[cat]!.text.trim()) ?? 0).clamp(
@@ -1726,8 +2022,10 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
       totalHours: total > 0
           ? total
           : SecondClassGraduationTarget.defaultTotalHours,
+      minBaseHours: base,
       studyYears: _studyYears,
       categoryMinHours: Map<String, double>.unmodifiable(mins),
+      yearlyMinHours: List<double>.unmodifiable(yearly),
     );
     Navigator.of(context).pop();
     await widget.onSave(next);
@@ -1760,7 +2058,7 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
             Row(
               children: [
                 Text(
-                  '毕业预警学时标准',
+                  '学期与毕业预警标准',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -1771,32 +2069,60 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
                 TextButton(
                   key: const Key('second_class_target_reset_btn'),
                   onPressed: _resetDefault,
-                  child: const Text('恢复默认'),
+                  child: const Text('恢复官方默认'),
                 ),
               ],
             ),
             Text(
-              '默认按安工程本科 160 学时（4 学年）计算；可按本专业培养方案补充五育单模块最低学时。',
+              '默认采用《2023 实施办法》：总计 160 学时、基础 80 学时、五育 40/40/25/25/30，大一 64 / 大二 48 / 大三 32 学年预警。',
               style: TextStyle(fontSize: 12, color: palette.hint),
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: const Key('second_class_target_total_input'),
-              controller: _totalCtrl,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: '总学时要求',
-                suffixText: '学时',
-                filled: true,
-                fillColor: palette.surface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('second_class_target_total_input'),
+                    controller: _totalCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: '毕业总学时',
+                      suffixText: '学时',
+                      filled: true,
+                      fillColor: palette.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                      isDense: true,
+                    ),
+                  ),
                 ),
-                isDense: true,
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    key: const Key('second_class_target_base_input'),
+                    controller: _baseCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: '基础学时下限',
+                      hintText: '0 不限',
+                      suffixText: '学时',
+                      filled: true,
+                      fillColor: palette.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -1814,6 +2140,36 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
                     label: '$years年制',
                     selected: _studyYears == years,
                     onTap: () => setState(() => _studyYears = years),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '学年预警线（第十一条，默认大一 64 / 大二 48 / 大三 32）',
+              style: TextStyle(fontSize: 12, color: palette.labelText),
+            ),
+            const SizedBox(height: 8),
+            AdaptiveCardGrid(
+              maxColumns: 3,
+              minItemWidth: 84,
+              children: [
+                for (var i = 0; i < _yearCtrls.length; i++)
+                  TextField(
+                    key: Key('second_class_target_year_${i + 1}'),
+                    controller: _yearCtrls[i],
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: '大${['一', '二', '三'][i]}预警',
+                      filled: true,
+                      fillColor: palette.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                      isDense: true,
+                    ),
                   ),
               ],
             ),

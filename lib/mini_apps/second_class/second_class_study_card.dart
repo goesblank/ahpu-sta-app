@@ -49,16 +49,27 @@ class _SecondClassStudyCardState extends State<SecondClassStudyCard> {
         final c = _controller;
         final credits = c.credits;
         final report = c.graduationReport;
+        final termWarning = report?.termWarning;
+        final effectiveLevel = report?.effectiveLevel;
         final upcoming = c.upcomingCalendarEntries;
         final nextEvent = upcoming.isEmpty ? null : upcoming.first;
-        final warningColor = report == null
+        final warningColor = effectiveLevel == null
             ? palette.hint
-            : switch (report.level) {
+            : switch (effectiveLevel) {
                 SecondClassWarningLevel.qualified => palette.success,
                 SecondClassWarningLevel.onTrack => palette.accent,
                 SecondClassWarningLevel.attention => palette.warning,
                 SecondClassWarningLevel.urgent => palette.danger,
               };
+        final warningSummary = () {
+          if (report == null) return '';
+          if (termWarning != null &&
+              termWarning.level.index >= report.level.index &&
+              termWarning.level != SecondClassWarningLevel.qualified) {
+            return '${termWarning.semesterLabel}：${termWarning.detail}';
+          }
+          return report.detail.isNotEmpty ? report.detail : report.headline;
+        }();
         return Material(
           color: palette.surface,
           borderRadius: BorderRadius.circular(12),
@@ -91,7 +102,7 @@ class _SecondClassStudyCardState extends State<SecondClassStudyCard> {
                           ),
                         ),
                       ),
-                      if (report != null) ...[
+                      if (report != null && effectiveLevel != null) ...[
                         Container(
                           key: const Key('second_class_study_warning_badge'),
                           padding: const EdgeInsets.symmetric(
@@ -103,7 +114,7 @@ class _SecondClassStudyCardState extends State<SecondClassStudyCard> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            report.level.label,
+                            effectiveLevel.label,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -183,13 +194,13 @@ class _SecondClassStudyCardState extends State<SecondClassStudyCard> {
                       ],
                     ),
                     if (report != null &&
-                        report.level != SecondClassWarningLevel.qualified) ...[
+                        effectiveLevel != null &&
+                        effectiveLevel != SecondClassWarningLevel.qualified &&
+                        warningSummary.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(
                         key: const Key('second_class_study_warning_summary'),
-                        report.detail.isNotEmpty
-                            ? report.detail
-                            : report.headline,
+                        warningSummary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

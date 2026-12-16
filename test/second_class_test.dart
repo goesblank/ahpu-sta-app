@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ahpu_campus_app/core/auth/campus_transport.dart';
@@ -10,12 +11,15 @@ import 'package:ahpu_campus_app/core/config/campus_config.dart';
 import 'package:ahpu_campus_app/core/schedule/pu_calendar.dart';
 import 'package:ahpu_campus_app/core/theme.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_api.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_approval_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_detail_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_models.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_store.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_study_card.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_transcript_page.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_warning_page.dart';
 import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
 import 'package:cookie_jar/cookie_jar.dart';
@@ -837,13 +841,13 @@ void main() {
       expect(parsedProfile.college, '人工智能与机器人学院');
       expect(parsedProfile.serverQualified, isFalse);
 
-      // 1. 2024 级已修满 205 学时、服务端 db=0 但无未达标说明：不误报红灯，判定已达标并给出冷静说明。
+      // 1. 2024 级已修满 210 学时（含五育 40/40/25/25/30 与 ≥80 基础学时）、服务端 db=0 但无未达标说明：判定已达标并给出冷静说明。
       final okCredits = SecondClassCreditSummary.fromItems(const [
         SecondClassCreditItem(id: '1', title: '德', category: '德', hours: 50),
         SecondClassCreditItem(id: '2', title: '智', category: '智', hours: 60),
         SecondClassCreditItem(id: '3', title: '体', category: '体', hours: 40),
         SecondClassCreditItem(id: '4', title: '美', category: '美', hours: 30),
-        SecondClassCreditItem(id: '5', title: '劳', category: '劳', hours: 25),
+        SecondClassCreditItem(id: '5', title: '劳', category: '劳', hours: 30),
       ]);
       final okReport = evaluateSecondClassGraduation(
         credits: okCredits,
@@ -852,6 +856,7 @@ void main() {
         now: DateTime(2026, 12, 16),
       );
       expect(okReport.level, SecondClassWarningLevel.qualified);
+      expect(okReport.gradeRatingLabel, '良好');
       expect(okReport.gradeProgressLabel, '2024 级 · 距毕业约 3 学期');
       expect(okReport.detail, contains('暂未标记达标'));
 
@@ -869,7 +874,7 @@ void main() {
       expect(serverWarnReport.level, SecondClassWarningLevel.urgent);
       expect(serverWarnReport.detail, contains('美育模块未修满规定学时'));
 
-      // 3. 大一稳步推进（2026 级第 1 学期修 24 学时 >= 应有进度 20 学时）：进度正常。
+      // 3. 大一稳步推进（2026 级第 1 学期修 24 学时 >= 应有进度 20 学时）：毕业进度正常，不因未修满四年五育下限误报。
       final freshmanReport = evaluateSecondClassGraduation(
         credits: SecondClassCreditSummary.fromItems(const [
           SecondClassCreditItem(id: 'f1', title: '智', category: '智', hours: 24),
@@ -921,6 +926,295 @@ void main() {
         controller.graduationReport?.categoryDeficits.single.missingHours,
         closeTo(10, 0.01),
       );
+    });
+
+    test('第十一条学年/学期预警（大一64/大二48/大三32）与官方 getStuYjsh 及审批/成绩单接口解析', () async {
+      // 1. 2024 级在 2026-2027-2（大三下，5 月临近 9 月汇总）仅修 14 学时（低于大三 32 学时线）：触发高危预警并提示综测影响。
+      final credits = SecondClassCreditSummary.fromItems(const [
+        SecondClassCreditItem(
+          id: 'y1',
+          title: '大一志愿',
+          category: '劳',
+          hours: 68,
+          developmentHours: 10,
+          term: '2024-2025-1',
+        ),
+        SecondClassCreditItem(
+          id: 'y2',
+          title: '大二竞赛',
+          category: '智',
+          hours: 40,
+          developmentHours: 20,
+          term: '2025-2026-2',
+        ),
+        SecondClassCreditItem(
+          id: 'y3',
+          title: '大三讲座',
+          category: '德',
+          hours: 14,
+          term: '2026-2027-1',
+        ),
+      ]);
+      final report = evaluateSecondClassGraduation(
+        credits: credits,
+        profile: const SecondClassProfile(enrollmentYear: 2024),
+        target: const SecondClassGraduationTarget(),
+        now: DateTime(2027, 5, 20),
+      );
+      final tw = report.termWarning;
+      expect(tw, isNotNull);
+      expect(tw!.gradeNumber, 3);
+      expect(tw.yearTargetHours, 32);
+      expect(tw.yearEarnedHours, 14);
+      expect(tw.yearMissingHours, 18);
+      expect(tw.level, SecondClassWarningLevel.urgent);
+      expect(tw.affectsComprehensiveEval, isTrue);
+      // 逐学年回溯：大一 68/64 达标，大二 40/48 已结束未达标（触发历史预警），大三进行中。
+      expect(tw.yearlyHistory.length, 3);
+      expect(tw.yearlyHistory[0].isSatisfied, isTrue);
+      expect(tw.yearlyHistory[1].isWarned, isTrue);
+      expect(tw.yearlyHistory[2].isCurrentYear, isTrue);
+
+      // 2. 官方 /userService/getStuYjsh 两种结构（汇总/毕业 + mkItem_* 模块预警）解析。
+      final summaryWarn = SecondClassServerWarning.fromJson({
+        'ID': '2025_BYYJ',
+        'XNQ': '2025-2026-2',
+        'REMARK': '请尽快修满美育',
+        'DETAIL': jsonEncode([
+          {'submk': '美育', 'zxs': 25, 'sjzxs': 15},
+        ]),
+      });
+      expect(summaryWarn.isGraduation, isTrue);
+      expect(summaryWarn.hasUnmet, isTrue);
+      expect(summaryWarn.items.single.missingHours, closeTo(10, 0.01));
+
+      final mkWarn = SecondClassServerWarning.fromJson({
+        'ID': 'mk_2025',
+        'XNQ': '2025-2026-1',
+        'DETAIL': jsonEncode([
+          {
+            'mkItem_0_submkNames': '德育',
+            'mkItem_0_yjallxs_actual': 30,
+            'mkItem_0_yjallxs_std': 40,
+            'mkItem_0_yjxs_actual': 20,
+            'mkItem_0_yjxs_std': 20,
+            'mkItem_0_yjfzxs_actual': 10,
+            'mkItem_0_yjfzxs_std': -1,
+          },
+        ]),
+      });
+      expect(mkWarn.isModuleWarning, isTrue);
+      expect(mkWarn.dimensions.single.diffTotal, closeTo(10, 0.01));
+      expect(mkWarn.dimensions.single.baseNotReached, isFalse);
+
+      // 3. 审批、自选成绩单与官方 PDF 导出 API 契约验证。
+      final seenRequests = <String, Map<String, dynamic>>{};
+      final cookieStore = PortalCookieStore(storage: _MemoryStorage());
+      final dio = Dio()
+        ..httpClientAdapter = _StubAdapter((options) {
+          final path = options.uri.path;
+          if (path.endsWith('/login_ahpu.jsp')) {
+            return ResponseBody.fromString(
+              "<script>window.location='/yb/#/?yb_uid=mock_uid_approve_99';</script>",
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/isUserBind')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'userId': 'mock_uid_approve_99',
+                  'xh': '202512340001',
+                  'xm': '测试同学',
+                  'unapprova': 3,
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/flow') && options.method == 'GET') {
+            seenRequests['flow_get'] = Map<String, dynamic>.from(
+              options.queryParameters,
+            );
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {
+                    'ID': 'node_01',
+                    'RELATIVEID': 'rel_01',
+                    'APTYPE': 4,
+                    'TITLE': '蓝桥杯省一学时认定',
+                    'SPZT': 0,
+                    'ZZMC': '人工智能学院',
+                    'ZZBH': 'zz_01',
+                    'CREATETIME': '2026-12-15 10:00:00',
+                    'SPYJ': '',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/flow') && options.method == 'POST') {
+            seenRequests['flow_post'] = Map<String, dynamic>.from(
+              options.data as Map,
+            );
+            return ResponseBody.fromString(
+              jsonEncode({'code': 200, 'msg': '提交成功', 'data': 'ok'}),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/processInfo')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {
+                    'JS': '班级初审',
+                    'SPZT': '通过',
+                    'SPTIME': '2026-12-15 11:00',
+                    'SPYJ': '材料齐全',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/getXfsq')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'info': [
+                    {
+                      'SBJX': '省级一等奖',
+                      'HJSJ': '2026-11-20',
+                      'ALLXS': '12',
+                      'INTRO': '附获奖证书扫描件',
+                    },
+                  ],
+                  'media': '',
+                  'file_sev_domain': '',
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/userService/sendMail')) {
+            seenRequests['sendMail'] = Map<String, dynamic>.from(
+              options.data as Map,
+            );
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': '/download/cjd_demo.pdf',
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/getGrcjList')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': [
+                  {
+                    'id': 'rec_1',
+                    'hdmc': '全国机器人竞赛',
+                    'jx': '一等奖',
+                    'xs': 0,
+                    'fzxs': 16,
+                    'zxlx': '竞赛',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/wxController/zxcjd')) {
+            seenRequests['zxcjd'] = Map<String, dynamic>.from(
+              options.data as Map,
+            );
+            return ResponseBody.fromString(
+              jsonEncode({'code': 200, 'msg': 'ok', 'data': 'ok'}),
+              200,
+            );
+          }
+          if (path.endsWith('/userService/generateOptionalReport')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'code': 200,
+                'msg': 'ok',
+                'data': '/download/cjd_optional.pdf',
+              }),
+              200,
+            );
+          }
+          return ResponseBody.fromString(
+            jsonEncode({'code': 200, 'msg': 'ok', 'data': const []}),
+            200,
+          );
+        });
+      final transport = CampusTransport.fromDio(dio, cookieStore: cookieStore);
+      final executor = SessionExecutor(
+        transport: transport,
+        acquireCasLanding: (serviceUrl, {forceFresh = false}) async =>
+            Uri.parse(serviceUrl),
+        refreshCasSession: () async {},
+        getCasSession: () => CasSession(
+          studentId: '202512340001',
+          verifiedAt: DateTime.now(),
+        ),
+        isBound: () async => true,
+      );
+      SecondClassApi.debugExecutor = executor;
+      addTearDown(() {
+        SecondClassApi.debugExecutor = null;
+        dio.close(force: true);
+      });
+
+      final approvals = await SecondClassApi.fetchApprovals(spzt: 0);
+      expect(approvals.single.title, '蓝桥杯省一学时认定');
+      expect(approvals.single.typeLabel, '结果认定申请');
+      expect(seenRequests['flow_get']?['openId'], 'mock_uid_approve_99');
+
+      final detail = await SecondClassApi.fetchApprovalDetail(approvals.single);
+      expect(detail.processNodes.single.role, '班级初审');
+      expect(detail.summaryFields.any((f) => f.value == '省级一等奖'), isTrue);
+
+      final submitMsg = await SecondClassApi.submitApproval(
+        nodeId: 'node_01',
+        status: 1,
+        advice: '同意认定',
+        type: 4,
+      );
+      expect(submitMsg, '提交成功');
+      expect(seenRequests['flow_post']?['nodeId'], 'node_01');
+      expect(seenRequests['flow_post']?['status'], '1');
+
+      final fullUrl = await SecondClassApi.requestOfficialTranscriptUrl();
+      expect(fullUrl, endsWith('/download/cjd_demo.pdf'));
+      expect(seenRequests['sendMail']?['userId'], 'mock_uid_approve_99');
+
+      final optList = await SecondClassApi.fetchOptionalTranscriptItems(
+        isPosition: false,
+      );
+      expect(optList.single.activityName, '全国机器人竞赛');
+      await SecondClassApi.saveOptionalTranscriptSelection(
+        ids: const ['rec_1'],
+        isPosition: false,
+      );
+      expect(seenRequests['zxcjd']?['cjids'], 'rec_1');
+      expect(seenRequests['zxcjd']?['pxs'], '0');
+      final optUrl = await SecondClassApi.requestOptionalTranscriptUrl();
+      expect(optUrl, endsWith('/download/cjd_optional.pdf'));
     });
   });
 
@@ -1302,6 +1596,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final pageScrollable = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_target_edit_btn')),
+        140,
+        scrollable: pageScrollable,
+      );
       expect(
         find.byKey(const Key('second_class_graduation_warning_card')),
         findsOneWidget,
@@ -1309,15 +1614,32 @@ void main() {
       await tester.tap(find.byKey(const Key('second_class_target_edit_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('second_class_target_sheet')), findsOneWidget);
+      final sheetScrollable = find
+          .descendant(
+            of: find.byKey(const Key('second_class_target_sheet')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_target_cat_德')),
+        140,
+        scrollable: sheetScrollable,
+      );
       await tester.enterText(
         find.byKey(const Key('second_class_target_cat_德')),
         '30',
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_target_save_btn')),
+        140,
+        scrollable: sheetScrollable,
       );
       await tester.tap(find.byKey(const Key('second_class_target_save_btn')));
       await tester.pumpAndSettle();
 
       // 3. 点击德育缺口快捷标签：自动切活动广场「可报名」并仅保留德育活动。
       final gapBtn = find.byKey(const Key('second_class_gap_action_德'));
+      await tester.scrollUntilVisible(gapBtn, 140, scrollable: pageScrollable);
       expect(gapBtn, findsOneWidget);
       await tester.tap(gapBtn);
       await tester.pumpAndSettle();
@@ -1328,6 +1650,294 @@ void main() {
       );
       expect(find.text('青年马克思主义宣讲'), findsOneWidget);
       expect(find.text('校园荧光夜跑'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('审批中心、二课成绩单与学期预警详情完整交互（320px 窄屏无溢出）', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 760);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var approvedCount = 0;
+      List<String> savedOptionalIds = const [];
+      String? sentEmail;
+      final tempPdf = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}test_cjd.pdf',
+      );
+
+      final pendingItem = const SecondClassApprovalItem(
+        nodeId: 'n_101',
+        relativeId: 'r_101',
+        apType: 4,
+        title: '挑战杯获奖学时申报',
+        status: SecondClassApprovalStatus.pending,
+        orgName: '人工智能学院',
+        createdAt: '2026-12-15 09:00',
+      );
+
+      final overview = SecondClassOverview(
+        profile: const SecondClassProfile(
+          name: '测试同学',
+          studentId: '202512340001',
+          enrollmentYear: 2024,
+          college: '人工智能学院',
+          className: '机器人241',
+          email: 'demo@example.com',
+          baseHours: 86,
+          developmentHours: 24,
+          categoryBreakdown: {
+            '德': SecondClassCategoryBreakdown(baseHours: 25, developmentHours: 5),
+            '智': SecondClassCategoryBreakdown(baseHours: 20, developmentHours: 19),
+            '体': SecondClassCategoryBreakdown(baseHours: 16, developmentHours: 0),
+            '美': SecondClassCategoryBreakdown(baseHours: 10, developmentHours: 0),
+            '劳': SecondClassCategoryBreakdown(baseHours: 15, developmentHours: 0),
+          },
+        ),
+        credits: SecondClassCreditSummary.fromItems(const [
+          SecondClassCreditItem(
+            id: 'c1',
+            title: '思政宣讲',
+            category: '德',
+            hours: 30,
+            developmentHours: 5,
+            term: '2024-2025-1',
+            sixSpecialModule: '正',
+          ),
+          SecondClassCreditItem(
+            id: 'c2',
+            title: '蓝桥杯竞赛',
+            category: '智',
+            hours: 39,
+            developmentHours: 19,
+            term: '2025-2026-1',
+            sixSpecialModule: '学',
+          ),
+          SecondClassCreditItem(
+            id: 'c3',
+            title: '校园长跑',
+            category: '体',
+            hours: 16,
+            term: '2025-2026-2',
+            sixSpecialModule: '壮',
+          ),
+          SecondClassCreditItem(
+            id: 'c4',
+            title: '合唱展演',
+            category: '美',
+            hours: 10,
+            term: '2026-2027-1',
+            sixSpecialModule: '乐',
+          ),
+          SecondClassCreditItem(
+            id: 'c5',
+            title: '志愿服务',
+            category: '劳',
+            hours: 15,
+            term: '2026-2027-1',
+            sixSpecialModule: '勤',
+          ),
+        ]),
+        weekActivities: const [],
+        notices: const [],
+        pendingApprovalCount: 2,
+        serverWarnings: const [
+          SecondClassServerWarning(
+            id: '2025_ls',
+            academicYear: '2025-2026',
+            items: [
+              SecondClassServerWarningItem(
+                category: '',
+                requiredHours: 48,
+                earnedHours: 55,
+              ),
+            ],
+          ),
+        ],
+        fetchedAt: DateTime(2026, 12, 16, 10, 0),
+      );
+
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        readOverview: () async => overview,
+        fetchOverview: () async => overview,
+        fetchApprovals: ({pageIndex = 0, spzt = 0}) async =>
+            spzt == 0 && approvedCount == 0 ? [pendingItem] : const [],
+        fetchApprovalDetail: (item) async => SecondClassApprovalDetail(
+          item: item,
+          summaryFields: const [(label: '认定项', value: '挑战杯省级一等奖')],
+          processNodes: const [
+            SecondClassApprovalProcessNode(
+              role: '班级初审',
+              statusText: '通过',
+              time: '2026-12-15 10:00',
+              advice: '同意上报',
+            ),
+          ],
+        ),
+        submitApproval: ({
+          required nodeId,
+          required status,
+          required advice,
+          required type,
+          signature,
+        }) async {
+          approvedCount++;
+          return '提交成功';
+        },
+        requestOfficialTranscriptUrl: ({email = ''}) async {
+          if (email.isNotEmpty) sentEmail = email;
+          return 'http://example.invalid/cjd.pdf';
+        },
+        fetchOptionalTranscriptItems: ({required isPosition}) async => const [
+          SecondClassTranscriptRecord(
+            id: 'opt_1',
+            activityName: '机器人大赛',
+            award: '省级一等奖',
+            baseHours: 0,
+            developmentHours: 16,
+          ),
+        ],
+        saveOptionalTranscriptSelection: ({
+          required ids,
+          required isPosition,
+        }) async {
+          savedOptionalIds = ids;
+        },
+        requestOptionalTranscriptUrl: () async =>
+            'http://example.invalid/cjd_opt.pdf',
+        downloadTranscriptPdf: (url, {fileName = ''}) async => tempPdf,
+        now: () => DateTime(2026, 12, 16, 12, 0),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: SecondClassPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 快捷入口栏展示待办红点
+      expect(find.byKey(const Key('second_class_quick_actions')), findsOneWidget);
+      expect(find.byKey(const Key('second_class_approval_badge')), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+
+      // 2. 进入审批中心 -> 打开待办详情 -> 同意审批
+      await tester.tap(find.byKey(const Key('second_class_entry_approval')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassApprovalPage), findsOneWidget);
+      expect(find.textContaining('挑战杯获奖学时申报'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('second_class_approval_item_n_101')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassApprovalDetailPage), findsOneWidget);
+      expect(find.text('挑战杯省级一等奖'), findsOneWidget);
+      expect(find.text('班级初审'), findsOneWidget);
+
+      final detailScroll = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_approval_approve_btn')),
+        160,
+        scrollable: detailScroll,
+      );
+      await tester.tap(find.byKey(const Key('second_class_approval_approve_btn')));
+      await tester.pumpAndSettle();
+      expect(approvedCount, 1);
+      expect(controller.pendingApprovalCount, 0);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 3. 进入二课成绩单 -> 验证导出完整版 PDF、发邮箱与自选竞赛配置
+      await tester.tap(find.byKey(const Key('second_class_entry_transcript')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassTranscriptPage), findsOneWidget);
+      expect(
+        find.byKey(const Key('second_class_transcript_grade_badge')),
+        findsOneWidget,
+      );
+
+      final transcriptScroll = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_transcript_download_btn')),
+        140,
+        scrollable: transcriptScroll,
+      );
+      await tester.tap(
+        find.byKey(const Key('second_class_transcript_download_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('second_class_transcript_export_sheet')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const Key('second_class_transcript_email_btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('second_class_transcript_email_send_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(sentEmail, 'demo@example.com');
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_transcript_pick_award_btn')),
+        140,
+        scrollable: transcriptScroll,
+      );
+      await tester.tap(
+        find.byKey(const Key('second_class_transcript_pick_award_btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('second_class_optional_rec_opt_1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('second_class_optional_save_btn')));
+      await tester.pumpAndSettle();
+      expect(savedOptionalIds, ['opt_1']);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 4. 进入学期与毕业预警详情 -> 验证本学年预警、历学年回溯与官方预警记录
+      await tester.tap(find.byKey(const Key('second_class_entry_warning')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassWarningDetailPage), findsOneWidget);
+      expect(
+        find.byKey(const Key('second_class_term_warning_card')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('second_class_year_row_3')), findsOneWidget);
+
+      final warningScroll = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_server_warnings_card')),
+        180,
+        scrollable: warningScroll,
+      );
+      expect(find.textContaining('2025-2026 学年汇总成绩预警'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

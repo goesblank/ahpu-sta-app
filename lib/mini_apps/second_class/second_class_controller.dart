@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -48,6 +49,30 @@ class SecondClassController extends ChangeNotifier {
     Future<String> Function(String acid)? cancelEnrol,
     Future<void> Function(String acid, {bool collect})? toggleCollect,
     Future<void> Function()? recountCredits,
+    Future<List<SecondClassApprovalItem>> Function({int pageIndex, int spzt})?
+    fetchApprovals,
+    Future<SecondClassApprovalDetail> Function(SecondClassApprovalItem item)?
+    fetchApprovalDetail,
+    Future<String> Function({
+      required String nodeId,
+      required int status,
+      required String advice,
+      required int type,
+      String? signature,
+    })?
+    submitApproval,
+    Future<String> Function({String email})? requestOfficialTranscriptUrl,
+    Future<List<SecondClassTranscriptRecord>> Function({
+      required bool isPosition,
+    })?
+    fetchOptionalTranscriptItems,
+    Future<void> Function({
+      required List<String> ids,
+      required bool isPosition,
+    })?
+    saveOptionalTranscriptSelection,
+    Future<String> Function()? requestOptionalTranscriptUrl,
+    Future<File> Function(String url, {String fileName})? downloadTranscriptPdf,
     DateTime Function()? now,
   }) : _bindingCheck = bindingCheck ?? _readPortalBound,
        _readOverview = readOverview ?? SecondClassStore.readOverview,
@@ -72,6 +97,21 @@ class SecondClassController extends ChangeNotifier {
        _cancelEnrol = cancelEnrol ?? SecondClassApi.cancelEnrol,
        _toggleCollect = toggleCollect ?? _defaultToggleCollect,
        _recountCredits = recountCredits ?? SecondClassApi.triggerScoreRecount,
+       _fetchApprovals = fetchApprovals ?? _defaultFetchApprovals,
+       _fetchApprovalDetail =
+           fetchApprovalDetail ?? _defaultFetchApprovalDetail,
+       _submitApproval = submitApproval ?? _defaultSubmitApproval,
+       _requestOfficialTranscriptUrl =
+           requestOfficialTranscriptUrl ?? _defaultRequestOfficialTranscriptUrl,
+       _fetchOptionalTranscriptItems =
+           fetchOptionalTranscriptItems ?? _defaultFetchOptionalTranscriptItems,
+       _saveOptionalTranscriptSelection =
+           saveOptionalTranscriptSelection ??
+           _defaultSaveOptionalTranscriptSelection,
+       _requestOptionalTranscriptUrl =
+           requestOptionalTranscriptUrl ?? _defaultRequestOptionalTranscriptUrl,
+       _downloadTranscriptPdf =
+           downloadTranscriptPdf ?? _defaultDownloadTranscriptPdf,
        _now = now ?? DateTime.now;
 
   /// 测试用构造，支持完整注入数据层与本地缓存。
@@ -109,6 +149,30 @@ class SecondClassController extends ChangeNotifier {
     Future<String> Function(String acid)? cancelEnrol,
     Future<void> Function(String acid, {bool collect})? toggleCollect,
     Future<void> Function()? recountCredits,
+    Future<List<SecondClassApprovalItem>> Function({int pageIndex, int spzt})?
+    fetchApprovals,
+    Future<SecondClassApprovalDetail> Function(SecondClassApprovalItem item)?
+    fetchApprovalDetail,
+    Future<String> Function({
+      required String nodeId,
+      required int status,
+      required String advice,
+      required int type,
+      String? signature,
+    })?
+    submitApproval,
+    Future<String> Function({String email})? requestOfficialTranscriptUrl,
+    Future<List<SecondClassTranscriptRecord>> Function({
+      required bool isPosition,
+    })?
+    fetchOptionalTranscriptItems,
+    Future<void> Function({
+      required List<String> ids,
+      required bool isPosition,
+    })?
+    saveOptionalTranscriptSelection,
+    Future<String> Function()? requestOptionalTranscriptUrl,
+    Future<File> Function(String url, {String fileName})? downloadTranscriptPdf,
     DateTime Function()? now,
   }) => SecondClassController._(
     bindingCheck: bindingCheck,
@@ -141,6 +205,15 @@ class SecondClassController extends ChangeNotifier {
     cancelEnrol: cancelEnrol,
     toggleCollect: toggleCollect,
     recountCredits: recountCredits,
+    fetchApprovals: fetchApprovals ?? ({pageIndex = 0, spzt = 0}) async => const [],
+    fetchApprovalDetail: fetchApprovalDetail,
+    submitApproval: submitApproval,
+    requestOfficialTranscriptUrl: requestOfficialTranscriptUrl,
+    fetchOptionalTranscriptItems:
+        fetchOptionalTranscriptItems ?? ({required isPosition}) async => const [],
+    saveOptionalTranscriptSelection: saveOptionalTranscriptSelection,
+    requestOptionalTranscriptUrl: requestOptionalTranscriptUrl,
+    downloadTranscriptPdf: downloadTranscriptPdf,
     now: now,
   );
 
@@ -190,6 +263,53 @@ class SecondClassController extends ChangeNotifier {
     bool collect = true,
   }) => SecondClassApi.toggleCollect(acid, collect: collect);
 
+  static Future<List<SecondClassApprovalItem>> _defaultFetchApprovals({
+    int pageIndex = 0,
+    int spzt = 0,
+  }) => SecondClassApi.fetchApprovals(pageIndex: pageIndex, spzt: spzt);
+
+  static Future<SecondClassApprovalDetail> _defaultFetchApprovalDetail(
+    SecondClassApprovalItem item,
+  ) => SecondClassApi.fetchApprovalDetail(item);
+
+  static Future<String> _defaultSubmitApproval({
+    required String nodeId,
+    required int status,
+    required String advice,
+    required int type,
+    String? signature,
+  }) => SecondClassApi.submitApproval(
+    nodeId: nodeId,
+    status: status,
+    advice: advice,
+    type: type,
+    signature: signature,
+  );
+
+  static Future<String> _defaultRequestOfficialTranscriptUrl({
+    String email = '',
+  }) => SecondClassApi.requestOfficialTranscriptUrl(email: email);
+
+  static Future<List<SecondClassTranscriptRecord>>
+  _defaultFetchOptionalTranscriptItems({required bool isPosition}) =>
+      SecondClassApi.fetchOptionalTranscriptItems(isPosition: isPosition);
+
+  static Future<void> _defaultSaveOptionalTranscriptSelection({
+    required List<String> ids,
+    required bool isPosition,
+  }) => SecondClassApi.saveOptionalTranscriptSelection(
+    ids: ids,
+    isPosition: isPosition,
+  );
+
+  static Future<String> _defaultRequestOptionalTranscriptUrl() =>
+      SecondClassApi.requestOptionalTranscriptUrl();
+
+  static Future<File> _defaultDownloadTranscriptPdf(
+    String url, {
+    String fileName = 'ahpu-second-class-transcript.pdf',
+  }) => SecondClassApi.downloadTranscriptPdf(url, fileName: fileName);
+
   final Future<bool> Function() _bindingCheck;
   final Future<SecondClassOverview?> Function() _readOverview;
   final Future<void> Function(SecondClassOverview overview) _saveOverview;
@@ -223,6 +343,34 @@ class SecondClassController extends ChangeNotifier {
   final Future<String> Function(String acid) _cancelEnrol;
   final Future<void> Function(String acid, {bool collect}) _toggleCollect;
   final Future<void> Function() _recountCredits;
+  final Future<List<SecondClassApprovalItem>> Function({
+    int pageIndex,
+    int spzt,
+  })
+  _fetchApprovals;
+  final Future<SecondClassApprovalDetail> Function(SecondClassApprovalItem item)
+  _fetchApprovalDetail;
+  final Future<String> Function({
+    required String nodeId,
+    required int status,
+    required String advice,
+    required int type,
+    String? signature,
+  })
+  _submitApproval;
+  final Future<String> Function({String email}) _requestOfficialTranscriptUrl;
+  final Future<List<SecondClassTranscriptRecord>> Function({
+    required bool isPosition,
+  })
+  _fetchOptionalTranscriptItems;
+  final Future<void> Function({
+    required List<String> ids,
+    required bool isPosition,
+  })
+  _saveOptionalTranscriptSelection;
+  final Future<String> Function() _requestOptionalTranscriptUrl;
+  final Future<File> Function(String url, {String fileName})
+  _downloadTranscriptPdf;
   final DateTime Function() _now;
 
   SecondClassOverview? _overview;
@@ -267,7 +415,7 @@ class SecondClassController extends ChangeNotifier {
   SecondClassProfile? get profile => _overview?.profile;
   SecondClassGraduationTarget get graduationTarget => _graduationTarget;
 
-  /// 当前毕业预警评估报告（无学分快照时返回 null）。
+  /// 当前毕业与学年/学期预警综合评估报告（无学分快照时返回 null）。
   SecondClassGraduationReport? get graduationReport {
     final ov = _overview;
     if (ov == null) return null;
@@ -275,9 +423,17 @@ class SecondClassController extends ChangeNotifier {
       credits: ov.credits,
       profile: ov.profile,
       target: _graduationTarget,
+      serverWarnings: ov.serverWarnings,
       now: _now(),
     );
   }
+
+  /// 当前待审批事项数量（用于学分总览入口红点提示）。
+  int get pendingApprovalCount => _overview?.pendingApprovalCount ?? 0;
+
+  /// 服务端下发的官方预警记录列表。
+  List<SecondClassServerWarning> get serverWarnings =>
+      _overview?.serverWarnings ?? const [];
   List<SecondClassNotice> get notices => _overview?.notices ?? const [];
   SecondClassChannel get squareChannel => _squareChannel;
   List<SecondClassTopic> get squareTopics => _squareTopics;
@@ -1107,6 +1263,79 @@ class SecondClassController extends ChangeNotifier {
     await _toggleCollect(activity.id, collect: nextCollected);
     _patchActivityLocally(activity.copyWith(collected: nextCollected));
   }
+
+  /// 分页查询审批列表（`spzt`: 0 待办 / 1 已通过 / 2 未通过）。
+  Future<List<SecondClassApprovalItem>> fetchApprovals({
+    int pageIndex = 0,
+    int spzt = 0,
+  }) async {
+    final list = await _fetchApprovals(pageIndex: pageIndex, spzt: spzt);
+    if (pageIndex == 0 && spzt == SecondClassApprovalStatus.pending.code) {
+      final ov = _overview;
+      if (ov != null && ov.pendingApprovalCount != list.length) {
+        _overview = ov.copyWith(pendingApprovalCount: list.length);
+        notifyListeners();
+      }
+    }
+    return list;
+  }
+
+  /// 拉取单条审批的完整业务详情与审批流。
+  Future<SecondClassApprovalDetail> fetchApprovalDetail(
+    SecondClassApprovalItem item,
+  ) => _fetchApprovalDetail(item);
+
+  /// 提交审批意见（`status`: 1 通过 / 2 拒绝）并更新待办计数。
+  Future<String> submitApproval({
+    required SecondClassApprovalItem item,
+    required int status,
+    required String advice,
+    String? signature,
+  }) async {
+    final msg = await _submitApproval(
+      nodeId: item.nodeId,
+      status: status,
+      advice: advice,
+      type: item.apType,
+      signature: signature,
+    );
+    final ov = _overview;
+    if (ov != null &&
+        item.status == SecondClassApprovalStatus.pending &&
+        ov.pendingApprovalCount > 0) {
+      _overview = ov.copyWith(
+        pendingApprovalCount: ov.pendingApprovalCount - 1,
+      );
+      notifyListeners();
+      await _enqueueWrite(() => _saveOverview(_overview!));
+    }
+    return msg;
+  }
+
+  /// 获取官方完整版二课成绩单 PDF 链接（`email` 非空时同步发送至该邮箱）。
+  Future<String> requestOfficialTranscriptUrl({String email = ''}) =>
+      _requestOfficialTranscriptUrl(email: email);
+
+  /// 查询自选成绩单的竞赛（`isPosition=false`）或任职（`isPosition=true`）候选列表。
+  Future<List<SecondClassTranscriptRecord>> fetchOptionalTranscriptItems({
+    required bool isPosition,
+  }) => _fetchOptionalTranscriptItems(isPosition: isPosition);
+
+  /// 保存自选成绩单条目与排序（最多 5 条）。
+  Future<void> saveOptionalTranscriptSelection({
+    required List<String> ids,
+    required bool isPosition,
+  }) => _saveOptionalTranscriptSelection(ids: ids, isPosition: isPosition);
+
+  /// 获取官方自选版二课成绩单 PDF 链接。
+  Future<String> requestOptionalTranscriptUrl() =>
+      _requestOptionalTranscriptUrl();
+
+  /// 下载官方成绩单 PDF 至本地缓存目录，返回可用于分享或保存的文件。
+  Future<File> downloadTranscriptPdf(
+    String url, {
+    String fileName = 'ahpu-second-class-transcript.pdf',
+  }) => _downloadTranscriptPdf(url, fileName: fileName);
 
   void _patchActivityLocally(
     SecondClassActivity updated, {
