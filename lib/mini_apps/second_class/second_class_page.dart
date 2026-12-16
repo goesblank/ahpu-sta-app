@@ -2118,187 +2118,629 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
     await widget.onSave(next);
   }
 
+  double get _categoryMinSum {
+    var total = 0.0;
+    for (final cat in kSecondClassCategories) {
+      final v = double.tryParse(_catCtrls[cat]!.text.trim()) ?? 0;
+      if (v > 0) total += v;
+    }
+    return total;
+  }
+
+  InputDecoration _numberInputDecoration(
+    AppPalette palette, {
+    String? hintText,
+    String? suffixText,
+    EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(
+      horizontal: 12,
+      vertical: 10,
+    ),
+  }) {
+    final borderRadius = BorderRadius.circular(10);
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
+        color: palette.hint,
+      ),
+      suffixText: suffixText,
+      suffixStyle: TextStyle(fontSize: 12, color: palette.hint),
+      filled: true,
+      fillColor: palette.pageBg,
+      isDense: true,
+      contentPadding: contentPadding,
+      enabledBorder: OutlineInputBorder(
+        borderRadius: borderRadius,
+        borderSide: BorderSide(color: palette.rowDivider),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: borderRadius,
+        borderSide: BorderSide(color: palette.accent, width: 1.4),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        key: const Key('second_class_target_sheet'),
-        padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + bottomInset),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: palette.rowDivider,
-                  borderRadius: BorderRadius.circular(2),
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
+    final catSum = _categoryMinSum;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            key: const Key('second_class_target_sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: palette.rowDivider,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '学期与毕业预警标准',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: palette.titleText,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          key: const Key('second_class_target_reset_btn'),
+                          onPressed: _resetDefault,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                          label: const Text('恢复官方默认'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
+              Divider(height: 1, color: palette.rowDivider),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.accent.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Icon(
+                                Icons.info_outline_rounded,
+                                size: 15,
+                                color: palette.accent,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '默认采用《2023 实施办法》：总计 160、基础 80、五育 40/40/25/25/30，大一 64 / 大二 48 / 大三 32 学年预警。',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.45,
+                                  color: palette.labelText,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Material(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    '毕业总体要求',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.titleText,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '单位：学时',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: palette.hint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: _LabeledNumberField(
+                                      label: '毕业总学时',
+                                      fieldKey: const Key(
+                                        'second_class_target_total_input',
+                                      ),
+                                      controller: _totalCtrl,
+                                      decoration: _numberInputDecoration(
+                                        palette,
+                                        hintText: '160',
+                                        suffixText: '学时',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _LabeledNumberField(
+                                      label: '基础学时下限',
+                                      fieldKey: const Key(
+                                        'second_class_target_base_input',
+                                      ),
+                                      controller: _baseCtrl,
+                                      decoration: _numberInputDecoration(
+                                        palette,
+                                        hintText: '0 不限',
+                                        suffixText: '学时',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              Divider(height: 1, color: palette.rowDivider),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Text(
+                                    '学制',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: palette.titleText,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: BoxDecoration(
+                                        color: palette.pageBg,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          for (final years in const [2, 4, 5])
+                                            Expanded(
+                                              child: _StudyYearsSegment(
+                                                key: Key(
+                                                  'second_class_target_years_$years',
+                                                ),
+                                                label: '$years年制',
+                                                selected: _studyYears == years,
+                                                onTap: () => setState(
+                                                  () => _studyYears = years,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Material(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    '学年预警线',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.titleText,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '第十一条 · 单位：学时',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: palette.hint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < _yearCtrls.length;
+                                    i++
+                                  ) ...[
+                                    if (i > 0) const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _LabeledNumberField(
+                                        label: '大${['一', '二', '三'][i]}学年',
+                                        fieldKey: Key(
+                                          'second_class_target_year_${i + 1}',
+                                        ),
+                                        controller: _yearCtrls[i],
+                                        textAlign: TextAlign.center,
+                                        decoration: _numberInputDecoration(
+                                          palette,
+                                          hintText: formatSecondClassHours(
+                                            SecondClassGraduationTarget
+                                                .defaultYearlyMinHours[i],
+                                          ),
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 10,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Material(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    '五育分项最低学时',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.titleText,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: palette.accent.withValues(
+                                        alpha: 0.1,
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '合计 ${formatSecondClassHours(catSum)} 学时',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.accent,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '留空或填 0 表示不设该模块最低下限',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: palette.hint,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              for (
+                                var i = 0;
+                                i < kSecondClassCategories.length;
+                                i++
+                              ) ...[
+                                if (i > 0)
+                                  Divider(
+                                    height: 1,
+                                    color: palette.rowDivider,
+                                  ),
+                                _CategoryMinInputRow(
+                                  category: kSecondClassCategories[i],
+                                  color: _SecondClassPageState._categoryColor(
+                                    kSecondClassCategories[i],
+                                    palette,
+                                  ),
+                                  defaultHours:
+                                      SecondClassGraduationTarget
+                                          .defaultCategoryMinHours[kSecondClassCategories[i]] ??
+                                      0,
+                                  controller:
+                                      _catCtrls[kSecondClassCategories[i]]!,
+                                  decoration: _numberInputDecoration(
+                                    palette,
+                                    hintText: '不限',
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 8,
+                                    ),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  border: Border(top: BorderSide(color: palette.rowDivider)),
+                ),
+                child: FilledButton(
+                  key: const Key('second_class_target_save_btn'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () => unawaited(_save()),
+                  child: const Text(
+                    '保存标准',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LabeledNumberField extends StatelessWidget {
+  const _LabeledNumberField({
+    required this.label,
+    required this.fieldKey,
+    required this.controller,
+    required this.decoration,
+    this.textAlign = TextAlign.start,
+  });
+
+  final String label;
+  final Key fieldKey;
+  final TextEditingController controller;
+  final InputDecoration decoration;
+  final TextAlign textAlign;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Column(
+      crossAxisAlignment: textAlign == TextAlign.center
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: palette.labelText,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          key: fieldKey,
+          controller: controller,
+          textAlign: textAlign,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: palette.titleText,
+          ),
+          decoration: decoration,
+        ),
+      ],
+    );
+  }
+}
+
+class _StudyYearsSegment extends StatelessWidget {
+  const _StudyYearsSegment({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      color: selected ? palette.accent : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? Colors.white : palette.labelText,
             ),
-            const SizedBox(height: 12),
-            Row(
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryMinInputRow extends StatelessWidget {
+  const _CategoryMinInputRow({
+    required this.category,
+    required this.color,
+    required this.defaultHours,
+    required this.controller,
+    required this.decoration,
+    required this.onChanged,
+  });
+
+  final String category;
+  final Color color;
+  final double defaultHours;
+  final TextEditingController controller;
+  final InputDecoration decoration;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Text(
+              category,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '学期与毕业预警标准',
+                  '$category育',
                   style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
                     color: palette.titleText,
                   ),
                 ),
-                const Spacer(),
-                TextButton(
-                  key: const Key('second_class_target_reset_btn'),
-                  onPressed: _resetDefault,
-                  child: const Text('恢复官方默认'),
-                ),
-              ],
-            ),
-            Text(
-              '默认采用《2023 实施办法》：总计 160 学时、基础 80 学时、五育 40/40/25/25/30，大一 64 / 大二 48 / 大三 32 学年预警。',
-              style: TextStyle(fontSize: 12, color: palette.hint),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('second_class_target_total_input'),
-                    controller: _totalCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: '毕业总学时',
-                      suffixText: '学时',
-                      filled: true,
-                      fillColor: palette.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    key: const Key('second_class_target_base_input'),
-                    controller: _baseCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: '基础学时下限',
-                      hintText: '0 不限',
-                      suffixText: '学时',
-                      filled: true,
-                      fillColor: palette.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  '学制',
-                  style: TextStyle(fontSize: 12, color: palette.labelText),
-                ),
-                for (final years in const [2, 4, 5])
-                  _FilterChipPill(
-                    key: Key('second_class_target_years_$years'),
-                    label: '$years年制',
-                    selected: _studyYears == years,
-                    onTap: () => setState(() => _studyYears = years),
+                if (defaultHours > 0)
+                  Text(
+                    '官方默认 ${formatSecondClassHours(defaultHours)} 学时',
+                    style: TextStyle(fontSize: 11, color: palette.hint),
                   ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              '学年预警线（第十一条，默认大一 64 / 大二 48 / 大三 32）',
-              style: TextStyle(fontSize: 12, color: palette.labelText),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 84,
+            child: TextField(
+              key: Key('second_class_target_cat_$category'),
+              controller: controller,
+              textAlign: TextAlign.center,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: palette.titleText,
+              ),
+              decoration: decoration,
+              onChanged: onChanged,
             ),
-            const SizedBox(height: 8),
-            AdaptiveCardGrid(
-              maxColumns: 3,
-              minItemWidth: 84,
-              children: [
-                for (var i = 0; i < _yearCtrls.length; i++)
-                  TextField(
-                    key: Key('second_class_target_year_${i + 1}'),
-                    controller: _yearCtrls[i],
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: '大${['一', '二', '三'][i]}预警',
-                      filled: true,
-                      fillColor: palette.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                      isDense: true,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '五育分项最低学时（留空或填 0 表示不设单模块下限）',
-              style: TextStyle(fontSize: 12, color: palette.labelText),
-            ),
-            const SizedBox(height: 8),
-            AdaptiveCardGrid(
-              maxColumns: 3,
-              minItemWidth: 84,
-              children: [
-                for (final cat in kSecondClassCategories)
-                  TextField(
-                    key: Key('second_class_target_cat_$cat'),
-                    controller: _catCtrls[cat],
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: '$cat育下限',
-                      hintText: '不限',
-                      filled: true,
-                      fillColor: palette.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                      isDense: true,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('second_class_target_save_btn'),
-              onPressed: () => unawaited(_save()),
-              child: const Text('保存标准'),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 6),
+          Text('学时', style: TextStyle(fontSize: 12, color: palette.hint)),
+        ],
       ),
     );
   }

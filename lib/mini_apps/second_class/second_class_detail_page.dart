@@ -9,6 +9,7 @@ import '../../core/navigation/app_page.dart';
 import '../../core/ui/miuix_dialog.dart';
 import '../../core/weather/weather_controller.dart';
 import '../../core/weather/weather_models.dart';
+import 'second_class_api.dart';
 import 'second_class_controller.dart';
 import 'second_class_models.dart';
 import 'second_class_records_page.dart';
@@ -204,9 +205,7 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
             : (_activity.signInLimit == 0
                   ? '无限制'
                   : '${_activity.signInLimit} 次');
-        final webHashRoute = _activity.id.isNotEmpty
-            ? '/page_hd/detail/detail?acid=${_activity.id}'
-            : '';
+        final webHashRoute = SecondClassApi.activityDetailHashRoute(_activity);
 
         return Scaffold(
           backgroundColor: palette.pageBg,
@@ -708,7 +707,9 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                             key: const Key('second_class_enrol_material_btn'),
                             onPressed: () => Navigator.of(context).push<void>(
                               AppPageRoute(
-                                builder: (_) => const SecondClassWebViewPage(),
+                                builder: (_) => SecondClassWebViewPage(
+                                  postLoginHashRoute: webHashRoute,
+                                ),
                               ),
                             ),
                             icon: const Icon(

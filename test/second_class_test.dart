@@ -22,6 +22,7 @@ import 'package:ahpu_campus_app/mini_apps/second_class/second_class_store.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_study_card.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_transcript_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_warning_page.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_web_page.dart';
 import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
 import 'package:cookie_jar/cookie_jar.dart';
@@ -1633,6 +1634,8 @@ void main() {
         find.byKey(const Key('second_class_target_cat_德')),
         '30',
       );
+      await tester.pump();
+      expect(find.text('合计 150 学时'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const Key('second_class_target_save_btn')),
         140,
@@ -2312,6 +2315,53 @@ void main() {
       expect(find.byType(SecondClassNoticeDetailPage), findsOneWidget);
       expect(find.textContaining('请及时完成活动评价以结算学时'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    test('活动详情网页版路由符合官方 info JSON 规范且导航脚本校验会话就绪', () {
+      expect(
+        SecondClassApi.activityDetailHashRoute(
+          const SecondClassActivity(id: '', name: '空活动'),
+        ),
+        isEmpty,
+      );
+
+      final route = SecondClassApi.activityDetailHashRoute(
+        const SecondClassActivity(
+          id: 'ac_9001',
+          name: '测试活动',
+          orgCode: 'org_88',
+        ),
+      );
+      expect(route, startsWith('/page_hd/detail/detail?info='));
+      final parsedUri = Uri.parse('http://localhost$route');
+      final rawInfo = parsedUri.queryParameters['info'];
+      expect(rawInfo, isNotNull);
+      final infoMap =
+          jsonDecode(Uri.decodeComponent(rawInfo!)) as Map<String, dynamic>;
+      expect(infoMap['acid'], 'ac_9001');
+      expect(infoMap['sqdw'], 'org_88');
+
+      final routeNoOrg = SecondClassApi.activityDetailHashRoute(
+        const SecondClassActivity(id: 'ac_9002', name: '无单位活动'),
+      );
+      final noOrgInfo =
+          jsonDecode(
+                Uri.decodeComponent(
+                  Uri.parse(
+                    'http://localhost$routeNoOrg',
+                  ).queryParameters['info']!,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(noOrgInfo, {'acid': 'ac_9002'});
+
+      final script = SecondClassWebViewPage.buildPostLoginNavigationScript(
+        route,
+      );
+      expect(script, contains('#/page_hd/detail/detail?info='));
+      expect(script, contains("localStorage.getItem('userId')"));
+      expect(script, contains("localStorage.getItem('userInfo')"));
+      expect(script, contains('window.location.hash = target'));
     });
   });
 }

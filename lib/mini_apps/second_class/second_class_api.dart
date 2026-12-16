@@ -32,6 +32,19 @@ class SecondClassApi {
   /// 网页版原始单点入口地址（供顶栏「网页版」兜底长尾功能使用）。
   static Uri get webEntryUri => Uri.parse('$_baseUrl/login_ahpu.jsp');
 
+  /// 构造单条活动在官方网页端的 `/yb/#` 路由（匹配 `page_hd/detail/detail` 参数规范）。
+  ///
+  /// 官方详情页在 `onLoad(e)` 中读取 `JSON.parse(decodeURIComponent(e.info))`
+  /// 解析 `acid` 与 `sqdw`，直接传 `?acid=...` 会触发脚本异常导致页面无信息。
+  static String activityDetailHashRoute(SecondClassActivity activity) {
+    if (activity.id.isEmpty) return '';
+    final payload = jsonEncode(<String, String>{
+      'acid': activity.id,
+      if (activity.orgCode.isNotEmpty) 'sqdw': activity.orgCode,
+    }).replaceAll('%', '%25');
+    return '/page_hd/detail/detail?info=${Uri.encodeComponent(payload)}';
+  }
+
   /// 构造单条审批在官方网页端的详情地址（用于需手写电子签名或特殊表单附件时兜底）。
   static Uri approvalWebUri(SecondClassApprovalItem item) {
     if (item.webPath.isEmpty) return webEntryUri;

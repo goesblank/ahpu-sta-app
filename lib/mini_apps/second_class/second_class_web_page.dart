@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -26,6 +27,79 @@ class SecondClassWebViewPage extends StatefulWidget {
   /// 完成单点落地与 `userId` 写入，再自动跳转至对应 `/yb/#` 路由。
   final String? postLoginHashRoute;
   final String title;
+
+  /// 生成在 `/yb/` 落地后等待 `userId` 与 `userInfo` 就绪再跳转目标 hash 路由的脚本。
+  ///
+  /// 官方首页在 `onLoad` 时异步执行 `userBind` 与 `userDetail` 写入 `localStorage`；
+  /// 活动详情等二级页会在 `onLoad`/`onShow` 中直接解析 `uni.getStorageSync("userInfo")`，
+  /// 因此需等登录落地就绪后再切换 hash，避免首开空白或脚本抛错。
+  @visibleForTesting
+  static String buildPostLoginNavigationScript(String hashRoute) {
+    final normalized = hashRoute.startsWith('#') ? hashRoute : '#$hashRoute';
+    final targetJson = jsonEncode(normalized);
+    return '''
+(function() {
+  var target = $targetJson;
+  if (!target) return;
+  if (window.location.hash === target) return;
+  var token = Date.now() + '_' + Math.random();
+  window.__ahpuPostLoginNavToken = token;
+  var startedAt = Date.now();
+  var initialHash = window.location.hash || '';
+  var hasAuthQuery = initialHash.indexOf('yb_uid=') !== -1 || window.location.search.indexOf('yb_uid=') !== -1;
+  var minWaitMs = hasAuthQuery ? 450 : 120;
+  function hasValidSession() {
+    try {
+      var uid = window.localStorage && window.localStorage.getItem('userId');
+      if (!uid) return false;
+      var rawInfo = window.localStorage.getItem('userInfo');
+      if (!rawInfo) return false;
+      var parsed = JSON.parse(rawInfo);
+      return !!(parsed && parsed.data);
+    } catch (_) {
+      return false;
+    }
+  }
+  function hasUserIdOnly() {
+    try {
+      return !!(window.localStorage && window.localStorage.getItem('userId'));
+    } catch (_) {
+      return false;
+    }
+  }
+  function navigate() {
+    if (window.__ahpuPostLoginNavToken !== token) return;
+    window.__ahpuPostLoginNavToken = '';
+    try {
+      if (window.uni && typeof window.uni.hideLoading === 'function') {
+        window.uni.hideLoading();
+      }
+    } catch (_) {}
+    if (window.location.hash !== target) {
+      window.location.hash = target;
+    }
+  }
+  function tick() {
+    if (window.__ahpuPostLoginNavToken !== token) return;
+    var elapsed = Date.now() - startedAt;
+    if (elapsed >= minWaitMs && hasValidSession()) {
+      navigate();
+      return;
+    }
+    if (elapsed >= 4500 && hasUserIdOnly()) {
+      navigate();
+      return;
+    }
+    if (elapsed >= 8000) {
+      window.__ahpuPostLoginNavToken = '';
+      return;
+    }
+    window.setTimeout(tick, 200);
+  }
+  window.setTimeout(tick, minWaitMs);
+})();
+''';
+  }
 
   @override
   State<SecondClassWebViewPage> createState() => _SecondClassWebViewPageState();
@@ -82,12 +156,11 @@ class _SecondClassWebViewPageState extends State<SecondClassWebViewPage> {
                 !_redirectedToHash &&
                 url.contains('/yb/')) {
               _redirectedToHash = true;
-              final normalized = hashRoute.startsWith('#')
-                  ? hashRoute
-                  : '#$hashRoute';
               unawaited(
                 controller.runJavaScript(
-                  'window.location.hash = ${jsonEncode(normalized)};',
+                  SecondClassWebViewPage.buildPostLoginNavigationScript(
+                    hashRoute,
+                  ),
                 ),
               );
             }
