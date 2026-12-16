@@ -1110,8 +1110,13 @@ void main() {
       await tester.tap(find.text('我的活动'));
       await tester.pumpAndSettle();
       expect(find.text('往期消防安全演练'), findsOneWidget);
-      expect(find.text('已报名'), findsNothing);
+      // 仅未结束的长期活动显示「已报名」，已结束活动不再误标「已报名」。
+      expect(find.text('已报名'), findsOneWidget);
       expect(find.text('长期 · 共 110 天'), findsOneWidget);
+      await tester.tap(find.text('已结束').first);
+      await tester.pumpAndSettle();
+      expect(find.text('往期消防安全演练'), findsOneWidget);
+      expect(find.text('已报名'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
