@@ -20,14 +20,13 @@ class WeatherController extends ChangeNotifier {
     Future<void> Function(CampusWeatherSnapshot snapshot)? saveCache,
     Future<CampusWeatherSnapshot> Function(CampusZone campus)? fetchForecast,
     DateTime Function()? now,
-    bool allowNetworkInTests = false,
+    this._allowNetworkInTests = false,
   }) : _readPrefs = readPrefs ?? WeatherStore.readPrefs,
        _savePrefs = savePrefs ?? WeatherStore.savePrefs,
        _readCache = readCache ?? WeatherStore.readCache,
        _saveCache = saveCache ?? WeatherStore.saveCache,
        _fetchForecast = fetchForecast ?? WeatherApi.fetchForecast,
-       _now = now ?? DateTime.now,
-       _allowNetworkInTests = allowNetworkInTests;
+       _now = now ?? DateTime.now;
 
   /// 测试用构造，完整注入缓存与接口并放开测试环境调用。
   @visibleForTesting
