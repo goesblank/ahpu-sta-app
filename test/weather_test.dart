@@ -425,7 +425,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(weather.campus, CampusZone.iec);
 
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
       // 关闭天气开关后彻底静默隐藏微胶囊与提示。

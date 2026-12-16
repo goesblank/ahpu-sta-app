@@ -1079,7 +1079,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('second_class_orgs_sheet')), findsOneWidget);
       expect(find.text('青年志愿者协会'), findsOneWidget);
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('second_class_notices_toggle')));
