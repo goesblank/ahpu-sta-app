@@ -1165,14 +1165,12 @@ void main() {
       final transport = CampusTransport.fromDio(dio, cookieStore: cookieStore);
       final executor = SessionExecutor(
         transport: transport,
-        acquireCasLanding: (serviceUrl, {forceFresh = false}) async =>
-            Uri.parse(serviceUrl),
-        refreshCasSession: () async {},
-        getCasSession: () => CasSession(
-          studentId: '202512340001',
-          verifiedAt: DateTime.now(),
-        ),
-        isBound: () async => true,
+        cookieStore: cookieStore,
+        authenticate: (service, {forceFreshWebAuthn = false}) async =>
+            CasAuthenticationResult(
+              landingUri: Uri.parse(service),
+              ssoReused: false,
+            ),
       );
       SecondClassApi.debugExecutor = executor;
       addTearDown(() {
