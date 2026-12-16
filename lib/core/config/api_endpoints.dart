@@ -59,3 +59,7 @@ String get kTimetableWakeupImportEndpoint =>
 
 /// 应用更新接口。
 String get kUpdateEndpoint => kHasOwnedApi ? '$kApiBase/updates' : '';
+
+/// 开源气象预报接口（Open-Meteo，免 Key、免定位权限、不携带任何门户凭据或个人信息）。
+const String kOpenMeteoForecastEndpoint =
+    'https://api.open-meteo.com/v1/forecast';

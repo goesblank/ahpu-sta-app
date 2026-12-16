@@ -23,6 +23,7 @@ import 'core/predictive_back_setting.dart';
 import 'core/theme.dart';
 import 'core/theme_mode.dart';
 import 'core/ui/system_bars.dart';
+import 'core/weather/weather_controller.dart';
 import 'mini_apps/second_class/second_class_controller.dart';
 import 'mini_apps/student_info/student_info_academic_source.dart';
 import 'mini_apps/timetable/timetable_change_alert.dart';
@@ -148,6 +149,8 @@ class _AhpuAppState extends State<AhpuApp> with WidgetsBindingObserver {
     fetchPuCalendarEntries ??=
         SecondClassController.instance.fetchUpcomingCalendarEntries;
     applyPuCalendarEntries ??= TimetableController.instance.replacePuEvents;
+    onCampusWeatherUpdated ??= () =>
+        unawaited(TimetableController.instance.updateNextDayReminder());
     AppThemeMode.instance.load();
     AppPredictiveBack.instance.load();
     AppBackAnimationSpeed.instance.load();

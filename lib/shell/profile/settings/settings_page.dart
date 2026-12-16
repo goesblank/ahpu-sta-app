@@ -21,6 +21,7 @@ import '../../../core/predictive_back_setting.dart';
 import '../../../core/privacy/privacy_consent.dart';
 import '../../../core/privacy/privacy_consent_dialog.dart';
 import '../../../core/theme_mode.dart';
+import '../../../core/weather/weather_controller.dart';
 import 'app_icon_controller.dart';
 
 /// App 级设置页：外观模式、预测性返回、应用图标，以及本地诊断日志的导出、详细模式与清理。
@@ -129,6 +130,8 @@ class SettingsPage extends StatelessWidget {
             const _SectionTitle('应用图标'),
             const _AppIconEntry(),
           ],
+          const _SectionTitle('校园天气'),
+          const _WeatherSettingEntry(),
           const _SectionTitle('隐私'),
           const _PrivacyConsentEntry(),
           ValueListenableBuilder<bool>(
@@ -230,6 +233,48 @@ class _SettingsCard extends StatelessWidget {
           children: children,
         ),
       ),
+    );
+  }
+}
+
+/// 设置页里的校园天气开关：控制首页微胶囊、出行提示、明日提醒后缀与二课天气提示。
+class _WeatherSettingEntry extends StatefulWidget {
+  const _WeatherSettingEntry();
+
+  @override
+  State<_WeatherSettingEntry> createState() => _WeatherSettingEntryState();
+}
+
+class _WeatherSettingEntryState extends State<_WeatherSettingEntry> {
+  final _weather = WeatherController.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_weather.ensureStarted());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SettingsCard(
+          children: [
+            ListenableBuilder(
+              listenable: _weather,
+              builder: (context, _) => MiuixSwitchPreference(
+                key: const Key('settings_weather_enabled'),
+                title: '校园天气与出行提示',
+                insideMargin: _settingsRowMargin,
+                value: _weather.enabled,
+                onChanged: (value) => unawaited(_weather.setEnabled(value)),
+              ),
+            ),
+          ],
+        ),
+        const _SectionNote('在首页课表、明日提醒与二课详情中展示双校区天气，无需定位权限。'),
+      ],
     );
   }
 }
