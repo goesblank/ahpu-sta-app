@@ -1764,7 +1764,11 @@ void main() {
       final controller = SecondClassController.forTesting(
         bindingCheck: () async => true,
         readOverview: () async => overview,
+        readMyActivities: () async => const [],
         fetchOverview: () async => overview,
+        fetchTopics: () async => const [],
+        fetchSquare: ({pageIndex = 0, type = '0'}) async => const [],
+        fetchMyActivities: ({pageIndex = 0, isTeam = false}) async => const [],
         fetchApprovals: ({pageIndex = 0, spzt = 0}) async =>
             spzt == 0 && approvedCount == 0 ? [pendingItem] : const [],
         fetchApprovalDetail: (item) async => SecondClassApprovalDetail(
