@@ -657,6 +657,7 @@ void main() {
         'showCount': false,
         'showPeriod': true,
         'courseCount': 1,
+        'wideDual': true,
         'slotStyles': ['main'],
       });
       final item = ((json['days'] as List).first['items'] as List).single;
@@ -960,6 +961,7 @@ void main() {
         'showCount': false,
         'showPeriod': false,
         'courseCount': 3,
+        'wideDual': true,
         'slotStyles': ['main', 'main', 'compact'],
       });
       expect(s.widgetPrefs().courseCount, 3);

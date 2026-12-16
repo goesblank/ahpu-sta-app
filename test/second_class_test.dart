@@ -2268,7 +2268,9 @@ void main() {
       expect(submittedTags, ['t1']);
       expect(find.text('感谢你的评价！'), findsOneWidget);
 
-      // B. 验证主页系统通知点击可打开正文详情页
+      // B. 重置路由栈并验证主页系统通知点击可打开正文详情页
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
       await tester.pumpWidget(
         MaterialApp(
           theme: appDarkTheme(),
