@@ -1488,6 +1488,10 @@ void main() {
         160,
         scrollable: creditsScrollable,
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('second_class_notices_toggle')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('second_class_notices_toggle')));
       await tester.pumpAndSettle();
       expect(find.textContaining('校团委'), findsOneWidget);
@@ -1875,6 +1879,10 @@ void main() {
         140,
         scrollable: transcriptScroll,
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('second_class_transcript_download_btn')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const Key('second_class_transcript_download_btn')),
       );

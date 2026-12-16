@@ -71,6 +71,10 @@ class _SecondClassTranscriptPageState extends State<SecondClassTranscriptPage> {
             : 'ahpu-second-class-transcript.pdf',
       );
       if (!mounted) return;
+      setState(() {
+        _exportingFull = false;
+        _exportingOptional = false;
+      });
       await _showExportReadySheet(
         title: optional ? '自选版成绩单已就绪' : '完整版成绩单已就绪',
         url: url,
