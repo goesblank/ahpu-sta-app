@@ -820,6 +820,108 @@ void main() {
       expect(controller.isInTimetable(longAct), isTrue);
       expect(pushed.last.map((e) => e.title), ['共享书香，爱心传递']);
     });
+
+    test('毕业预警解析服务端 nj/db/wdbcomment 并按年级进度与五育短板分级', () async {
+      final parsedProfile = SecondClassProfile.fromJson({
+        'xm': '测试同学',
+        'xh': '202512340001',
+        'zy': '机器人工程',
+        'xzb': '机器人241',
+        'xy': '人工智能与机器人学院',
+        'nj': '2024',
+        'db': 0,
+        'wdbcomment': '',
+      });
+      expect(parsedProfile.enrollmentYear, 2024);
+      expect(parsedProfile.className, '机器人241');
+      expect(parsedProfile.college, '人工智能与机器人学院');
+      expect(parsedProfile.serverQualified, isFalse);
+
+      // 1. 2024 级已修满 205 学时、服务端 db=0 但无未达标说明：不误报红灯，判定已达标并给出冷静说明。
+      final okCredits = SecondClassCreditSummary.fromItems(const [
+        SecondClassCreditItem(id: '1', title: '德', category: '德', hours: 50),
+        SecondClassCreditItem(id: '2', title: '智', category: '智', hours: 60),
+        SecondClassCreditItem(id: '3', title: '体', category: '体', hours: 40),
+        SecondClassCreditItem(id: '4', title: '美', category: '美', hours: 30),
+        SecondClassCreditItem(id: '5', title: '劳', category: '劳', hours: 25),
+      ]);
+      final okReport = evaluateSecondClassGraduation(
+        credits: okCredits,
+        profile: parsedProfile,
+        target: const SecondClassGraduationTarget(),
+        now: DateTime(2026, 12, 16),
+      );
+      expect(okReport.level, SecondClassWarningLevel.qualified);
+      expect(okReport.gradeProgressLabel, '2024 级 · 距毕业约 3 学期');
+      expect(okReport.detail, contains('暂未标记达标'));
+
+      // 2. 服务端下发明确未达标原因 wdbcomment 时优先预警。
+      final serverWarnReport = evaluateSecondClassGraduation(
+        credits: okCredits,
+        profile: const SecondClassProfile(
+          enrollmentYear: 2023,
+          serverQualified: false,
+          serverWarningComment: '美育模块未修满规定学时',
+        ),
+        target: const SecondClassGraduationTarget(),
+        now: DateTime(2026, 12, 16),
+      );
+      expect(serverWarnReport.level, SecondClassWarningLevel.urgent);
+      expect(serverWarnReport.detail, contains('美育模块未修满规定学时'));
+
+      // 3. 大一稳步推进（2026 级第 1 学期修 24 学时 >= 应有进度 20 学时）：进度正常。
+      final freshmanReport = evaluateSecondClassGraduation(
+        credits: SecondClassCreditSummary.fromItems(const [
+          SecondClassCreditItem(id: 'f1', title: '智', category: '智', hours: 24),
+        ]),
+        profile: const SecondClassProfile(enrollmentYear: 2026),
+        target: const SecondClassGraduationTarget(),
+        now: DateTime(2026, 12, 16),
+      );
+      expect(freshmanReport.level, SecondClassWarningLevel.onTrack);
+      expect(freshmanReport.totalMissingHours, closeTo(136, 0.01));
+
+      // 4. 大四上（2023 级第 7 学期）仍有缺口：触发高危毕业预警。
+      final seniorUrgent = evaluateSecondClassGraduation(
+        credits: SecondClassCreditSummary.fromItems(const [
+          SecondClassCreditItem(id: 's1', title: '智', category: '智', hours: 130),
+        ]),
+        profile: const SecondClassProfile(enrollmentYear: 2023),
+        target: const SecondClassGraduationTarget(),
+        now: DateTime(2026, 12, 16),
+      );
+      expect(seniorUrgent.level, SecondClassWarningLevel.urgent);
+
+      // 5. 自定义五育下限未达标时记录分项缺口并持久化。
+      SecondClassGraduationTarget? savedTarget;
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        readOverview: () async => SecondClassOverview(
+          profile: const SecondClassProfile(enrollmentYear: 2025),
+          credits: okCredits,
+          weekActivities: const [],
+          notices: const [],
+        ),
+        saveGraduationTarget: (t) async => savedTarget = t,
+        now: () => DateTime(2026, 12, 16),
+      );
+      addTearDown(controller.dispose);
+      await controller.ensureStarted();
+      await controller.setGraduationTarget(
+        const SecondClassGraduationTarget(
+          totalHours: 160,
+          studyYears: 4,
+          categoryMinHours: {'德': 60, '智': 0, '体': 0, '美': 0, '劳': 0},
+        ),
+      );
+      expect(savedTarget?.minHoursFor('德'), 60);
+      expect(controller.graduationReport?.level, SecondClassWarningLevel.attention);
+      expect(controller.graduationReport?.categoryDeficits.single.category, '德');
+      expect(
+        controller.graduationReport?.categoryDeficits.single.missingHours,
+        closeTo(10, 0.01),
+      );
+    });
   });
 
   group('SecondClass 原生 UI 交互与窄屏冒烟', () {
@@ -1117,6 +1219,104 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('往期消防安全演练'), findsOneWidget);
       expect(find.text('已报名'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('毕业预警卡片自定义五育标准、缺口一键找活动与学习页状态徽章联动（320px 无溢出）', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 760);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const moralAct = SecondClassActivity(
+        id: 'ac_moral',
+        name: '青年马克思主义宣讲',
+        category: '德',
+        startTime: '2030-12-22 14:00:00',
+        endTime: '2030-12-22 16:00:00',
+      );
+      const sportAct = SecondClassActivity(
+        id: 'ac_sport',
+        name: '校园荧光夜跑',
+        category: '体',
+        startTime: '2030-12-22 19:00:00',
+        endTime: '2030-12-22 20:30:00',
+      );
+      final overview = SecondClassOverview(
+        profile: const SecondClassProfile(enrollmentYear: 2024),
+        credits: SecondClassCreditSummary.fromItems(const [
+          SecondClassCreditItem(id: '1', title: '智', category: '智', hours: 90),
+          SecondClassCreditItem(id: '2', title: '德', category: '德', hours: 10),
+        ]),
+        weekActivities: const [moralAct, sportAct],
+        notices: const [],
+        fetchedAt: DateTime(2026, 12, 16, 10, 0),
+      );
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        readOverview: () async => overview,
+        fetchOverview: () async => overview,
+        fetchSquare: ({pageIndex = 0, type = '0'}) async => const [
+          moralAct,
+          sportAct,
+        ],
+        now: () => DateTime(2026, 12, 16, 12, 0),
+      );
+      addTearDown(controller.dispose);
+
+      // 1. 学习页二课卡片展示毕业预警徽章与缺口摘要。
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appDarkTheme(),
+          home: Scaffold(body: SecondClassStudyCard(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('second_class_study_warning_badge')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('second_class_study_warning_summary')),
+        findsOneWidget,
+      );
+
+      // 2. 二课主页：打开标准弹层设置德育下限 30，保存后出现德育缺口快捷找活动按钮。
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appDarkTheme(),
+          home: SecondClassPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('second_class_graduation_warning_card')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('second_class_target_edit_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('second_class_target_sheet')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('second_class_target_cat_德')),
+        '30',
+      );
+      await tester.tap(find.byKey(const Key('second_class_target_save_btn')));
+      await tester.pumpAndSettle();
+
+      // 3. 点击德育缺口快捷标签：自动切活动广场「可报名」并仅保留德育活动。
+      final gapBtn = find.byKey(const Key('second_class_gap_action_德'));
+      expect(gapBtn, findsOneWidget);
+      await tester.tap(gapBtn);
+      await tester.pumpAndSettle();
+      expect(controller.squareChannel, SecondClassChannel.enrollable);
+      expect(
+        find.byKey(const Key('second_class_square_cat_filter_chip')),
+        findsOneWidget,
+      );
+      expect(find.text('青年马克思主义宣讲'), findsOneWidget);
+      expect(find.text('校园荧光夜跑'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

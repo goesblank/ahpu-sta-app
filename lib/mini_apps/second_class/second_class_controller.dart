@@ -25,6 +25,9 @@ class SecondClassController extends ChangeNotifier {
     this._saveSyncToTimetable,
     Future<SecondClassSyncPrefs> Function()? readSyncPrefs,
     Future<void> Function(SecondClassSyncPrefs prefs)? saveSyncPrefs,
+    Future<SecondClassGraduationTarget> Function()? readGraduationTarget,
+    Future<void> Function(SecondClassGraduationTarget target)?
+    saveGraduationTarget,
     Future<void> Function()? clearStore,
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
@@ -53,6 +56,10 @@ class SecondClassController extends ChangeNotifier {
        _saveMyActivities = saveMyActivities ?? SecondClassStore.saveMyActivities,
        _readSyncPrefs = readSyncPrefs ?? SecondClassStore.readSyncPrefs,
        _saveSyncPrefs = saveSyncPrefs ?? SecondClassStore.saveSyncPrefs,
+       _readGraduationTarget =
+           readGraduationTarget ?? SecondClassStore.readGraduationTarget,
+       _saveGraduationTarget =
+           saveGraduationTarget ?? SecondClassStore.saveGraduationTarget,
        _clearStore = clearStore ?? SecondClassStore.clear,
        _fetchOverview = fetchOverview ?? SecondClassApi.fetchOverview,
        _fetchSquare = fetchSquare ?? _defaultFetchSquare,
@@ -79,6 +86,9 @@ class SecondClassController extends ChangeNotifier {
     Future<void> Function(bool enabled)? saveSyncToTimetable,
     Future<SecondClassSyncPrefs> Function()? readSyncPrefs,
     Future<void> Function(SecondClassSyncPrefs prefs)? saveSyncPrefs,
+    Future<SecondClassGraduationTarget> Function()? readGraduationTarget,
+    Future<void> Function(SecondClassGraduationTarget target)?
+    saveGraduationTarget,
     Future<void> Function()? clearStore,
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
@@ -116,6 +126,9 @@ class SecondClassController extends ChangeNotifier {
               : false,
         ),
     saveSyncPrefs: saveSyncPrefs ?? (_) async {},
+    readGraduationTarget:
+        readGraduationTarget ?? () async => const SecondClassGraduationTarget(),
+    saveGraduationTarget: saveGraduationTarget ?? (_) async {},
     clearStore: clearStore ?? () async {},
     fetchOverview: fetchOverview,
     fetchSquare: fetchSquare,
@@ -186,6 +199,9 @@ class SecondClassController extends ChangeNotifier {
   final Future<void> Function(bool enabled)? _saveSyncToTimetable;
   final Future<SecondClassSyncPrefs> Function() _readSyncPrefs;
   final Future<void> Function(SecondClassSyncPrefs prefs) _saveSyncPrefs;
+  final Future<SecondClassGraduationTarget> Function() _readGraduationTarget;
+  final Future<void> Function(SecondClassGraduationTarget target)
+  _saveGraduationTarget;
   final Future<void> Function() _clearStore;
   final Future<SecondClassOverview> Function() _fetchOverview;
   final Future<List<SecondClassActivity>> Function({int pageIndex, String type})
@@ -220,6 +236,8 @@ class SecondClassController extends ChangeNotifier {
   bool _syncToTimetable = false;
   List<SecondClassActivity> _manualIncluded = const [];
   Set<String> _manualExcludedIds = const <String>{};
+  SecondClassGraduationTarget _graduationTarget =
+      const SecondClassGraduationTarget();
   List<SecondClassActivity>? _searchResults;
   String _searchKeyword = '';
   int _squarePage = 0;
@@ -247,6 +265,19 @@ class SecondClassController extends ChangeNotifier {
   SecondClassOverview? get overview => _overview;
   SecondClassCreditSummary? get credits => _overview?.credits;
   SecondClassProfile? get profile => _overview?.profile;
+  SecondClassGraduationTarget get graduationTarget => _graduationTarget;
+
+  /// 当前毕业预警评估报告（无学分快照时返回 null）。
+  SecondClassGraduationReport? get graduationReport {
+    final ov = _overview;
+    if (ov == null) return null;
+    return evaluateSecondClassGraduation(
+      credits: ov.credits,
+      profile: ov.profile,
+      target: _graduationTarget,
+      now: _now(),
+    );
+  }
   List<SecondClassNotice> get notices => _overview?.notices ?? const [];
   SecondClassChannel get squareChannel => _squareChannel;
   List<SecondClassTopic> get squareTopics => _squareTopics;
@@ -374,6 +405,7 @@ class SecondClassController extends ChangeNotifier {
     final overview = await _readOverview();
     final mine = await _readMyActivities();
     final prefs = await _readSyncPrefs();
+    final target = await _readGraduationTarget();
     final syncEnabled = _readSyncToTimetable != null
         ? await _readSyncToTimetable()
         : prefs.syncToTimetable;
@@ -383,8 +415,17 @@ class SecondClassController extends ChangeNotifier {
     _syncToTimetable = syncEnabled;
     _manualIncluded = List.unmodifiable(prefs.manualIncluded);
     _manualExcludedIds = Set.unmodifiable(prefs.manualExcludedIds);
+    _graduationTarget = target;
     _lastSyncedAt = overview?.fetchedAt;
     notifyListeners();
+  }
+
+  /// 更新并持久化毕业预警学时标准（总学时、学制年数与五育各模块下限）。
+  Future<void> setGraduationTarget(SecondClassGraduationTarget target) async {
+    await _ensureLocalLoaded();
+    _graduationTarget = target;
+    notifyListeners();
+    await _enqueueWrite(() => _saveGraduationTarget(target));
   }
 
   Future<void> _persistSyncPrefs() {
@@ -493,6 +534,7 @@ class SecondClassController extends ChangeNotifier {
       _syncToTimetable = false;
       _manualIncluded = const [];
       _manualExcludedIds = const <String>{};
+      _graduationTarget = const SecondClassGraduationTarget();
       _myPage = 0;
       _myHasMore = false;
       _searchResults = null;

@@ -48,8 +48,17 @@ class _SecondClassStudyCardState extends State<SecondClassStudyCard> {
       builder: (context, _) {
         final c = _controller;
         final credits = c.credits;
+        final report = c.graduationReport;
         final upcoming = c.upcomingCalendarEntries;
         final nextEvent = upcoming.isEmpty ? null : upcoming.first;
+        final warningColor = report == null
+            ? palette.hint
+            : switch (report.level) {
+                SecondClassWarningLevel.qualified => palette.success,
+                SecondClassWarningLevel.onTrack => palette.accent,
+                SecondClassWarningLevel.attention => palette.warning,
+                SecondClassWarningLevel.urgent => palette.danger,
+              };
         return Material(
           color: palette.surface,
           borderRadius: BorderRadius.circular(12),
@@ -82,6 +91,28 @@ class _SecondClassStudyCardState extends State<SecondClassStudyCard> {
                           ),
                         ),
                       ),
+                      if (report != null) ...[
+                        Container(
+                          key: const Key('second_class_study_warning_badge'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: warningColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            report.level.label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: warningColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       if (c.loading)
                         const SizedBox(
                           width: 14,
@@ -151,6 +182,23 @@ class _SecondClassStudyCardState extends State<SecondClassStudyCard> {
                           ),
                       ],
                     ),
+                    if (report != null &&
+                        report.level != SecondClassWarningLevel.qualified) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        key: const Key('second_class_study_warning_summary'),
+                        report.detail.isNotEmpty
+                            ? report.detail
+                            : report.headline,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: warningColor,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
                     if (nextEvent != null) ...[
                       const SizedBox(height: 10),
                       Text(

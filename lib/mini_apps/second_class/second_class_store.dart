@@ -73,6 +73,48 @@ class SecondClassStore {
     return File('${dir.path}${Platform.pathSeparator}sync_prefs.json');
   }
 
+  static Future<File> _graduationTargetFile() async {
+    final dir = await _dir();
+    return File('${dir.path}${Platform.pathSeparator}graduation_target.json');
+  }
+
+  /// 读取毕业预警自定义标准；文件缺失或损坏时退化为默认 160 学时 / 4 学年标准。
+  static Future<SecondClassGraduationTarget> readGraduationTarget() async {
+    try {
+      final file = await _graduationTargetFile();
+      if (!await file.exists()) return const SecondClassGraduationTarget();
+      final raw = jsonDecode(await file.readAsString());
+      if (raw is! Map) return const SecondClassGraduationTarget();
+      return SecondClassGraduationTarget.fromJson(
+        Map<String, dynamic>.from(raw),
+      );
+    } catch (error, stackTrace) {
+      _log.warning(
+        'graduation_target.read_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const SecondClassGraduationTarget();
+    }
+  }
+
+  /// 持久化毕业预警自定义标准。
+  static Future<void> saveGraduationTarget(
+    SecondClassGraduationTarget target,
+  ) async {
+    try {
+      final file = await _graduationTargetFile();
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(target.toJson()));
+    } catch (error, stackTrace) {
+      _log.warning(
+        'graduation_target.write_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   /// 读取完整的课表同步偏好；文件缺失或损坏时退化为默认关闭且无手动项。
   static Future<SecondClassSyncPrefs> readSyncPrefs() async {
     try {

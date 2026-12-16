@@ -106,9 +106,13 @@ class SecondClassProfile {
     this.studentId = '',
     this.major = '',
     this.className = '',
+    this.college = '',
     this.gradeTerm = '',
+    this.enrollmentYear,
     this.scoreText = '',
     this.rank,
+    this.serverQualified,
+    this.serverWarningComment = '',
     this.orgs = const [],
   });
 
@@ -117,10 +121,19 @@ class SecondClassProfile {
         name: '${json['name'] ?? json['xm'] ?? ''}'.trim(),
         studentId: '${json['studentId'] ?? json['xh'] ?? ''}'.trim(),
         major: '${json['major'] ?? json['zy'] ?? ''}'.trim(),
-        className: '${json['className'] ?? json['bj'] ?? ''}'.trim(),
+        className:
+            '${json['className'] ?? json['xzb'] ?? json['bj'] ?? ''}'.trim(),
+        college: '${json['college'] ?? json['xy'] ?? ''}'.trim(),
         gradeTerm: '${json['gradeTerm'] ?? json['xnq'] ?? ''}'.trim(),
+        enrollmentYear: _parseInt(json['enrollmentYear'] ?? json['nj']),
         scoreText: '${json['scoreText'] ?? json['cj'] ?? ''}'.trim(),
         rank: _parseInt(json['rank'] ?? json['zcpm']),
+        serverQualified: _parseNullableBool(
+          json['serverQualified'] ?? json['db'],
+        ),
+        serverWarningComment:
+            '${json['serverWarningComment'] ?? json['wdbcomment'] ?? ''}'
+                .trim(),
         orgs: [
           for (final item in (json['orgs'] as List? ?? const []))
             if (item is Map)
@@ -132,9 +145,17 @@ class SecondClassProfile {
   final String studentId;
   final String major;
   final String className;
+  final String college;
   final String gradeTerm;
+  final int? enrollmentYear;
   final String scoreText;
   final int? rank;
+
+  /// 服务端返回的达标标记（`db`: `1` 达标 / `0` 未达标，无字段时为 null）。
+  final bool? serverQualified;
+
+  /// 服务端返回的未达标说明（`wdbcomment`）。
+  final String serverWarningComment;
   final List<SecondClassOrg> orgs;
 
   Map<String, dynamic> toJson() => {
@@ -142,9 +163,13 @@ class SecondClassProfile {
     'studentId': studentId,
     'major': major,
     'className': className,
+    'college': college,
     'gradeTerm': gradeTerm,
+    'enrollmentYear': enrollmentYear,
     'scoreText': scoreText,
     'rank': rank,
+    'serverQualified': serverQualified,
+    'serverWarningComment': serverWarningComment,
     'orgs': [for (final o in orgs) o.toJson()],
   };
 }
@@ -774,6 +799,327 @@ class SecondClassOverview {
   };
 }
 
+/// 第二课堂毕业预警等级。
+enum SecondClassWarningLevel {
+  /// 已达到毕业学时与模块要求。
+  qualified('已达标'),
+
+  /// 尚有缺口但进度与当前年级匹配。
+  onTrack('进度正常'),
+
+  /// 进度偏慢或存在模块短板，建议加快修读。
+  attention('建议加快'),
+
+  /// 临近毕业仍有较大缺口或严重落后应有进度。
+  urgent('毕业预警');
+
+  const SecondClassWarningLevel(this.label);
+  final String label;
+}
+
+/// 第二课堂毕业要求标准（内置安工程 160 学时/4 学年默认标准，支持按学院细则自定义）。
+class SecondClassGraduationTarget {
+  const SecondClassGraduationTarget({
+    this.totalHours = defaultTotalHours,
+    this.studyYears = defaultStudyYears,
+    this.categoryMinHours = const {
+      '德': 0,
+      '智': 0,
+      '体': 0,
+      '美': 0,
+      '劳': 0,
+    },
+  });
+
+  factory SecondClassGraduationTarget.fromJson(Map<String, dynamic> json) {
+    final total = _parseDouble(json['totalHours']) ?? defaultTotalHours;
+    final years = _parseInt(json['studyYears']) ?? defaultStudyYears;
+    final rawMap = json['categoryMinHours'] as Map? ?? const {};
+    return SecondClassGraduationTarget(
+      totalHours: total > 0 ? total : defaultTotalHours,
+      studyYears: years.clamp(2, 6),
+      categoryMinHours: Map<String, double>.unmodifiable({
+        for (final cat in kSecondClassCategories)
+          cat: (_parseDouble(rawMap[cat]) ?? 0).clamp(0.0, 999.0),
+      }),
+    );
+  }
+
+  /// 安徽工程大学本科第二课堂默认总学时要求（4 学分对应 160 学时）。
+  static const double defaultTotalHours = 160;
+  static const int defaultStudyYears = 4;
+
+  final double totalHours;
+  final int studyYears;
+  final Map<String, double> categoryMinHours;
+
+  bool get hasCategoryTargets => categoryMinHours.values.any((v) => v > 0);
+
+  double minHoursFor(String category) => categoryMinHours[category] ?? 0;
+
+  SecondClassGraduationTarget copyWith({
+    double? totalHours,
+    int? studyYears,
+    Map<String, double>? categoryMinHours,
+  }) => SecondClassGraduationTarget(
+    totalHours: totalHours ?? this.totalHours,
+    studyYears: studyYears ?? this.studyYears,
+    categoryMinHours: categoryMinHours ?? this.categoryMinHours,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'totalHours': totalHours,
+    'studyYears': studyYears,
+    'categoryMinHours': categoryMinHours,
+  };
+}
+
+/// 单个五育模块的毕业学时缺口。
+class SecondClassCategoryGap {
+  const SecondClassCategoryGap({
+    required this.category,
+    required this.earnedHours,
+    required this.requiredHours,
+  });
+
+  final String category;
+  final double earnedHours;
+  final double requiredHours;
+
+  double get missingHours =>
+      requiredHours > earnedHours ? requiredHours - earnedHours : 0;
+}
+
+/// 第二课堂毕业预警评估结果（融合服务端 `nj/db/wdbcomment` 与本地进度/五育短板）。
+class SecondClassGraduationReport {
+  const SecondClassGraduationReport({
+    required this.level,
+    required this.earnedTotalHours,
+    required this.targetTotalHours,
+    required this.totalMissingHours,
+    required this.progress,
+    required this.headline,
+    required this.detail,
+    this.enrollmentYear,
+    this.currentSemester,
+    this.totalSemesters,
+    this.remainingSemesters,
+    this.expectedHoursByNow,
+    this.suggestedHoursPerSemester,
+    this.serverQualified,
+    this.serverWarningComment = '',
+    this.categoryDeficits = const [],
+    this.zeroCategories = const [],
+  });
+
+  final SecondClassWarningLevel level;
+  final double earnedTotalHours;
+  final double targetTotalHours;
+  final double totalMissingHours;
+  final double progress;
+  final String headline;
+  final String detail;
+  final int? enrollmentYear;
+  final int? currentSemester;
+  final int? totalSemesters;
+  final int? remainingSemesters;
+  final double? expectedHoursByNow;
+  final double? suggestedHoursPerSemester;
+  final bool? serverQualified;
+  final String serverWarningComment;
+  final List<SecondClassCategoryGap> categoryDeficits;
+  final List<String> zeroCategories;
+
+  /// 年级与剩余学期摘要（例如「2024 级 · 距毕业约 3 学期」）。
+  String? get gradeProgressLabel {
+    if (enrollmentYear == null || remainingSemesters == null) return null;
+    if (remainingSemesters == 0) return '$enrollmentYear 级 · 毕业学期';
+    return '$enrollmentYear 级 · 距毕业约 $remainingSemesters 学期';
+  }
+}
+
+/// 按「服务端状态 + 年级进度 + 五育短板」双维度评估第二课堂毕业预警状态。
+SecondClassGraduationReport evaluateSecondClassGraduation({
+  required SecondClassCreditSummary credits,
+  required SecondClassProfile profile,
+  required SecondClassGraduationTarget target,
+  DateTime? now,
+}) {
+  final clock = now ?? DateTime.now();
+  final safeTarget = target.totalHours > 0
+      ? target.totalHours
+      : SecondClassGraduationTarget.defaultTotalHours;
+  final earnedTotal = credits.totalHours;
+  final totalMissing = safeTarget > earnedTotal ? safeTarget - earnedTotal : 0.0;
+  final progress = (earnedTotal / safeTarget).clamp(0.0, 1.0);
+
+  final deficits = <SecondClassCategoryGap>[];
+  final zeroCats = <String>[];
+  for (final cat in kSecondClassCategories) {
+    final earned = credits.categoryHours[cat] ?? 0.0;
+    final required = target.minHoursFor(cat);
+    if (required > 0 && earned < required) {
+      deficits.add(
+        SecondClassCategoryGap(
+          category: cat,
+          earnedHours: earned,
+          requiredHours: required,
+        ),
+      );
+    }
+    if (earned <= 0) {
+      zeroCats.add(cat);
+    }
+  }
+
+  final year = _resolveEnrollmentYear(profile);
+  final totalSemesters = target.studyYears.clamp(2, 6) * 2;
+  int? currentSemester;
+  int? remainingSemesters;
+  double? expectedByNow;
+  if (year != null) {
+    final fallStartYear = clock.month >= 9 ? clock.year : clock.year - 1;
+    final isSpring = clock.month >= 2 && clock.month <= 8;
+    final rawSem = (fallStartYear - year) * 2 + (isSpring ? 2 : 1);
+    currentSemester = rawSem.clamp(1, totalSemesters);
+    remainingSemesters = (totalSemesters - currentSemester).clamp(
+      0,
+      totalSemesters,
+    );
+    expectedByNow = safeTarget * (currentSemester / totalSemesters);
+  }
+  final activeSemestersLeft = remainingSemesters == null
+      ? null
+      : (remainingSemesters <= 0 ? 1 : remainingSemesters);
+  final perSemester = totalMissing > 0 && activeSemestersLeft != null
+      ? totalMissing / activeSemestersLeft
+      : null;
+
+  final serverComment = profile.serverWarningComment.trim();
+  final localSatisfied = totalMissing <= 0 && deficits.isEmpty;
+
+  SecondClassWarningLevel level;
+  String headline;
+  String detail;
+
+  if (serverComment.isNotEmpty) {
+    level = (remainingSemesters != null && remainingSemesters <= 2)
+        ? SecondClassWarningLevel.urgent
+        : SecondClassWarningLevel.attention;
+    headline = '系统提示未达标，请尽快补齐';
+    detail = '官方说明：$serverComment';
+  } else if (profile.serverQualified == true && localSatisfied) {
+    level = SecondClassWarningLevel.qualified;
+    headline = '已达到毕业要求';
+    detail =
+        '系统已标记达标，累计 ${formatSecondClassHours(earnedTotal)} / ${formatSecondClassHours(safeTarget)} 学时';
+  } else if (profile.serverQualified == true && !localSatisfied) {
+    level = SecondClassWarningLevel.attention;
+    headline = '系统已达标，距自定义目标仍有缺口';
+    detail = _buildGapDetail(
+      totalMissing: totalMissing,
+      deficits: deficits,
+      perSemester: perSemester,
+      zeroCats: zeroCats,
+      progress: progress,
+    );
+  } else if (localSatisfied) {
+    level = SecondClassWarningLevel.qualified;
+    headline = '已达 ${formatSecondClassHours(safeTarget)} 学时毕业标准';
+    detail = profile.serverQualified == false
+        ? '已满足当前设置的总学时${target.hasCategoryTargets ? '及五育下限' : ''}（系统毕业终审暂未标记达标，请留意学院分项细则）'
+        : '累计 ${formatSecondClassHours(earnedTotal)} 学时，可继续按兴趣参与高质量活动';
+  } else {
+    final isSeniorUrgent = remainingSemesters != null && remainingSemesters <= 1;
+    final isJuniorHeavyGap =
+        remainingSemesters != null &&
+        remainingSemesters <= 2 &&
+        (totalMissing >= 40 || deficits.isNotEmpty);
+    final isSeverelyBehind =
+        expectedByNow != null && earnedTotal < expectedByNow * 0.55;
+    final isModeratelyBehind =
+        expectedByNow != null && earnedTotal < expectedByNow * 0.85;
+
+    if (isSeniorUrgent || isJuniorHeavyGap || isSeverelyBehind) {
+      level = SecondClassWarningLevel.urgent;
+      headline = isSeniorUrgent
+          ? '临近毕业仍有学时缺口，需优先补齐'
+          : '进度明显落后，存在毕业风险';
+    } else if (isModeratelyBehind ||
+        deficits.isNotEmpty ||
+        (expectedByNow == null && progress < 0.6)) {
+      level = SecondClassWarningLevel.attention;
+      headline = deficits.isNotEmpty ? '存在五育模块缺口，建议定向补齐' : '当前进度略慢，建议加快修读';
+    } else {
+      level = SecondClassWarningLevel.onTrack;
+      headline = '学时积累稳步推进中';
+    }
+    detail = _buildGapDetail(
+      totalMissing: totalMissing,
+      deficits: deficits,
+      perSemester: perSemester,
+      zeroCats: zeroCats,
+      progress: progress,
+    );
+  }
+
+  return SecondClassGraduationReport(
+    level: level,
+    earnedTotalHours: earnedTotal,
+    targetTotalHours: safeTarget,
+    totalMissingHours: totalMissing,
+    progress: progress,
+    headline: headline,
+    detail: detail,
+    enrollmentYear: year,
+    currentSemester: currentSemester,
+    totalSemesters: year != null ? totalSemesters : null,
+    remainingSemesters: remainingSemesters,
+    expectedHoursByNow: expectedByNow,
+    suggestedHoursPerSemester: perSemester,
+    serverQualified: profile.serverQualified,
+    serverWarningComment: serverComment,
+    categoryDeficits: List.unmodifiable(deficits),
+    zeroCategories: List.unmodifiable(zeroCats),
+  );
+}
+
+int? _resolveEnrollmentYear(SecondClassProfile profile) {
+  final nj = profile.enrollmentYear;
+  if (nj != null && nj >= 2015 && nj <= 2040) return nj;
+  final m = RegExp(r'^(20\d{2})').firstMatch(profile.studentId.trim());
+  if (m != null) {
+    final parsed = int.tryParse(m.group(1)!);
+    if (parsed != null && parsed >= 2015 && parsed <= 2040) return parsed;
+  }
+  return null;
+}
+
+String _buildGapDetail({
+  required double totalMissing,
+  required List<SecondClassCategoryGap> deficits,
+  required double? perSemester,
+  required List<String> zeroCats,
+  required double progress,
+}) {
+  final parts = <String>[];
+  if (totalMissing > 0) {
+    parts.add('总学时还差 ${formatSecondClassHours(totalMissing)} 学时');
+  }
+  if (perSemester != null && totalMissing > 0) {
+    parts.add('后续每学期建议修 ${formatSecondClassHours(perSemester)} 学时');
+  }
+  if (deficits.isNotEmpty) {
+    final gapText = deficits
+        .map((g) => '${g.category}育差 ${formatSecondClassHours(g.missingHours)}')
+        .join('、');
+    parts.add('分项缺口：$gapText');
+  } else if (zeroCats.isNotEmpty && progress >= 0.4) {
+    parts.add('${zeroCats.map((c) => '${c}育').join('、')}暂为 0 学时，建议均衡修读');
+  }
+  return parts.join('；');
+}
+
 /// 归类「德/智/体/美/劳」五育标签，兼容「德育/思想政治」及安工程「三全六专」（正/学/壮/乐/勤/和）命名。
 String normalizeSecondClassCategory(String raw) {
   final cleaned = raw.trim().replaceFirst(RegExp(r'^活动类型[-—:\s]+'), '');
@@ -857,6 +1203,17 @@ int? _parseInt(Object? value) {
   if (value is int) return value;
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
+bool? _parseNullableBool(Object? value) {
+  if (value == null) return null;
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final text = '$value'.trim().toLowerCase();
+  if (text.isEmpty || text == 'null') return null;
+  if (text == '1' || text == 'true' || text == 'yes') return true;
+  if (text == '0' || text == 'false' || text == 'no') return false;
   return null;
 }
 
