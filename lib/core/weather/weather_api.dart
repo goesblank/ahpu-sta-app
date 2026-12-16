@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../config/api_endpoints.dart';
@@ -44,7 +46,8 @@ class WeatherApi {
           'forecast_days': 5,
         },
       );
-      final data = response.data;
+      final raw = response.data;
+      final data = raw is String ? jsonDecode(raw) : raw;
       if (data is! Map) {
         throw const FormatException('天气接口返回格式异常');
       }

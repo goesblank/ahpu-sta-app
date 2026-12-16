@@ -1047,6 +1047,7 @@ void main() {
       final controller = SecondClassController.forTesting(
         bindingCheck: () async => true,
         readOverview: () async => overview,
+        readMyActivities: () async => [endedAct, longAct],
         fetchOverview: () async => overview,
         fetchTopics: () async => const [
           SecondClassTopic(value: 'k1', label: '团学活动'),

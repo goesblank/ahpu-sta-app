@@ -265,6 +265,9 @@ void main() {
               'daily': {'time': const []},
             }),
             200,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
           );
         });
       addTearDown(() => dio.close(force: true));
