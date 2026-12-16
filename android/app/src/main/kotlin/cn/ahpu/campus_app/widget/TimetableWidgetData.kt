@@ -130,6 +130,13 @@ internal data class WidgetWeather(
         return "${day.label} ${day.minTemp}~${day.maxTemp}°"
     }
 
+    /** 4×2 双栏顶栏用的超紧凑单日天气标签（如「晴 17°」），节省横向空间。 */
+    fun ultraCompactDayTag(dateKey: String): String? {
+        val day = days[dateKey] ?: return null
+        if (day.label.isBlank()) return null
+        return "${day.label} ${day.maxTemp}°"
+    }
+
     fun isTodayPrecip(todayKey: String): Boolean =
         currentPrecip || days[todayKey]?.precip == true
 
@@ -160,6 +167,7 @@ internal data class WidgetPreferences(
     val showLocation: Boolean = true,
     val showTeacher: Boolean = true,
     val showPeriod: Boolean = true,
+    val wideDual: Boolean = true,
 )
 
 /** 一次渲染的不可变快照，确保课表、倒计时和日期使用同一个时刻。 */
@@ -227,6 +235,7 @@ internal object TimetableWidgetData {
                 showLocation = p.optBoolean("showLocation", true),
                 showTeacher = p.optBoolean("showTeacher", true),
                 showPeriod = p.optBoolean("showPeriod", true),
+                wideDual = p.optBoolean("wideDual", true),
             )
             fun course(o: JSONObject?): WidgetCourse? {
                 if (o == null || !source.isVisible(o)) return null

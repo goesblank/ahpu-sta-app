@@ -105,6 +105,15 @@ class ReminderActions {
     );
   }
 
+  /// 4×2 桌面小组件是否使用今明双栏并排布局（默认开启）。
+  bool get widgetWideDual => _settings.widgetWideDual;
+
+  Future<void> setWidgetWideDual(bool v) async {
+    if (_useService) return _svc.setWidgetWideDual(v);
+    final c = controller!;
+    await c.updateSettings(c.settingsForEditing.copyWith(widgetWideDual: v));
+  }
+
   // ---- 4×6 当周课表设置 ----
 
   bool get widgetWeekShowWeekend => _settings.widgetWeekShowWeekend;

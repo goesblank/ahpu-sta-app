@@ -209,6 +209,7 @@ class WidgetPrefs {
     this.showCount = true,
     this.showPeriod = true,
     this.courseCount = 2,
+    this.wideDual = true,
   });
 
   /// 主块 / 明天行显示教师；关时 payload 中 teachers=[]、teacherFirst=''。
@@ -226,6 +227,9 @@ class WidgetPrefs {
   /// 4×2 最多显示的课程总数 1 / 2 / 3；下一节使用完整块，第三节使用轻量行。
   final int courseCount;
 
+  /// 4×2 是否采用今明双栏并排布局（左栏今天、右栏明天）。
+  final bool wideDual;
+
   /// 主课和下一节使用相同的详情层级，第三节按剩余高度显示。
   List<WidgetItemStyle> get slotStyles => [
     WidgetItemStyle.main,
@@ -239,6 +243,7 @@ class WidgetPrefs {
     'showCount': showCount,
     'showPeriod': showPeriod,
     'courseCount': courseCount,
+    'wideDual': wideDual,
     'slotStyles': [for (final st in slotStyles) st.name],
   };
 
@@ -249,7 +254,8 @@ class WidgetPrefs {
       other.showLocation == showLocation &&
       other.showCount == showCount &&
       other.showPeriod == showPeriod &&
-      other.courseCount == courseCount;
+      other.courseCount == courseCount &&
+      other.wideDual == wideDual;
 
   @override
   int get hashCode => Object.hash(
@@ -258,6 +264,7 @@ class WidgetPrefs {
     showCount,
     showPeriod,
     courseCount,
+    wideDual,
   );
 }
 

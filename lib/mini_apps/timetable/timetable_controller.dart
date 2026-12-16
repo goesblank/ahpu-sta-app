@@ -1686,6 +1686,7 @@ class TimetableController extends ChangeNotifier {
     'widgetShowCount',
     'widgetShowPeriod',
     'widgetCourseCount',
+    'widgetWideDual',
     'widgetWeekCellHeight',
     'widgetWeekFontSize',
     'widgetWeekOpacity',

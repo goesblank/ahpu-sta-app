@@ -879,7 +879,7 @@ class _TimetableWidgetSettingsPageState
                   ],
                 ),
               ),
-              if (!week && !dual)
+              if (!week && !dual && !(_size == WidgetPinSize.wide && s.widgetWideDual))
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                   child: Wrap(
@@ -914,21 +914,33 @@ class _TimetableWidgetSettingsPageState
           TimetableSettingsGroup(
             key: const Key('tt_settings_group_widget'),
             children: [
-              if (_size == WidgetPinSize.wide)
-                TimetableSettingsChoiceRow<int>(
-                  key: const Key('tt_settings_widgetCourseCount'),
-                  title: TtSettingsText.courseCount,
-                  showInlineOptions: false,
-                  options: {
-                    for (final n in kWidgetCourseCountOptions)
-                      n: TtSettingsText.courses(n),
-                  },
-                  selected: a.widgetCourseCount,
-                  onSelected: (n) => _saveSettingsAction(
+              if (_size == WidgetPinSize.wide) ...[
+                TimetableSettingsSwitchRow(
+                  key: const Key('tt_settings_widgetWideDual'),
+                  title: TtSettingsText.wideDual,
+                  subtitle: TtSettingsText.wideDualSubtitle,
+                  value: a.widgetWideDual,
+                  onChanged: (v) => _saveSettingsAction(
                     context,
-                    () => a.setWidgetCourseCount(n),
+                    () => a.setWidgetWideDual(v),
                   ),
                 ),
+                if (!a.widgetWideDual)
+                  TimetableSettingsChoiceRow<int>(
+                    key: const Key('tt_settings_widgetCourseCount'),
+                    title: TtSettingsText.courseCount,
+                    showInlineOptions: false,
+                    options: {
+                      for (final n in kWidgetCourseCountOptions)
+                        n: TtSettingsText.courses(n),
+                    },
+                    selected: a.widgetCourseCount,
+                    onSelected: (n) => _saveSettingsAction(
+                      context,
+                      () => a.setWidgetCourseCount(n),
+                    ),
+                  ),
+              ],
               if (week) ...[
                 _weekOpacitySlider(c, a, surface: false),
                 _weekOpacitySlider(c, a, surface: true),
@@ -2244,6 +2256,16 @@ class _WidgetSettingsPreview extends StatelessWidget {
               }
               if (size == WidgetPinSize.dual) {
                 return _DualWidgetSettingsPreview(
+                  previewKey: const Key('tt_widget_preview_4x4'),
+                  compact: false,
+                  settings: settings,
+                  weatherEnabled: WeatherController.instance.enabled,
+                );
+              }
+              if (size == WidgetPinSize.wide && settings.widgetWideDual) {
+                return _DualWidgetSettingsPreview(
+                  previewKey: const Key('tt_widget_preview_4x2'),
+                  compact: true,
                   settings: settings,
                   weatherEnabled: WeatherController.instance.enabled,
                 );
@@ -2763,13 +2785,17 @@ class _ReminderCardState extends State<_ReminderCard>
   }
 }
 
-/// 4×4「今明课表」并排双栏预览：示例内容展示左右两栏课程与克制版天气联动。
+/// 4×2 / 4×4「今明课表」并排双栏预览：示例内容展示左右两栏课程与克制版天气联动。
 class _DualWidgetSettingsPreview extends StatelessWidget {
   const _DualWidgetSettingsPreview({
+    required this.previewKey,
+    required this.compact,
     required this.settings,
     required this.weatherEnabled,
   });
 
+  final Key previewKey;
+  final bool compact;
   final TimetableSettings settings;
   final bool weatherEnabled;
 
@@ -2794,8 +2820,14 @@ class _DualWidgetSettingsPreview extends StatelessWidget {
         if (settings.widgetShowLocation) room,
         if (settings.widgetShowTeacher) teacher,
       ].where((s) => s.isNotEmpty).join(' · ');
+      final compactLine = [
+        if (settings.widgetShowPeriod) nodes,
+        time.split('–').first,
+        if (settings.widgetShowLocation) room,
+        if (!settings.widgetShowLocation && settings.widgetShowTeacher) teacher,
+      ].where((s) => s.isNotEmpty).join(' · ');
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        padding: EdgeInsets.symmetric(horizontal: 6, vertical: compact ? 3 : 5),
         decoration: BoxDecoration(
           color: colors.pageBg,
           borderRadius: BorderRadius.circular(8),
@@ -2827,20 +2859,39 @@ class _DualWidgetSettingsPreview extends StatelessWidget {
                         color: colors.titleText,
                       ),
                     ),
-                    if (sub.isNotEmpty)
-                      Text(
-                        sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 9, color: colors.labelText),
-                      ),
-                    if (meta.isNotEmpty)
-                      Text(
-                        meta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 9, color: colors.labelText),
-                      ),
+                    if (compact) ...[
+                      if (compactLine.isNotEmpty)
+                        Text(
+                          compactLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9,
+                            color: colors.labelText,
+                          ),
+                        ),
+                    ] else ...[
+                      if (sub.isNotEmpty)
+                        Text(
+                          sub,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9,
+                            color: colors.labelText,
+                          ),
+                        ),
+                      if (meta.isNotEmpty)
+                        Text(
+                          meta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9,
+                            color: colors.labelText,
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               ),
@@ -2854,34 +2905,63 @@ class _DualWidgetSettingsPreview extends StatelessWidget {
       required String dayLabel,
       required String dateLabel,
       required String weatherTag,
+      required String compactWeatherTag,
       required List<Widget> items,
     }) {
       return Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '$dayLabel $dateLabel 第 16 周',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: colors.titleText,
-              ),
-            ),
-            if (weatherEnabled) ...[
-              const SizedBox(height: 2),
+            if (compact)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$dayLabel $dateLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: colors.titleText,
+                      ),
+                    ),
+                  ),
+                  if (weatherEnabled) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      compactWeatherTag,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 9, color: colors.labelText),
+                    ),
+                  ],
+                ],
+              )
+            else ...[
               Text(
-                weatherTag,
+                '$dayLabel $dateLabel 第 16 周',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 9, color: colors.labelText),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: colors.titleText,
+                ),
               ),
+              if (weatherEnabled) ...[
+                const SizedBox(height: 2),
+                Text(
+                  weatherTag,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 9, color: colors.labelText),
+                ),
+              ],
             ],
-            const SizedBox(height: 6),
+            SizedBox(height: compact ? 4 : 5),
             for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(height: 5),
+              if (i > 0) SizedBox(height: compact ? 4 : 5),
               items[i],
             ],
           ],
@@ -2893,8 +2973,8 @@ class _DualWidgetSettingsPreview extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 320),
         child: Container(
-          key: const Key('tt_widget_preview_4x4'),
-          padding: const EdgeInsets.all(10),
+          key: previewKey,
+          padding: EdgeInsets.all(compact ? 8 : 10),
           decoration: BoxDecoration(
             color: colors.surface,
             borderRadius: BorderRadius.circular(18),
@@ -2911,6 +2991,7 @@ class _DualWidgetSettingsPreview extends StatelessWidget {
                       dayLabel: '今天',
                       dateLabel: '12.16 周三',
                       weatherTag: '小雨 8~15°',
+                      compactWeatherTag: '小雨 12°',
                       items: [
                         miniCourse(
                           name: '高等数学 A',
@@ -2932,13 +3013,14 @@ class _DualWidgetSettingsPreview extends StatelessWidget {
                     ),
                     Container(
                       width: 1,
-                      margin: const EdgeInsets.symmetric(horizontal: 8),
+                      margin: EdgeInsets.symmetric(horizontal: compact ? 6 : 7),
                       color: colors.divider,
                     ),
                     column(
                       dayLabel: '明天',
                       dateLabel: '12.17 周四',
                       weatherTag: '晴 6~17°',
+                      compactWeatherTag: '晴 17°',
                       items: [
                         miniCourse(
                           name: '数据结构',
@@ -2961,10 +3043,10 @@ class _DualWidgetSettingsPreview extends StatelessWidget {
                   ],
                 ),
               ),
-              if (weatherEnabled) ...[
-                const SizedBox(height: 8),
+              if (!compact && weatherEnabled) ...[
+                const SizedBox(height: 6),
                 Divider(height: 1, color: colors.divider),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(

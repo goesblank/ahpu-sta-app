@@ -259,6 +259,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('tt_widget_preview_4x2')), findsOneWidget);
+    expect(_c.settings.widgetWideDual, isTrue);
+    expect(
+      find.byKey(const Key('tt_settings_widgetCourseCount')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('tt_settings_widgetWideDual')));
+    await settleIo(tester);
+    expect(_c.settings.widgetWideDual, isFalse);
+    expect(
+      find.byKey(const Key('tt_settings_widgetCourseCount')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('tt_settings_widgetWideDual')));
+    await settleIo(tester);
+    expect(_c.settings.widgetWideDual, isTrue);
+
     await tester.tap(find.byKey(const Key('tt_settings_widgetShowPeriod')));
     await settleIo(tester);
     expect(_c.settings.widgetShowPeriod, isFalse);

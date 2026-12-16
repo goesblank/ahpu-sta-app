@@ -33,6 +33,8 @@ abstract final class TtSettingsText {
   static const showPeriod = '显示节次';
   static const courseCount = '最多显示课程数量';
   static String courses(int n) => '$n';
+  static const wideDual = '今明双栏并排';
+  static const wideDualSubtitle = '左栏今日、右栏明日，紧凑展示课程';
   static const weekOpacity = '课程不透明度';
   static const weekWidgetOpacity = '组件不透明度';
   static const weekShowWeekend = '显示周末';

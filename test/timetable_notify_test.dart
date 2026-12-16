@@ -1083,6 +1083,13 @@ void main() {
       expect(parse('3').widgetCourseCount, 2);
       expect(parse(null).widgetCourseCount, 2);
       expect(parse(1).toJson().containsKey('widgetShowUpcoming'), isFalse);
+      expect(parse(1).widgetWideDual, isTrue);
+      expect(
+        TimetableSettings.fromJson({'widgetWideDual': false}).widgetWideDual,
+        isFalse,
+      );
+      expect(const WidgetPrefs().toJson()['wideDual'], isTrue);
+      expect(const WidgetPrefs(wideDual: false).toJson()['wideDual'], isFalse);
     });
 
     test('首课接口接线：体育显示名、实验体育实际时刻及离线跨日', () {

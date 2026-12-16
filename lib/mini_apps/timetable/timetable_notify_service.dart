@@ -128,6 +128,7 @@ class TimetableNotifyService {
   bool get widgetShowCount => _ctl.settings.widgetShowCount;
   bool get widgetShowPeriod => _ctl.settings.widgetShowPeriod;
   int get widgetCourseCount => _ctl.settings.widgetCourseCount;
+  bool get widgetWideDual => _ctl.settings.widgetWideDual;
 
   /// 显示开关一次取齐。
   WidgetPrefs widgetPrefs() {
@@ -138,6 +139,7 @@ class TimetableNotifyService {
       showCount: s.widgetShowCount,
       showPeriod: s.widgetShowPeriod,
       courseCount: s.widgetCourseCount,
+      wideDual: s.widgetWideDual,
     );
   }
 
@@ -162,6 +164,10 @@ class TimetableNotifyService {
       widgetCourseCount: TimetableSettings.sanitizeCourseCount(n),
     ),
   );
+
+  /// 切换 4×2 小组件「今明双栏并排」布局。
+  Future<void> setWidgetWideDual(bool v) =>
+      _setWidgetPref(_ctl.settingsForEditing.copyWith(widgetWideDual: v));
 
   // ---- 当周课表小组件设置 ----
 
@@ -515,6 +521,7 @@ class TimetableNotifyService {
       s.widgetShowCount,
       s.widgetShowPeriod,
       s.widgetCourseCount,
+      s.widgetWideDual,
       s.widgetWeekOpacity,
       s.widgetWeekWidgetOpacity,
       s.widgetWeekShowWeekend,

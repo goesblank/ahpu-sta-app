@@ -592,6 +592,7 @@ class TimetableSettings {
     this.widgetShowCount = true,
     this.widgetShowPeriod = true,
     this.widgetCourseCount = 2,
+    this.widgetWideDual = true,
     this.widgetWeekCellHeight = kDefaultWidgetWeekCellHeight,
     this.widgetWeekFontSize = kDefaultWidgetWeekFontSize,
     this.widgetWeekOpacity = 100,
@@ -700,6 +701,9 @@ class TimetableSettings {
   static int sanitizeCourseCount(Object? raw) =>
       raw is int && raw >= 1 && raw <= 3 ? raw : 2;
 
+  /// 4×2 桌面小组件是否使用「今明双栏并排」布局（默认开；关时回退单栏今日模式）。
+  final bool widgetWideDual;
+
   /// v1 格子高度；v2 根据组件宽度计算。
   final int widgetWeekCellHeight;
 
@@ -782,6 +786,7 @@ class TimetableSettings {
     bool? widgetShowCount,
     bool? widgetShowPeriod,
     int? widgetCourseCount,
+    bool? widgetWideDual,
     int? widgetWeekCellHeight,
     int? widgetWeekFontSize,
     int? widgetWeekOpacity,
@@ -836,6 +841,7 @@ class TimetableSettings {
     widgetShowCount: widgetShowCount ?? this.widgetShowCount,
     widgetShowPeriod: widgetShowPeriod ?? this.widgetShowPeriod,
     widgetCourseCount: widgetCourseCount ?? this.widgetCourseCount,
+    widgetWideDual: widgetWideDual ?? this.widgetWideDual,
     widgetWeekCellHeight: widgetWeekCellHeight ?? this.widgetWeekCellHeight,
     widgetWeekFontSize: widgetWeekFontSize ?? this.widgetWeekFontSize,
     widgetWeekOpacity: widgetWeekOpacity ?? this.widgetWeekOpacity,
@@ -881,6 +887,7 @@ class TimetableSettings {
     widgetShowCount: o.widgetShowCount,
     widgetShowPeriod: o.widgetShowPeriod,
     widgetCourseCount: o.widgetCourseCount,
+    widgetWideDual: o.widgetWideDual,
     widgetWeekCellHeight: o.widgetWeekCellHeight,
     widgetWeekFontSize: o.widgetWeekFontSize,
     widgetWeekOpacity: o.widgetWeekOpacity,
@@ -928,6 +935,7 @@ class TimetableSettings {
     'widgetShowCount': widgetShowCount,
     'widgetShowPeriod': widgetShowPeriod,
     'widgetCourseCount': widgetCourseCount,
+    'widgetWideDual': widgetWideDual,
     'widgetWeekCellHeight': widgetWeekCellHeight,
     'widgetWeekFontSize': widgetWeekFontSize,
     'widgetWeekOpacity': widgetWeekOpacity,
@@ -1057,6 +1065,7 @@ class TimetableSettings {
     widgetShowCount: _bool(json['widgetShowCount'], true),
     widgetShowPeriod: _bool(json['widgetShowPeriod'], true),
     widgetCourseCount: sanitizeCourseCount(json['widgetCourseCount']),
+    widgetWideDual: _bool(json['widgetWideDual'], true),
     widgetWeekCellHeight: sanitizeWeekCellHeight(json['widgetWeekCellHeight']),
     widgetWeekFontSize: sanitizeWeekFontSize(json['widgetWeekFontSize']),
     widgetWeekOpacity: sanitizeOpacity(json['widgetWeekOpacity']),

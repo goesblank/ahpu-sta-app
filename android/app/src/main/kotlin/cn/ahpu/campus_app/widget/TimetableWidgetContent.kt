@@ -70,23 +70,29 @@ internal fun TimetableWidgetContent(data: WidgetSnapshot, square: Boolean) {
             contentDescription = cacheWarning
         } else GlanceModifier)
     CompositionLocalProvider(LocalWidgetTheme provides data.widgetTheme) {
+        val wideDual = !square && data.preferences.wideDual
         if (honorHome) {
             // 两种规格都在宿主侧测量：2×2 保持正方形，4×2 按相同网格关系折算等高。
             val views = if (square) RemoteViews(context.packageName, R.layout.widget_square_container)
             else wideCardViews(context)
             val contentId = if (square) R.id.wg_square_content else R.id.wg_wide_content
             AndroidRemoteViews(views, contentId, GlanceModifier.fillMaxSize()) {
-                HostMeasuredCard(data, square, surface)
+                if (wideDual) WideDualTimetableCard(data, surface)
+                else HostMeasuredCard(data, square, surface)
             }
         } else if (originOs) {
             // 此分支不读取 LocalSize，也不执行基于上报宽高的文字测量和内容删减。
-            HostMeasuredCard(data, square, surface)
+            if (wideDual) WideDualTimetableCard(data, surface)
+            else HostMeasuredCard(data, square, surface)
         } else {
             val contentSize = TimetableWidgetGeometry.contentSize(square, LocalSize.current)
             Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CompositionLocalProvider(LocalSize provides contentSize) {
-                    TimetableCard(data, square,
-                        GlanceModifier.width(contentSize.width).height(contentSize.height).then(surface))
+                    val sizedSurface = GlanceModifier.width(contentSize.width)
+                        .height(contentSize.height)
+                        .then(surface)
+                    if (wideDual) WideDualTimetableCard(data, sizedSurface)
+                    else TimetableCard(data, square, sizedSurface)
                 }
             }
         }
@@ -100,6 +106,217 @@ private fun wideCardViews(context: Context): RemoteViews {
     return RemoteViews(context.packageName, R.layout.widget_wide_container).apply {
         setViewPadding(R.id.wg_wide_height, padding.left, 0, padding.right, 0)
     }
+}
+
+/** 4×2 今明双栏并排卡片：精简边距与顶栏高度，左栏今天、右栏明天，每栏紧凑显示最多 2 节课程。 */
+@Composable
+private fun WideDualTimetableCard(data: WidgetSnapshot, surface: GlanceModifier) {
+    val context = LocalContext.current
+    val openToday = actionStartActivity(NotifyStore.widgetLaunchIntent(context, NotifyStore.ROUTE_TIMETABLE))
+    val openTomorrow = actionStartActivity(
+        NotifyStore.widgetLaunchIntent(context, "${NotifyStore.ROUTE_TIMETABLE}?focus=tomorrow"),
+    )
+
+    val todayCal = Calendar.getInstance().apply { timeInMillis = data.now }
+    val tomorrowCal = Calendar.getInstance().apply {
+        timeInMillis = data.now
+        add(Calendar.DAY_OF_MONTH, 1)
+    }
+    val todayKey = NotifyStore.today(data.now)
+    val tomorrowKey = NotifyStore.today(tomorrowCal.timeInMillis)
+    val weather = data.weather
+    val todayWeatherTag = weather?.compactTodayTag(data.now)
+    val tomorrowWeatherTag = weather?.ultraCompactDayTag(tomorrowKey)
+    val todayPrecip = weather?.isTodayPrecip(todayKey) == true
+    val tomorrowPrecip = weather?.days?.get(tomorrowKey)?.precip == true
+
+    Column(GlanceModifier.fillMaxSize().then(surface).padding(8.dp)) {
+        if (!data.usable) {
+            Column(
+                GlanceModifier.fillMaxWidth().defaultWeight(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Label(data.statusTitle, 14f, R.color.wg_t1, medium = true, lines = 2, align = TextAlign.Center)
+                Spacer(GlanceModifier.height(4.dp))
+                Label(data.statusDetail, 11f, R.color.wg_t3, lines = 2, align = TextAlign.Center)
+                Spacer(GlanceModifier.height(6.dp))
+                Box(
+                    GlanceModifier.height(36.dp).background(ImageProvider(R.drawable.wg_button))
+                        .clickable(openToday).padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Label(
+                        if (data.state == "loadFailed") "打开课表重试" else "打开 App",
+                        12f,
+                        R.color.wg_on_acc,
+                    )
+                }
+            }
+        } else {
+            val todayAll = data.today?.courses.orEmpty()
+            val todayShown = selectWideDualCourses(todayAll, data.now, isToday = true, limit = 2)
+            val tomorrowAll = data.tomorrowDay?.courses.orEmpty()
+            val tomorrowShown = selectWideDualCourses(tomorrowAll, data.now, isToday = false, limit = 2)
+
+            Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.Top) {
+                WideDualColumn(
+                    header = wideDualHeader("今天", todayCal),
+                    weatherTag = todayWeatherTag,
+                    weatherAccent = todayPrecip,
+                    courses = todayShown,
+                    totalCount = todayAll.size,
+                    data = data,
+                    isToday = true,
+                    modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openToday),
+                )
+                Spacer(GlanceModifier.width(6.dp))
+                Box(
+                    GlanceModifier.width(1.dp).fillMaxHeight()
+                        .padding(vertical = 2.dp)
+                        .background(widgetColor(context, R.color.wg_divider, LocalWidgetTheme.current)),
+                ) {}
+                Spacer(GlanceModifier.width(6.dp))
+                WideDualColumn(
+                    header = wideDualHeader("明天", tomorrowCal),
+                    weatherTag = tomorrowWeatherTag,
+                    weatherAccent = tomorrowPrecip,
+                    courses = tomorrowShown,
+                    totalCount = tomorrowAll.size,
+                    data = data,
+                    isToday = false,
+                    modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openTomorrow),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WideDualColumn(
+    header: String,
+    weatherTag: String?,
+    weatherAccent: Boolean,
+    courses: List<WidgetCourse>,
+    totalCount: Int,
+    data: WidgetSnapshot,
+    isToday: Boolean,
+    modifier: GlanceModifier,
+) {
+    val hidden = totalCount - courses.size
+    Column(modifier) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Label(header, 10.5f, R.color.wg_t1, medium = true, lines = 1, modifier = GlanceModifier.defaultWeight())
+            if (!weatherTag.isNullOrBlank()) {
+                Label(
+                    weatherTag,
+                    9.5f,
+                    if (weatherAccent) R.color.wg_acc else R.color.wg_t3,
+                    lines = 1,
+                    modifier = GlanceModifier.padding(start = 3.dp),
+                )
+            }
+            if (data.preferences.showCount && hidden > 0) {
+                Label("+$hidden", 9.5f, R.color.wg_link, lines = 1, modifier = GlanceModifier.padding(start = 3.dp))
+            }
+        }
+        Spacer(GlanceModifier.height(4.dp))
+        if (courses.isEmpty()) {
+            Box(GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.Center) {
+                Label("无课程", 11.5f, R.color.wg_t3, align = TextAlign.Center)
+            }
+        } else {
+            val single = courses.size == 1
+            Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                courses.forEachIndexed { index, course ->
+                    if (index > 0) Spacer(GlanceModifier.height(4.dp))
+                    WideDualCourseItem(
+                        course = course,
+                        ended = isToday && course.end <= data.now,
+                        ongoing = isToday && course.start <= data.now && course.end > data.now,
+                        single = single,
+                        modifier = if (!single) GlanceModifier.defaultWeight() else GlanceModifier,
+                    )
+                }
+                if (single) Spacer(GlanceModifier.defaultWeight())
+            }
+        }
+    }
+}
+
+@Composable
+private fun WideDualCourseItem(
+    course: WidgetCourse,
+    ended: Boolean,
+    ongoing: Boolean,
+    single: Boolean,
+    modifier: GlanceModifier,
+) {
+    val context = LocalContext.current
+    val chipTint = chipTint(LocalWidgetTheme.current)
+    val startClock = widgetTime(course.start)
+    val compactSub = listOf(
+        course.nodes,
+        startClock,
+        course.location.ifBlank { course.teacher },
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+    val fullTime = listOf(course.nodes, course.timeRange).filter { it.isNotBlank() }.joinToString(" · ")
+    val fullMeta = listOf(course.location, course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
+    val desc = listOf(course.displayName, fullTime, fullMeta).filter { it.isNotBlank() }.joinToString("，")
+
+    Box(
+        modifier.fillMaxWidth()
+            .background(ImageProvider(R.drawable.wg_chip), colorFilter = chipTint)
+            .padding(horizontal = 5.dp, vertical = if (single) 5.dp else 3.dp)
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        AndroidRemoteViews(
+            courseContentViews(context, course),
+            R.id.wg_course_content,
+            GlanceModifier.fillMaxWidth(),
+        ) {
+            Column(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Label(
+                    course.displayName,
+                    if (single) 12.5f else 11.5f,
+                    if (ended) R.color.wg_t3 else if (ongoing) R.color.wg_acc else R.color.wg_t1,
+                    medium = !ended,
+                    lines = 1,
+                )
+                if (single) {
+                    if (fullTime.isNotBlank()) {
+                        Spacer(GlanceModifier.height(2.dp))
+                        Label(fullTime, 10f, R.color.wg_t3, lines = 1)
+                    }
+                    if (fullMeta.isNotBlank()) {
+                        Spacer(GlanceModifier.height(2.dp))
+                        Label(fullMeta, 10f, R.color.wg_t3, lines = 1)
+                    }
+                } else if (compactSub.isNotBlank()) {
+                    Spacer(GlanceModifier.height(1.dp))
+                    Label(compactSub, 9.5f, R.color.wg_t3, lines = 1)
+                }
+            }
+        }
+    }
+}
+
+private fun wideDualHeader(prefix: String, cal: Calendar): String {
+    val weekdays = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+    return "$prefix ${cal.get(Calendar.MONTH) + 1}.${cal.get(Calendar.DAY_OF_MONTH)} ${weekdays[cal.get(Calendar.DAY_OF_WEEK) - 1]}"
+}
+
+private fun selectWideDualCourses(
+    courses: List<WidgetCourse>,
+    now: Long,
+    isToday: Boolean,
+    limit: Int,
+): List<WidgetCourse> {
+    if (courses.size <= limit) return courses
+    if (!isToday) return courses.take(limit)
+    val upcoming = courses.filter { it.end > now }
+    return if (upcoming.isNotEmpty()) upcoming.take(limit) else courses.takeLast(limit)
 }
 
 /** 两种占格共用自然高度与剩余空间分配，宽高由桌面的 RemoteViews 容器实际测量。 */

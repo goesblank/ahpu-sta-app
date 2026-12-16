@@ -113,7 +113,7 @@ private fun DualTimetableCard(data: WidgetSnapshot, surface: GlanceModifier) {
     val todayPrecip = weather?.isTodayPrecip(todayKey) == true
     val tomorrowPrecip = weather?.days?.get(tomorrowKey)?.precip == true
 
-    Column(GlanceModifier.fillMaxSize().then(surface).padding(12.dp)) {
+    Column(GlanceModifier.fillMaxSize().then(surface).padding(10.dp)) {
         if (!data.usable) {
             Column(
                 GlanceModifier.fillMaxWidth().defaultWeight(),
@@ -137,7 +137,7 @@ private fun DualTimetableCard(data: WidgetSnapshot, surface: GlanceModifier) {
                 }
             }
         } else {
-            val maxItems = if (advisory != null) 4 else 4
+            val maxItems = if (advisory != null) 4 else 5
             val todayAll = todayDay?.courses.orEmpty()
             val todayShown = selectDualCourses(todayAll, data.now, isToday = true, limit = maxItems)
             val tomorrowAll = tomorrowDay?.courses.orEmpty()
@@ -154,13 +154,13 @@ private fun DualTimetableCard(data: WidgetSnapshot, surface: GlanceModifier) {
                     isToday = true,
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openToday),
                 )
-                Spacer(GlanceModifier.width(8.dp))
+                Spacer(GlanceModifier.width(6.dp))
                 Box(
                     GlanceModifier.width(1.dp).fillMaxHeight()
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 3.dp)
                         .background(dualWidgetColor(context, R.color.wg_divider, LocalDualWidgetTheme.current)),
                 ) {}
-                Spacer(GlanceModifier.width(8.dp))
+                Spacer(GlanceModifier.width(6.dp))
                 DayColumn(
                     header = tomorrowHeader,
                     weatherTag = tomorrowWeatherTag,
@@ -173,12 +173,12 @@ private fun DualTimetableCard(data: WidgetSnapshot, surface: GlanceModifier) {
                 )
             }
             if (advisory != null) {
-                Spacer(GlanceModifier.height(6.dp))
+                Spacer(GlanceModifier.height(5.dp))
                 Box(
                     GlanceModifier.fillMaxWidth().height(1.dp)
                         .background(dualWidgetColor(context, R.color.wg_divider, LocalDualWidgetTheme.current)),
                 ) {}
-                Spacer(GlanceModifier.height(5.dp))
+                Spacer(GlanceModifier.height(4.dp))
                 DualLabel(
                     text = advisory.first,
                     size = 10f,
@@ -201,18 +201,24 @@ private fun DayColumn(
     isToday: Boolean,
     modifier: GlanceModifier,
 ) {
+    val hidden = totalCount - courses.size
     Column(modifier) {
-        DualLabel(header, 11f, R.color.wg_t1, medium = true, lines = 1)
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            DualLabel(header, 11f, R.color.wg_t1, medium = true, lines = 1, modifier = GlanceModifier.defaultWeight())
+            if (data.preferences.showCount && hidden > 0) {
+                DualLabel("+$hidden", 9.5f, R.color.wg_link, lines = 1, modifier = GlanceModifier.padding(start = 3.dp))
+            }
+        }
         if (!weatherTag.isNullOrBlank()) {
-            Spacer(GlanceModifier.height(2.dp))
+            Spacer(GlanceModifier.height(1.dp))
             DualLabel(
                 weatherTag,
-                10f,
+                9.5f,
                 if (weatherAccent) R.color.wg_acc else R.color.wg_t3,
                 lines = 1,
             )
         }
-        Spacer(GlanceModifier.height(6.dp))
+        Spacer(GlanceModifier.height(5.dp))
         if (courses.isEmpty()) {
             Box(
                 GlanceModifier.fillMaxWidth().defaultWeight(),
@@ -224,18 +230,13 @@ private fun DayColumn(
             val compact = courses.size >= 4
             Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
                 courses.forEachIndexed { index, course ->
-                    if (index > 0) Spacer(GlanceModifier.height(if (compact) 4.dp else 5.dp))
+                    if (index > 0) Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
                     DualCourseCard(
                         course = course,
                         ended = isToday && course.end <= data.now,
                         ongoing = isToday && course.start <= data.now && course.end > data.now,
                         compact = compact,
                     )
-                }
-                val hidden = totalCount - courses.size
-                if (data.preferences.showCount && hidden > 0) {
-                    Spacer(GlanceModifier.height(4.dp))
-                    DualLabel("+$hidden 节", 10f, R.color.wg_link, lines = 1)
                 }
             }
         }
@@ -253,12 +254,14 @@ private fun DualCourseCard(
     val chipTint = dualChipTint(LocalDualWidgetTheme.current)
     val timeText = listOf(course.nodes, course.timeRange).filter { it.isNotBlank() }.joinToString(" · ")
     val roomTeacher = listOf(course.location, course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
+    val compactSub = listOf(course.timeRange, course.location.ifBlank { course.teacher })
+        .filter { it.isNotBlank() }.joinToString(" · ")
     val desc = listOf(course.displayName, timeText, roomTeacher).filter { it.isNotBlank() }.joinToString("，")
 
     Box(
         GlanceModifier.fillMaxWidth()
             .background(ImageProvider(R.drawable.wg_chip), colorFilter = chipTint)
-            .padding(horizontal = 6.dp, vertical = if (compact) 3.dp else 5.dp)
+            .padding(horizontal = 6.dp, vertical = if (compact) 3.dp else 4.dp)
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -275,13 +278,20 @@ private fun DualCourseCard(
                     medium = !ended,
                     lines = 1,
                 )
-                if (timeText.isNotBlank()) {
-                    Spacer(GlanceModifier.height(1.dp))
-                    DualLabel(timeText, 9.5f, R.color.wg_t3, lines = 1)
-                }
-                if (!compact && roomTeacher.isNotBlank()) {
-                    Spacer(GlanceModifier.height(1.dp))
-                    DualLabel(roomTeacher, 9.5f, R.color.wg_t3, lines = 1)
+                if (compact) {
+                    if (compactSub.isNotBlank()) {
+                        Spacer(GlanceModifier.height(1.dp))
+                        DualLabel(compactSub, 9.5f, R.color.wg_t3, lines = 1)
+                    }
+                } else {
+                    if (timeText.isNotBlank()) {
+                        Spacer(GlanceModifier.height(1.dp))
+                        DualLabel(timeText, 9.5f, R.color.wg_t3, lines = 1)
+                    }
+                    if (roomTeacher.isNotBlank()) {
+                        Spacer(GlanceModifier.height(1.dp))
+                        DualLabel(roomTeacher, 9.5f, R.color.wg_t3, lines = 1)
+                    }
                 }
             }
         }
