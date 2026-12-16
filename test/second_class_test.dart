@@ -1185,6 +1185,17 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
+      final creditsScrollable = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_notices_toggle')),
+        160,
+        scrollable: creditsScrollable,
+      );
       await tester.tap(find.byKey(const Key('second_class_notices_toggle')));
       await tester.pumpAndSettle();
       expect(find.textContaining('校团委'), findsOneWidget);
