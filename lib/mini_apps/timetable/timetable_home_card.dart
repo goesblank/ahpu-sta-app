@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_navigation.dart';
+import '../../core/weather/weather_controller.dart';
+import '../../core/weather/weather_models.dart';
+import '../../core/weather/weather_sheet.dart';
 import 'timetable_schedule_home_row.dart';
 import 'timetable_schedule_event_layout.dart';
 import 'timetable_controller.dart';
@@ -70,11 +75,15 @@ const int kHomeMaxItems = kDefaultHomeMaxItems;
 
 /// 首页「今日课表」卡片（spec §6），课表唯一入口。
 class TimetableHomeCard extends StatefulWidget {
-  const TimetableHomeCard({super.key, this.now});
+  const TimetableHomeCard({super.key, this.now, this.weatherController});
 
   /// 测试用：替换「现在」；为空时取当前时间。
   @visibleForTesting
   final DateTime Function()? now;
+
+  /// 测试用：替换天气控制器；为空时复用全局单例。
+  @visibleForTesting
+  final WeatherController? weatherController;
 
   @override
   State<TimetableHomeCard> createState() => _TimetableHomeCardState();
@@ -82,11 +91,13 @@ class TimetableHomeCard extends StatefulWidget {
 
 class _TimetableHomeCardState extends State<TimetableHomeCard> {
   final _controller = TimetableController.instance;
+  late final _weather = widget.weatherController ?? WeatherController.instance;
 
   @override
   void initState() {
     super.initState();
     _controller.ensureStarted();
+    unawaited(_weather.ensureStarted());
   }
 
   void _openTimetable() => AppNavigation.push(context, '/apps/timetable');
@@ -110,10 +121,38 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
     return !now.isBefore(end.add(const Duration(minutes: 1)));
   }
 
+  List<({DateTime start, DateTime end})> _entryWindows(
+    List<HomeEntry> entries,
+    DateTime date,
+  ) {
+    final windows = <({DateTime start, DateTime end})>[];
+    for (final entry in entries) {
+      final course = entry.course;
+      if (course != null) {
+        final bounds = _controller.timeForSlot(
+          course.course,
+          course.slot,
+          date: date,
+        );
+        final s = TimeOfDayMinutes.tryParse(bounds.start);
+        final e = TimeOfDayMinutes.tryParse(bounds.end);
+        if (s != null && e != null) {
+          windows.add((
+            start: DateTime(date.year, date.month, date.day, s.hour, s.minute),
+            end: DateTime(date.year, date.month, date.day, e.hour, e.minute),
+          ));
+        }
+      } else if (entry.event case final ev?) {
+        windows.add((start: ev.startAt, end: ev.endAt));
+      }
+    }
+    return windows;
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: Listenable.merge([_controller, _weather]),
       builder: (context, _) {
         final colors = TimetableTheme.colorsOf(context);
         final now = widget.now?.call() ?? _controller.now;
@@ -121,13 +160,13 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
         final week = _controller.actualWeek(now);
         final weekday = _weekdayCn[now.weekday - 1];
         final items = _controller.todayCourses(now: now);
-        // §14.3/§14.4：今天的可见日程（考试受 showExams 控制）与课程按开始时间混排。
+        // §14.3/§14.4：今天的可见日程（考试受 showExams 控制，长跨度二课活动不占首页卡片）与课程按开始时间混排。
         final today = DateTime(now.year, now.month, now.day);
-        final entries = mergeHomeEntries(
-          _controller,
-          items,
-          _controller.scheduleEventsOn(today),
-        );
+        final todayEvents = [
+          for (final e in _controller.scheduleEventsOn(today))
+            if (!e.isLongSpanPuEvent) e,
+        ];
+        final entries = mergeHomeEntries(_controller, items, todayEvents);
         // spec-next-1020 item 4：上过的不显示；截断到 homeMaxItems，无「更多」。
         final pending = entries.where((e) => !e.isDone(now)).toList();
         final maxItems = _controller.settings.homeMaxItems;
@@ -140,14 +179,18 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
         final tomorrowEvents =
             tomorrow.kind == HomeTomorrowKind.courses ||
                 tomorrow.kind == HomeTomorrowKind.noClass
-            ? _controller.scheduleEventsOn(
-                DateTime(today.year, today.month, today.day + 1),
-              )
+            ? [
+                for (final e in _controller.scheduleEventsOn(
+                  DateTime(today.year, today.month, today.day + 1),
+                ))
+                  if (!e.isLongSpanPuEvent) e,
+              ]
             : const <ScheduleEvent>[];
         // §13.13：今天最后一项结束后切换为明天的课，卡片样式与今天完全一致。
         // 只有日程、没有课程时也切换（B 10/18：有课程或有可见日程）。
         final hasVisibleEvents = _controller.scheduleEvents.any(
-          (e) => !e.isExam || _controller.settings.showExams,
+          (e) =>
+              !e.isLongSpanPuEvent && (!e.isExam || _controller.settings.showExams),
         );
         final showTomorrowCard =
             (_controller.hasCourses || hasVisibleEvents) &&
@@ -155,13 +198,24 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
             (tomorrow.kind == HomeTomorrowKind.courses ||
                 tomorrowEvents.isNotEmpty);
 
+        final weatherSnap = _weather.current;
+        final weatherPill = weatherSnap == null
+            ? null
+            : _WeatherPill(
+                weather: weatherSnap,
+                onTap: () =>
+                    showWeatherDetailSheet(context, controller: _weather),
+              );
+
         final Widget header;
         final List<Widget> body;
+        final WeatherTravelTip? weatherTip;
         if (showTomorrowCard) {
           header = _CardHeader(
             key: const Key('home_card_header'),
             title: tomorrow.title ?? '明天',
             subtitle: items.isEmpty ? '今天没有课' : '今天的课已上完',
+            weatherPill: weatherPill,
           );
           final all = mergeHomeEntries(
             _controller,
@@ -170,6 +224,14 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
           );
           final tomorrowDate = DateTime(today.year, today.month, today.day + 1);
           final list = all.take(maxItems).toList();
+          weatherTip = weatherSnap == null
+              ? null
+              : buildTimetableWeatherTip(
+                  weather: weatherSnap,
+                  now: now,
+                  windows: _entryWindows(all, tomorrowDate),
+                  isTomorrow: true,
+                );
           body = [
             Column(
               key: const Key('home_tomorrow_section'),
@@ -187,9 +249,18 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
             subtitle: week != null && week >= 1
                 ? '周$weekday · 第 $week 周'
                 : '周$weekday',
+            weatherPill: weatherPill,
           );
           // 今天还有没结束的可见日程时照常列出（EV-1：学期外 / 没有课程的日子也显示）。
           final allDone = entries.every((e) => e.isDone(now));
+          weatherTip = weatherSnap == null || allDone
+              ? null
+              : buildTimetableWeatherTip(
+                  weather: weatherSnap,
+                  now: now,
+                  windows: _entryWindows(pending, today),
+                  isTomorrow: false,
+                );
           // HT12：没有课程但有可见日程的人，走「已上完 / 明天没课」分支。
           if (!_controller.hasCourses && !hasVisibleEvents && allDone) {
             // 未绑定：「去登录」；已绑定不再有「立即同步」（同步只走自动同步和课表顶栏）。
@@ -247,6 +318,14 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
                       // 「刚刚同步 / x 分钟前同步」已按作者意见删除。
                       const SizedBox(height: 6),
                       ...body,
+                      if (weatherTip != null)
+                        _WeatherTipBar(
+                          tip: weatherTip,
+                          onTap: () => showWeatherDetailSheet(
+                            context,
+                            controller: _weather,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -308,10 +387,16 @@ class _TimetableHomeCardState extends State<TimetableHomeCard> {
 /// 刷新按钮不在这一行里，由外层卡片 Stack 叠在右侧预留的 48dp 宽区域内
 /// （[_chevronSize] 左侧），见 [TimetableHomeCard] 的 build。
 class _CardHeader extends StatelessWidget {
-  const _CardHeader({super.key, required this.title, required this.subtitle});
+  const _CardHeader({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.weatherPill,
+  });
 
   final String title;
   final String subtitle;
+  final Widget? weatherPill;
 
   @override
   Widget build(BuildContext context) {
@@ -344,10 +429,101 @@ class _CardHeader extends StatelessWidget {
             ],
           ),
         ),
-        // 给叠放的刷新按钮留位，文字不会钻到按钮下面。
-        const SizedBox(width: TimetableTheme.iconTapSize),
+        if (weatherPill != null) ...[
+          const SizedBox(width: 6),
+          weatherPill!,
+          const SizedBox(width: 2),
+        ] else
+          const SizedBox(width: TimetableTheme.iconTapSize),
         Icon(Icons.chevron_right, color: colors.chevron, size: _chevronSize),
       ],
+    );
+  }
+}
+
+class _WeatherPill extends StatelessWidget {
+  const _WeatherPill({required this.weather, required this.onTap});
+
+  final CampusWeatherSnapshot weather;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TimetableTheme.colorsOf(context);
+    final info = weather.currentInfo;
+    return GestureDetector(
+      key: const Key('home_weather_pill'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: info.isPrecipitation
+              ? colors.accent.withValues(alpha: 0.14)
+              : colors.divider.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              info.icon,
+              size: 13,
+              color: info.isPrecipitation ? colors.accent : colors.labelText,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              '${weather.currentTempC.round()}°',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: info.isPrecipitation ? colors.accent : colors.titleText,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WeatherTipBar extends StatelessWidget {
+  const _WeatherTipBar({required this.tip, required this.onTap});
+
+  final WeatherTravelTip tip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TimetableTheme.colorsOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 2),
+      child: GestureDetector(
+        key: const Key('home_weather_tip'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: colors.accent.withValues(alpha: 0.09),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(tip.icon, size: 14, color: colors.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  tip.message,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TimetableTheme.microStyle(color: colors.titleText),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

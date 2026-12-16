@@ -81,6 +81,14 @@ class ScheduleEvent {
   /// 是否来自 PU 活动同步。
   bool get isFromPu => source == ScheduleSource.pu;
 
+  /// 第二课堂（PU）日程允许落入 1–10 节正课网格的最大单日时长（6 小时）。
+  static const int maxPuGridDurationMinutes = 6 * 60;
+
+  /// 是否属于应禁止占格的长跨度/全天第二课堂日程（单日跨度 > 6 小时）。
+  bool get isLongSpanPuEvent =>
+      isFromPu &&
+      (end.totalMinutes - start.totalMinutes) > maxPuGridDurationMinutes;
+
   /// 原始远程日程的稳定覆盖键；教务考试维持已有磁盘格式。
   String? get remoteKey => isFromJwxt
       ? jwxtKey

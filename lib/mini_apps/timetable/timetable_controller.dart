@@ -10,6 +10,7 @@ import '../../core/auth/passkey_store.dart';
 import '../../core/auth/portal_exceptions.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/refresh/silent_refresh.dart';
+import '../../core/weather/weather_controller.dart';
 import 'timetable_api.dart';
 import 'timetable_change_format.dart';
 import 'timetable_colors.dart';
@@ -431,6 +432,7 @@ class TimetableController extends ChangeNotifier {
       settings.nextDayReminderMinute,
       _snapshot.syncedAt != null,
       DateTime(now.year, now.month, now.day),
+      WeatherController.instance.reminderInputKey,
     );
   }
 
@@ -521,6 +523,8 @@ class TimetableController extends ChangeNotifier {
       final loggedIn = courseReminders;
       final activities = _scheduleEvents.where((e) => e.isPuStart).toList();
       final total = totalWeeks;
+      final weatherSuffixes = WeatherController.instance
+          .buildReminderWeatherSuffixes();
       if (!Platform.environment.containsKey('FLUTTER_TEST') ||
           debugBuildNextDayReminderInBackground) {
         payloads = await Isolate.run(
@@ -535,6 +539,7 @@ class TimetableController extends ChangeNotifier {
             daySwaps: daySwapsArg,
             dateEdits: dateEditsArg,
             activities: activities,
+            weatherSuffixes: weatherSuffixes,
           ),
         );
         if (generation != _nextDayReminderGeneration ||
@@ -567,6 +572,7 @@ class TimetableController extends ChangeNotifier {
           daySwaps: daySwapsArg,
           dateEdits: dateEditsArg,
           activities: activities,
+          weatherSuffixes: weatherSuffixes,
         );
       }
     }
@@ -590,6 +596,7 @@ class TimetableController extends ChangeNotifier {
     required Map<String, CourseEdit> courseEdits,
     required List<DaySwap> daySwaps,
     required List<CourseDateEdit> dateEdits,
+    Map<String, String> weatherSuffixes = const {},
   }) {
     final helper = TimetableController._forReminderCompute(
       snapshot: snapshot,
@@ -622,7 +629,13 @@ class TimetableController extends ChangeNotifier {
           hasCache: true,
           outsideTerm: outsideTerm,
         );
-        final items = byDate[nextDayReminderDateKey(tomorrow)];
+        final tomorrowKey = nextDayReminderDateKey(tomorrow);
+        final weatherSuffix = weatherSuffixes[tomorrowKey];
+        String withWeather(String body) =>
+            weatherSuffix == null || weatherSuffix.isEmpty
+            ? body
+            : '$body · $weatherSuffix';
+        final items = byDate[tomorrowKey];
         if (items != null) {
           items.sort((a, b) => a.start.compareTo(b.start));
           final summary = items
@@ -635,10 +648,16 @@ class TimetableController extends ChangeNotifier {
               payload != null;
           payloads[nextDayReminderDateKey(eve)] = NextDayReminderPayload(
             withCourses ? payload.title : '明天有 PU 活动',
-            withCourses ? '${payload.body}；PU 活动：$summary' : summary,
+            withWeather(
+              withCourses ? '${payload.body}；PU 活动：$summary' : summary,
+            ),
           ).toJson();
         } else if (payload != null) {
-          payloads[nextDayReminderDateKey(eve)] = payload.toJson();
+          payloads[nextDayReminderDateKey(eve)] = NextDayReminderPayload(
+            payload.title,
+            withWeather(payload.body),
+            warmLine: payload.warmLine,
+          ).toJson();
         }
       }
       return payloads;
@@ -5840,6 +5859,7 @@ class TimetableController extends ChangeNotifier {
       }
     }
     for (final e in scheduleEventsOn(today)) {
+      if (e.isLongSpanPuEvent) continue;
       take(e.end);
     }
     return last;

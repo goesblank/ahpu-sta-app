@@ -1103,5 +1103,37 @@ void main() {
         'unplaced',
       );
     });
+
+    test('长跨度 PU 活动强制退居表头圆点，不进正课网格且不阻断今日课表切明日', () async {
+      _c.debugReset();
+      _load(manual: [_course('m1', '测试课甲', day: 2, start: 1, end: 2)]);
+      // 模拟跨月 109 天二课活动（展开后周二 2026-10-20 为 00:00–23:59）与 2 小时定时讲座。
+      await _c.replacePuEvents([
+        (
+          id: 901,
+          title: '共享书香长期打卡',
+          address: '图书馆',
+          start: DateTime(2026, 9, 13, 16, 14),
+          end: DateTime(2026, 12, 31, 16, 14),
+        ),
+        (
+          id: 902,
+          title: '单场学术讲座',
+          address: '学术报告厅',
+          start: DateTime(2026, 10, 20, 14, 0),
+          end: DateTime(2026, 10, 20, 16, 0),
+        ),
+      ]);
+
+      final gridItems = scheduleItemsForColumn(_c, _week, 2);
+      final unplaced = scheduleUnplacedForColumn(_c, _week, 2);
+      expect(gridItems.map((i) => i.event.title), ['单场学术讲座']);
+      expect(unplaced.map((e) => e.title), ['共享书香长期打卡']);
+      // 今日最后可见项应为 16:00（单场讲座），绝不能被 23:59 的长期活动劫持。
+      expect(
+        _c.lastVisibleItemEndToday(now: DateTime(2026, 10, 20, 10, 0)),
+        const TimeOfDayMinutes(16, 0),
+      );
+    });
   });
 }

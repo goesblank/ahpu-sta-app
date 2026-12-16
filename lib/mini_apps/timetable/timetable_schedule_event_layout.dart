@@ -153,6 +153,9 @@ List<ScheduleGridItem> scheduleItemsForColumn(
 ) {
   final date = controller.dateOfColumn(week, day);
   ScheduleGridItem? toItem(ScheduleEvent e, {required bool activeThisWeek}) {
+    // 底层防破坏底线：超过 6 小时的长跨度/全天第二课堂日程绝不落入正课网格，
+    // 统一退居表头圆点弹层（scheduleUnplacedForColumn）。
+    if (e.isLongSpanPuEvent) return null;
     final r = scheduleNodeRange(controller.periods, e.start, e.end);
     final u = scheduleTimeUnitRange(controller.periods, e.start, e.end);
     if (r == null || u == null) return null;
@@ -205,7 +208,9 @@ List<ScheduleEvent> scheduleUnplacedForColumn(
   final date = controller.dateOfColumn(week, day);
   return [
     for (final e in controller.scheduleEventsOn(date))
-      if (scheduleNodeRange(controller.periods, e.start, e.end) == null) e,
+      if (e.isLongSpanPuEvent ||
+          scheduleNodeRange(controller.periods, e.start, e.end) == null)
+        e,
   ]..sort((a, b) {
     final c = a.start.compareTo(b.start);
     return c != 0 ? c : a.end.compareTo(b.end);
