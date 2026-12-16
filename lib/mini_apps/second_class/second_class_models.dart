@@ -513,6 +513,63 @@ class SecondClassActivity {
   final String enrolStatusText;
   final bool needsApproval;
 
+  /// 自动同步到课表网格的最大单场活动时长；超过该时长或跨天视为长期活动。
+  static const Duration maxAutoSyncDuration = Duration(hours: 6);
+
+  /// 活动开始时间（解析失败返回 null）。
+  DateTime? get startDateTime => parseSecondClassDateTime(startTime);
+
+  /// 活动结束时间（解析失败返回 null）。
+  DateTime? get endDateTime => parseSecondClassDateTime(endTime);
+
+  /// 活动有效持续时长；起止时间缺失或非法返回 null。
+  Duration? get duration {
+    final start = startDateTime;
+    final end = endDateTime;
+    if (start == null || end == null || !end.isAfter(start)) return null;
+    return end.difference(start);
+  }
+
+  /// 是否跨越两个及以上自然日。
+  bool get spansMultipleDays {
+    final start = startDateTime;
+    final end = endDateTime;
+    if (start == null || end == null || !end.isAfter(start)) return false;
+    return start.year != end.year ||
+        start.month != end.month ||
+        start.day != end.day;
+  }
+
+  /// 跨越自然日数量（同日返回 1，无效时间返回 0）。
+  int get spanDays {
+    final start = startDateTime;
+    final end = endDateTime;
+    if (start == null || end == null || !end.isAfter(start)) return 0;
+    final startDay = DateTime.utc(start.year, start.month, start.day);
+    final endDay = DateTime.utc(end.year, end.month, end.day);
+    return endDay.difference(startDay).inDays + 1;
+  }
+
+  /// 是否属于长期/打卡类或超长时段活动（跨天或时长超过 6 小时）。
+  bool get isLongTerm {
+    final d = duration;
+    if (d == null) return false;
+    return spansMultipleDays || d > maxAutoSyncDuration;
+  }
+
+  /// 长期活动展示标签（例如「长期 · 共 109 天」），短时活动返回 null。
+  String? get longTermBadgeLabel {
+    if (!isLongTerm) return null;
+    final days = spanDays;
+    if (days >= 2) return '长期 · 共 $days 天';
+    final d = duration!;
+    final hours = d.inMinutes / 60;
+    final text = d.inMinutes % 60 == 0
+        ? '${hours.round()}'
+        : hours.toStringAsFixed(1);
+    return '长时段 · ${text}h';
+  }
+
   /// 服务端返回的不可报名原因（例如「限内部成员」「报名对象不符」）；为空表示允许尝试报名。
   String get enrolBlockReason {
     final msg = canEnrollMessage.trim();

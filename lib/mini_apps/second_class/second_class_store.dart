@@ -5,6 +5,49 @@ import '../../core/app_directories.dart';
 import '../../core/logging/app_log.dart';
 import 'second_class_models.dart';
 
+/// 第二课堂课表同步偏好（全局自动同步开关 + 单活动手动加入/屏蔽名单）。
+class SecondClassSyncPrefs {
+  const SecondClassSyncPrefs({
+    this.syncToTimetable = false,
+    this.manualIncluded = const [],
+    this.manualExcludedIds = const <String>{},
+  });
+
+  factory SecondClassSyncPrefs.fromJson(Map<String, dynamic> json) =>
+      SecondClassSyncPrefs(
+        syncToTimetable: json['syncToTimetable'] == true,
+        manualIncluded: [
+          for (final item in (json['manualIncluded'] as List? ?? const []))
+            if (item is Map)
+              SecondClassActivity.fromJson(Map<String, dynamic>.from(item)),
+        ],
+        manualExcludedIds: {
+          for (final item in (json['manualExcludedIds'] as List? ?? const []))
+            if ('$item'.trim().isNotEmpty) '$item'.trim(),
+        },
+      );
+
+  final bool syncToTimetable;
+  final List<SecondClassActivity> manualIncluded;
+  final Set<String> manualExcludedIds;
+
+  SecondClassSyncPrefs copyWith({
+    bool? syncToTimetable,
+    List<SecondClassActivity>? manualIncluded,
+    Set<String>? manualExcludedIds,
+  }) => SecondClassSyncPrefs(
+    syncToTimetable: syncToTimetable ?? this.syncToTimetable,
+    manualIncluded: manualIncluded ?? this.manualIncluded,
+    manualExcludedIds: manualExcludedIds ?? this.manualExcludedIds,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'syncToTimetable': syncToTimetable,
+    'manualIncluded': [for (final a in manualIncluded) a.toJson()],
+    'manualExcludedIds': manualExcludedIds.toList(),
+  };
+}
+
 /// 第二课堂本地离线缓存；任何存储异常均静默降级为无缓存。
 class SecondClassStore {
   SecondClassStore._();
@@ -30,29 +73,30 @@ class SecondClassStore {
     return File('${dir.path}${Platform.pathSeparator}sync_prefs.json');
   }
 
-  /// 读取「同步二课活动到课表日程」开关状态，默认关闭（`false`）。
-  static Future<bool> readSyncToTimetable() async {
+  /// 读取完整的课表同步偏好；文件缺失或损坏时退化为默认关闭且无手动项。
+  static Future<SecondClassSyncPrefs> readSyncPrefs() async {
     try {
       final file = await _syncPrefsFile();
-      if (!await file.exists()) return false;
+      if (!await file.exists()) return const SecondClassSyncPrefs();
       final raw = jsonDecode(await file.readAsString());
-      return raw is Map && raw['syncToTimetable'] == true;
+      if (raw is! Map) return const SecondClassSyncPrefs();
+      return SecondClassSyncPrefs.fromJson(Map<String, dynamic>.from(raw));
     } catch (error, stackTrace) {
       _log.warning(
         'sync_prefs.read_failed',
         error: error,
         stackTrace: stackTrace,
       );
-      return false;
+      return const SecondClassSyncPrefs();
     }
   }
 
-  /// 持久化「同步二课活动到课表日程」开关状态。
-  static Future<void> saveSyncToTimetable(bool enabled) async {
+  /// 持久化完整的课表同步偏好。
+  static Future<void> saveSyncPrefs(SecondClassSyncPrefs prefs) async {
     try {
       final file = await _syncPrefsFile();
       await file.parent.create(recursive: true);
-      await file.writeAsString(jsonEncode({'syncToTimetable': enabled}));
+      await file.writeAsString(jsonEncode(prefs.toJson()));
     } catch (error, stackTrace) {
       _log.warning(
         'sync_prefs.write_failed',
@@ -60,6 +104,16 @@ class SecondClassStore {
         stackTrace: stackTrace,
       );
     }
+  }
+
+  /// 读取「同步二课活动到课表日程」开关状态，默认关闭（`false`）。
+  static Future<bool> readSyncToTimetable() async =>
+      (await readSyncPrefs()).syncToTimetable;
+
+  /// 持久化「同步二课活动到课表日程」开关状态（保留已有手动加入/屏蔽名单）。
+  static Future<void> saveSyncToTimetable(bool enabled) async {
+    final current = await readSyncPrefs();
+    await saveSyncPrefs(current.copyWith(syncToTimetable: enabled));
   }
 
   static Future<SecondClassOverview?> readOverview() async {

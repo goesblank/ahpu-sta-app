@@ -36,7 +36,8 @@ class _SecondClassPageState extends State<SecondClassPage>
 
   String? _selectedTerm;
   String? _selectedCategory;
-  SecondClassActivityStatus? _squareFilter;
+  bool _hideEndedSquare = false;
+  bool _noticesExpanded = false;
   SecondClassActivityStatus? _myFilter;
 
   @override
@@ -74,6 +75,206 @@ class _SecondClassPageState extends State<SecondClassPage>
         builder: (_) => SecondClassDetailPage(
           activity: activity,
           controller: _controller,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleTimetableForActivity(SecondClassActivity activity) async {
+    final added = await _controller.toggleTimetableActivity(activity);
+    if (!mounted) return;
+    final message = added
+        ? (activity.isLongTerm
+              ? '已加入课表（长跨度活动仅显示在表头圆点，不占正课格）'
+              : '已加入课表日程')
+        : '已从课表移出';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        AppSnackBar(
+          tone: AppSnackBarTone.success,
+          content: Text(message),
+        ),
+      );
+  }
+
+  void _showOrgsSheet(BuildContext context, List<SecondClassOrg> orgs) {
+    final palette = AppPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: palette.pageBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.65,
+          ),
+          child: Column(
+            key: const Key('second_class_orgs_sheet'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: palette.rowDivider,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Row(
+                  children: [
+                    Text(
+                      '已加入组织（${orgs.length}）',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: palette.titleText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  itemCount: orgs.length,
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 14, color: palette.rowDivider),
+                  itemBuilder: (_, index) {
+                    final org = orgs[index];
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                org.name.isEmpty ? '未命名组织' : org.name,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: palette.titleText,
+                                ),
+                              ),
+                              if (org.category.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  org.category,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: palette.hint,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (org.isManager)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.accent.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '管理员',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: palette.accent,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showTopicPickerSheet(BuildContext context, SecondClassController c) {
+    final palette = AppPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: palette.pageBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          key: const Key('second_class_topic_sheet'),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: palette.rowDivider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '按课程内容分类筛选',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: palette.titleText,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _FilterChipPill(
+                    key: const Key('second_class_topic_all'),
+                    label: '全部分类',
+                    selected: c.selectedTopicValue == null,
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      unawaited(c.selectSquareTopic(null));
+                    },
+                  ),
+                  for (final topic in c.squareTopics)
+                    _FilterChipPill(
+                      key: Key('second_class_topic_${topic.value}'),
+                      label: topic.label,
+                      selected: c.selectedTopicValue == topic.value,
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        unawaited(c.selectSquareTopic(topic.value));
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -258,6 +459,7 @@ class _SecondClassPageState extends State<SecondClassPage>
                         label: '已获项目',
                       ),
                       _StatTile(
+                        key: const Key('second_class_third_stat_tile'),
                         value: (credits?.qualityScoreTotal ?? 0) > 0
                             ? formatSecondClassHours(credits!.qualityScoreTotal)
                             : profile?.rank != null && profile!.rank! > 0
@@ -268,17 +470,52 @@ class _SecondClassPageState extends State<SecondClassPage>
                             : profile?.rank != null && profile!.rank! > 0
                             ? '综合排名'
                             : '加入组织',
+                        onTap:
+                            ((credits?.qualityScoreTotal ?? 0) <= 0 &&
+                                    (profile?.rank == null ||
+                                        profile!.rank! <= 0) &&
+                                    (profile?.orgs.isNotEmpty ?? false))
+                                ? () => _showOrgsSheet(context, profile!.orgs)
+                                : null,
                       ),
                     ],
                   ),
                   if (profile != null &&
-                      (profile.major.isNotEmpty || profile.className.isNotEmpty)) ...[
+                      (profile.major.isNotEmpty ||
+                          profile.className.isNotEmpty ||
+                          ((credits?.qualityScoreTotal ?? 0) > 0 ||
+                                  (profile.rank ?? 0) > 0) &&
+                              profile.orgs.isNotEmpty)) ...[
                     const SizedBox(height: 10),
-                    Text(
-                      [profile.major, profile.className]
-                          .where((s) => s.isNotEmpty)
-                          .join(' · '),
-                      style: TextStyle(fontSize: 12, color: palette.hint),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (profile.major.isNotEmpty ||
+                            profile.className.isNotEmpty)
+                          Text(
+                            [profile.major, profile.className]
+                                .where((s) => s.isNotEmpty)
+                                .join(' · '),
+                            style: TextStyle(fontSize: 12, color: palette.hint),
+                          ),
+                        if ((((credits?.qualityScoreTotal ?? 0) > 0) ||
+                                (profile.rank ?? 0) > 0) &&
+                            profile.orgs.isNotEmpty)
+                          GestureDetector(
+                            key: const Key('second_class_orgs_chip'),
+                            onTap: () => _showOrgsSheet(context, profile.orgs),
+                            child: Text(
+                              '已加入 ${profile.orgs.length} 个组织 ›',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: palette.accent,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ],
@@ -337,41 +574,95 @@ class _SecondClassPageState extends State<SecondClassPage>
           if (c.notices.isNotEmpty) ...[
             const SizedBox(height: 12),
             _SectionCard(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '系统通知',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: palette.titleText,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  InkWell(
+                    key: const Key('second_class_notices_toggle'),
+                    onTap: () =>
+                        setState(() => _noticesExpanded = !_noticesExpanded),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.campaign_outlined,
+                            size: 16,
+                            color: palette.hint,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '系统通知（${c.notices.length}）',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: palette.titleText,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _noticesExpanded
+                                ? const SizedBox.shrink()
+                                : Text(
+                                    c.notices.first.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: palette.hint,
+                                    ),
+                                  ),
+                          ),
+                          Icon(
+                            _noticesExpanded
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            size: 20,
+                            color: palette.hint,
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    for (var i = 0; i < c.notices.length && i < 3; i++) ...[
-                      if (i > 0) Divider(height: 14, color: palette.rowDivider),
-                      Text(
-                        c.notices[i].title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: palette.titleText,
-                        ),
+                  ),
+                  if (_noticesExpanded)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Divider(height: 1, color: palette.rowDivider),
+                          const SizedBox(height: 10),
+                          for (
+                            var i = 0;
+                            i < c.notices.length && i < 5;
+                            i++
+                          ) ...[
+                            if (i > 0)
+                              Divider(height: 14, color: palette.rowDivider),
+                            Text(
+                              c.notices[i].title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: palette.titleText,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              [c.notices[i].publisher, c.notices[i].publishedAt]
+                                  .where((s) => s.isNotEmpty)
+                                  .join(' · '),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.hint,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        [c.notices[i].publisher, c.notices[i].publishedAt]
-                            .where((s) => s.isNotEmpty)
-                            .join(' · '),
-                        style: TextStyle(fontSize: 11, color: palette.hint),
-                      ),
-                    ],
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
           ],
@@ -447,12 +738,23 @@ class _SecondClassPageState extends State<SecondClassPage>
   Widget _buildSquareTab(BuildContext context, SecondClassController c) {
     final palette = AppPalette.of(context);
     final raw = c.squareActivities;
-    final list = _squareFilter == null
-        ? raw
-        : [
+    final list = _hideEndedSquare
+        ? [
             for (final a in raw)
-              if (a.statusAt() == _squareFilter) a,
-          ];
+              if (a.statusAt() != SecondClassActivityStatus.ended) a,
+          ]
+        : raw;
+    String? activeTopicLabel;
+    if (c.selectedTopicValue != null) {
+      for (final t in c.squareTopics) {
+        if (t.value == c.selectedTopicValue) {
+          activeTopicLabel = t.label;
+          break;
+        }
+      }
+    }
+    final weekCount = c.overview?.weekActivityCount ?? 0;
+
     return PullToRefresh(
       onRefresh: () => c.refresh(userInitiated: true),
       child: ListView(
@@ -499,36 +801,37 @@ class _SecondClassPageState extends State<SecondClassPage>
             ),
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 10),
-          if (!c.hasActiveSearch &&
-              (c.overview?.weekActivityCount ?? 0) > 0) ...[
-            Text(
-              '本周全校开展 ${c.overview!.weekActivityCount} 场活动 · 累计报名 ${c.overview!.weekEnrolCount} 人次',
-              style: TextStyle(fontSize: 12, color: palette.hint),
-            ),
-            const SizedBox(height: 10),
-          ],
+          const SizedBox(height: 8),
           if (!c.hasActiveSearch) ...[
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < SecondClassChannel.values.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    _FilterChipPill(
-                      key: Key(
-                        'second_class_channel_${SecondClassChannel.values[i].typeCode}',
+            Container(
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: palette.rowDivider)),
+              ),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (
+                      var i = 0;
+                      i < SecondClassChannel.values.length;
+                      i++
+                    ) ...[
+                      if (i > 0) const SizedBox(width: 16),
+                      _ChannelUnderlineTab(
+                        key: Key(
+                          'second_class_channel_${SecondClassChannel.values[i].typeCode}',
+                        ),
+                        label: SecondClassChannel.values[i].label,
+                        selected:
+                            c.selectedTopicValue == null &&
+                            c.squareChannel == SecondClassChannel.values[i],
+                        onTap: () => unawaited(
+                          c.selectSquareChannel(SecondClassChannel.values[i]),
+                        ),
                       ),
-                      label: SecondClassChannel.values[i].label,
-                      selected:
-                          c.selectedTopicValue == null &&
-                          c.squareChannel == SecondClassChannel.values[i],
-                      onTap: () => unawaited(
-                        c.selectSquareChannel(SecondClassChannel.values[i]),
-                      ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
             if (c.selectedTopicValue == null &&
@@ -540,54 +843,45 @@ class _SecondClassPageState extends State<SecondClassPage>
               ),
             ],
             const SizedBox(height: 8),
-            if (c.squareTopics.isNotEmpty) ...[
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _FilterChipPill(
-                      key: const Key('second_class_topic_all'),
-                      label: '全部分类',
-                      selected: c.selectedTopicValue == null,
-                      onTap: () => unawaited(c.selectSquareTopic(null)),
-                    ),
-                    for (final topic in c.squareTopics) ...[
-                      const SizedBox(width: 8),
-                      _FilterChipPill(
-                        key: Key('second_class_topic_${topic.value}'),
-                        label: topic.label,
-                        selected: c.selectedTopicValue == topic.value,
-                        onTap: () =>
-                            unawaited(c.selectSquareTopic(topic.value)),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
           ],
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _FilterChipPill(
-                  label: '全部',
-                  selected: _squareFilter == null,
-                  onTap: () => setState(() => _squareFilter = null),
+          Row(
+            children: [
+              if (!c.hasActiveSearch && c.squareTopics.isNotEmpty) ...[
+                _CompactToolButton(
+                  key: const Key('second_class_topic_picker'),
+                  label: activeTopicLabel ?? '全部分类',
+                  icon: Icons.tune_rounded,
+                  trailingIcon: Icons.keyboard_arrow_down_rounded,
+                  active: activeTopicLabel != null,
+                  onTap: () => _showTopicPickerSheet(context, c),
                 ),
-                for (final status in SecondClassActivityStatus.values) ...[
-                  const SizedBox(width: 8),
-                  _FilterChipPill(
-                    label: status.label,
-                    selected: _squareFilter == status,
-                    onTap: () => setState(() => _squareFilter = status),
-                  ),
-                ],
+                const SizedBox(width: 8),
               ],
-            ),
+              _CompactToolButton(
+                key: const Key('second_class_hide_ended_toggle'),
+                label: _hideEndedSquare ? '已隐藏往期' : '隐藏已结束',
+                icon: _hideEndedSquare
+                    ? Icons.visibility_off_outlined
+                    : Icons.filter_alt_outlined,
+                active: _hideEndedSquare,
+                onTap: () =>
+                    setState(() => _hideEndedSquare = !_hideEndedSquare),
+              ),
+              if (!c.hasActiveSearch && weekCount > 0) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '本周 $weekCount 场',
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: palette.hint),
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           if (c.isSearching || c.loadingSquare || (c.loading && list.isEmpty)) ...[
             const LinearProgressIndicator(minHeight: 2),
             const SizedBox(height: 12),
@@ -595,9 +889,15 @@ class _SecondClassPageState extends State<SecondClassPage>
           if (list.isEmpty && !c.loading && !c.loadingSquare && !c.isSearching)
             _EmptyState(
               icon: Icons.event_note_outlined,
-              title: c.hasActiveSearch ? '未找到匹配活动' : '暂无可展示的活动',
+              title: c.hasActiveSearch
+                  ? '未找到匹配活动'
+                  : _hideEndedSquare && raw.isNotEmpty
+                  ? '当前页活动均已结束'
+                  : '暂无可展示的活动',
               subtitle: c.hasActiveSearch
                   ? '可以尝试更换关键词或清除搜索'
+                  : _hideEndedSquare && raw.isNotEmpty
+                  ? '可关闭「已隐藏往期」或切换至「可报名 / 正在报名」榜单'
                   : '切换其他榜单、分类或下拉刷新重试',
             )
           else ...[
@@ -632,6 +932,15 @@ class _SecondClassPageState extends State<SecondClassPage>
             for (final a in raw)
               if (a.statusAt() == _myFilter) a,
           ];
+    final syncedCount = c.upcomingCalendarEntries.length;
+    final skippedLongCount = c.longTermUpcomingActivities.length;
+    final manualCount = c.manualIncludedCount;
+    final syncSubtitle = c.syncToTimetable
+        ? '已开启 · 仅同步单场定时活动（已同步 $syncedCount 项${skippedLongCount > 0 ? '，已自动跳过 $skippedLongCount 项长期活动' : ''}）'
+        : manualCount > 0
+        ? '自动同步已关闭 · 已手动加入 $manualCount 项活动至课表'
+        : '默认关闭 · 开启后仅自动同步单场定时活动（≤6h），不破坏正课排版';
+
     return PullToRefresh(
       onRefresh: () => c.refresh(userInitiated: true),
       child: ListView(
@@ -668,9 +977,7 @@ class _SecondClassPageState extends State<SecondClassPage>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          c.syncToTimetable
-                              ? '已开启 · 待参加的个人活动将同步到课表（当前 ${c.upcomingCalendarEntries.length} 项）'
-                              : '默认关闭 · 开启后自动将已报名的未开始活动同步到课表',
+                          syncSubtitle,
                           style: TextStyle(fontSize: 11, color: palette.hint),
                         ),
                       ],
@@ -683,18 +990,22 @@ class _SecondClassPageState extends State<SecondClassPage>
                       await c.setSyncToTimetable(value);
                       if (!context.mounted) return;
                       final count = c.upcomingCalendarEntries.length;
+                      final skipped = c.longTermUpcomingActivities.length;
+                      final snackText = value
+                          ? (count > 0
+                                ? '已开启课表同步，已同步 $count 项定时活动${skipped > 0 ? '（已跳过 $skipped 项长期活动）' : ''}'
+                                : skipped > 0
+                                ? '已开启课表同步（已自动跳过 $skipped 项长期活动，可在详情页按需手动加入）'
+                                : '已开启课表同步，后续报名的单场定时活动将自动同步')
+                          : (count > 0
+                                ? '已关闭自动同步，保留 $count 项手动加入的活动'
+                                : '已关闭课表同步并清理课表中的二课日程');
                       ScaffoldMessenger.of(context)
                         ..hideCurrentSnackBar()
                         ..showSnackBar(
                           AppSnackBar(
                             tone: AppSnackBarTone.success,
-                            content: Text(
-                              value
-                                  ? (count > 0
-                                        ? '已开启课表同步，已同步 $count 项待参加活动'
-                                        : '已开启课表同步，后续报名的未开始活动将自动同步')
-                                  : '已关闭课表同步并清理课表中的二课日程',
-                            ),
+                            content: Text(snackText),
                           ),
                         );
                     },
@@ -704,46 +1015,61 @@ class _SecondClassPageState extends State<SecondClassPage>
             ),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              _FilterChipPill(
-                key: const Key('second_class_my_personal'),
-                label: '个人活动',
-                selected: !c.myActivitiesIsTeam,
-                onTap: () => unawaited(c.selectMyActivitiesTeam(false)),
-              ),
-              const SizedBox(width: 8),
-              _FilterChipPill(
-                key: const Key('second_class_my_team'),
-                label: '团队活动',
-                selected: c.myActivitiesIsTeam,
-                onTap: () => unawaited(c.selectMyActivitiesTeam(true)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(10),
+            ),
             child: Row(
               children: [
-                _FilterChipPill(
-                  label: '全部（${raw.length}）',
-                  selected: _myFilter == null,
-                  onTap: () => setState(() => _myFilter = null),
-                ),
-                for (final status in const [
-                  SecondClassActivityStatus.upcoming,
-                  SecondClassActivityStatus.ongoing,
-                  SecondClassActivityStatus.ended,
-                ]) ...[
-                  const SizedBox(width: 8),
-                  _FilterChipPill(
-                    label: status.label,
-                    selected: _myFilter == status,
-                    onTap: () => setState(() => _myFilter = status),
+                Expanded(
+                  child: _SegmentButton(
+                    key: const Key('second_class_my_personal'),
+                    label: '个人活动',
+                    selected: !c.myActivitiesIsTeam,
+                    onTap: () => unawaited(c.selectMyActivitiesTeam(false)),
                   ),
-                ],
+                ),
+                Expanded(
+                  child: _SegmentButton(
+                    key: const Key('second_class_my_team'),
+                    label: '团队活动',
+                    selected: c.myActivitiesIsTeam,
+                    onTap: () => unawaited(c.selectMyActivitiesTeam(true)),
+                  ),
+                ),
               ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: palette.rowDivider)),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _ChannelUnderlineTab(
+                    label: '全部（${raw.length}）',
+                    selected: _myFilter == null,
+                    onTap: () => setState(() => _myFilter = null),
+                  ),
+                  for (final status in const [
+                    SecondClassActivityStatus.upcoming,
+                    SecondClassActivityStatus.ongoing,
+                    SecondClassActivityStatus.ended,
+                  ]) ...[
+                    const SizedBox(width: 16),
+                    _ChannelUnderlineTab(
+                      label: status.label,
+                      selected: _myFilter == status,
+                      onTap: () => setState(() => _myFilter = status),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -759,9 +1085,26 @@ class _SecondClassPageState extends State<SecondClassPage>
             )
           else ...[
             for (final item in list) ...[
-              _ActivityListCard(
-                activity: item.copyWith(enrolled: true),
-                onTap: () => _openDetail(item.copyWith(enrolled: true)),
+              Builder(
+                builder: (_) {
+                  final enrolledItem = item.copyWith(enrolled: true);
+                  final canAddTimetable =
+                      enrolledItem.statusAt() !=
+                          SecondClassActivityStatus.ended &&
+                      enrolledItem.startDateTime != null &&
+                      enrolledItem.endDateTime != null;
+                  return _ActivityListCard(
+                    activity: enrolledItem,
+                    onTap: () => _openDetail(enrolledItem),
+                    inTimetable: canAddTimetable
+                        ? c.isInTimetable(enrolledItem)
+                        : null,
+                    onToggleTimetable: canAddTimetable
+                        ? () =>
+                              unawaited(_toggleTimetableForActivity(enrolledItem))
+                        : null,
+                  );
+                },
               ),
               const SizedBox(height: 10),
             ],
@@ -867,14 +1210,21 @@ class _SectionCard extends StatelessWidget {
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.value, required this.label});
+  const _StatTile({
+    super.key,
+    required this.value,
+    required this.label,
+    this.onTap,
+  });
+
   final String value;
   final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
@@ -887,8 +1237,29 @@ class _StatTile extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 3),
-        Text(label, style: TextStyle(fontSize: 11, color: palette.labelText)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                color: onTap != null ? palette.accent : palette.labelText,
+              ),
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded, size: 13, color: palette.accent),
+            ],
+          ],
+        ),
       ],
+    );
+    if (onTap == null) return content;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: content,
     );
   }
 }
@@ -1053,26 +1424,38 @@ class _CreditRecordRow extends StatelessWidget {
 }
 
 class _ActivityListCard extends StatelessWidget {
-  const _ActivityListCard({required this.activity, required this.onTap});
+  const _ActivityListCard({
+    required this.activity,
+    required this.onTap,
+    this.inTimetable,
+    this.onToggleTimetable,
+  });
+
   final SecondClassActivity activity;
   final VoidCallback onTap;
+  final bool? inTimetable;
+  final VoidCallback? onToggleTimetable;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final status = activity.statusAt();
-    final badgeColor = activity.enrolled
+    final isEnded = status == SecondClassActivityStatus.ended;
+    final badgeColor = isEnded
+        ? palette.hint
+        : activity.enrolled
         ? palette.success
         : status == SecondClassActivityStatus.enrolling
         ? palette.accent
-        : status == SecondClassActivityStatus.ended
-        ? palette.hint
         : palette.warning;
-    final badgeText = activity.enrolStatusText.isNotEmpty
+    final badgeText = isEnded
+        ? '已结束'
+        : activity.enrolStatusText.isNotEmpty
         ? activity.enrolStatusText
         : activity.enrolled
         ? '已报名'
         : status.label;
+    final longLabel = activity.longTermBadgeLabel;
     return Material(
       color: palette.surface,
       borderRadius: BorderRadius.circular(14),
@@ -1095,7 +1478,7 @@ class _ActivityListCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: palette.titleText,
+                        color: isEnded ? palette.labelText : palette.titleText,
                         height: 1.3,
                       ),
                     ),
@@ -1125,6 +1508,7 @@ class _ActivityListCard extends StatelessWidget {
                   activity.category.isNotEmpty ||
                   activity.levelText.isNotEmpty ||
                   activity.creditsText.isNotEmpty ||
+                  longLabel != null ||
                   (activity.enrolledCount ?? 0) > 0) ...[
                 const SizedBox(height: 6),
                 Wrap(
@@ -1137,10 +1521,12 @@ class _ActivityListCard extends StatelessWidget {
                         kSecondClassCategories.contains(activity.category)
                             ? '${activity.category}育'
                             : activity.category,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFFFF6B35),
+                          color: isEnded
+                              ? palette.hint
+                              : const Color(0xFFFF6B35),
                         ),
                       ),
                     if (activity.levelText.isNotEmpty)
@@ -1149,7 +1535,7 @@ class _ActivityListCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: palette.accent,
+                          color: isEnded ? palette.hint : palette.accent,
                         ),
                       ),
                     if (activity.creditsText.isNotEmpty)
@@ -1158,7 +1544,22 @@ class _ActivityListCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: palette.success,
+                          color: isEnded ? palette.hint : palette.success,
+                        ),
+                      ),
+                    if (longLabel != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.pageBg,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          longLabel,
+                          style: TextStyle(fontSize: 10, color: palette.hint),
                         ),
                       ),
                     if ((activity.enrolledCount ?? 0) > 0)
@@ -1211,25 +1612,218 @@ class _ActivityListCard extends StatelessWidget {
                   ],
                 ),
               ],
-              if (activity.startTime.isNotEmpty || activity.endTime.isNotEmpty) ...[
+              if (activity.startTime.isNotEmpty ||
+                  activity.endTime.isNotEmpty ||
+                  onToggleTimetable != null) ...[
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    Icon(Icons.schedule_rounded, size: 14, color: palette.hint),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        '${activity.startTime.isEmpty ? "待定" : activity.startTime} ～ '
-                        '${activity.endTime.isEmpty ? "待定" : activity.endTime}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: palette.hint),
+                    if (activity.startTime.isNotEmpty ||
+                        activity.endTime.isNotEmpty) ...[
+                      Icon(
+                        Icons.schedule_rounded,
+                        size: 14,
+                        color: palette.hint,
                       ),
-                    ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          '${activity.startTime.isEmpty ? "待定" : activity.startTime} ～ '
+                          '${activity.endTime.isEmpty ? "待定" : activity.endTime}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: palette.hint),
+                        ),
+                      ),
+                    ] else
+                      const Spacer(),
+                    if (onToggleTimetable != null && inTimetable != null) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        key: Key('second_class_card_timetable_${activity.id}'),
+                        onTap: onToggleTimetable,
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: inTimetable!
+                                ? palette.accent.withValues(alpha: 0.14)
+                                : palette.pageBg,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                inTimetable!
+                                    ? Icons.event_available_rounded
+                                    : Icons.add_rounded,
+                                size: 12,
+                                color: inTimetable!
+                                    ? palette.accent
+                                    : palette.labelText,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                inTimetable! ? '已在课表' : '加课表',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: inTimetable!
+                                      ? palette.accent
+                                      : palette.labelText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelUnderlineTab extends StatelessWidget {
+  const _ChannelUnderlineTab({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.only(top: 6, bottom: 8),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? palette.accent : Colors.transparent,
+              width: 2.5,
+            ),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            color: selected ? palette.accent : palette.labelText,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactToolButton extends StatelessWidget {
+  const _CompactToolButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    this.trailingIcon,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData? trailingIcon;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final fg = active ? palette.accent : palette.labelText;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active
+              ? palette.accent.withValues(alpha: 0.14)
+              : palette.surface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 4),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 84),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  color: fg,
+                ),
+              ),
+            ),
+            if (trailingIcon != null) ...[
+              const SizedBox(width: 2),
+              Icon(trailingIcon, size: 15, color: fg),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentButton extends StatelessWidget {
+  const _SegmentButton({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? palette.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? Colors.white : palette.labelText,
           ),
         ),
       ),

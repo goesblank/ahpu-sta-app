@@ -23,6 +23,8 @@ class SecondClassController extends ChangeNotifier {
     Future<void> Function(List<SecondClassActivity> list)? saveMyActivities,
     Future<bool> Function()? readSyncToTimetable,
     Future<void> Function(bool enabled)? saveSyncToTimetable,
+    Future<SecondClassSyncPrefs> Function()? readSyncPrefs,
+    Future<void> Function(SecondClassSyncPrefs prefs)? saveSyncPrefs,
     Future<void> Function()? clearStore,
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
@@ -49,10 +51,10 @@ class SecondClassController extends ChangeNotifier {
        _saveOverview = saveOverview ?? SecondClassStore.saveOverview,
        _readMyActivities = readMyActivities ?? SecondClassStore.readMyActivities,
        _saveMyActivities = saveMyActivities ?? SecondClassStore.saveMyActivities,
-       _readSyncToTimetable =
-           readSyncToTimetable ?? SecondClassStore.readSyncToTimetable,
-       _saveSyncToTimetable =
-           saveSyncToTimetable ?? SecondClassStore.saveSyncToTimetable,
+       _readSyncToTimetable = readSyncToTimetable,
+       _saveSyncToTimetable = saveSyncToTimetable,
+       _readSyncPrefs = readSyncPrefs ?? SecondClassStore.readSyncPrefs,
+       _saveSyncPrefs = saveSyncPrefs ?? SecondClassStore.saveSyncPrefs,
        _clearStore = clearStore ?? SecondClassStore.clear,
        _fetchOverview = fetchOverview ?? SecondClassApi.fetchOverview,
        _fetchSquare = fetchSquare ?? _defaultFetchSquare,
@@ -77,6 +79,8 @@ class SecondClassController extends ChangeNotifier {
     Future<void> Function(List<SecondClassActivity> list)? saveMyActivities,
     Future<bool> Function()? readSyncToTimetable,
     Future<void> Function(bool enabled)? saveSyncToTimetable,
+    Future<SecondClassSyncPrefs> Function()? readSyncPrefs,
+    Future<void> Function(SecondClassSyncPrefs prefs)? saveSyncPrefs,
     Future<void> Function()? clearStore,
     Future<SecondClassOverview> Function()? fetchOverview,
     Future<List<SecondClassActivity>> Function({int pageIndex, String type})?
@@ -104,8 +108,16 @@ class SecondClassController extends ChangeNotifier {
     saveOverview: saveOverview ?? (_) async {},
     readMyActivities: readMyActivities ?? () async => const [],
     saveMyActivities: saveMyActivities ?? (_) async {},
-    readSyncToTimetable: readSyncToTimetable ?? () async => false,
-    saveSyncToTimetable: saveSyncToTimetable ?? (_) async {},
+    readSyncToTimetable: readSyncToTimetable,
+    saveSyncToTimetable: saveSyncToTimetable,
+    readSyncPrefs:
+        readSyncPrefs ??
+        () async => SecondClassSyncPrefs(
+          syncToTimetable: readSyncToTimetable != null
+              ? await readSyncToTimetable()
+              : false,
+        ),
+    saveSyncPrefs: saveSyncPrefs ?? (_) async {},
     clearStore: clearStore ?? () async {},
     fetchOverview: fetchOverview,
     fetchSquare: fetchSquare,
@@ -172,8 +184,10 @@ class SecondClassController extends ChangeNotifier {
   final Future<void> Function(SecondClassOverview overview) _saveOverview;
   final Future<List<SecondClassActivity>> Function() _readMyActivities;
   final Future<void> Function(List<SecondClassActivity> list) _saveMyActivities;
-  final Future<bool> Function() _readSyncToTimetable;
-  final Future<void> Function(bool enabled) _saveSyncToTimetable;
+  final Future<bool> Function()? _readSyncToTimetable;
+  final Future<void> Function(bool enabled)? _saveSyncToTimetable;
+  final Future<SecondClassSyncPrefs> Function() _readSyncPrefs;
+  final Future<void> Function(SecondClassSyncPrefs prefs) _saveSyncPrefs;
   final Future<void> Function() _clearStore;
   final Future<SecondClassOverview> Function() _fetchOverview;
   final Future<List<SecondClassActivity>> Function({int pageIndex, String type})
@@ -203,8 +217,11 @@ class SecondClassController extends ChangeNotifier {
   SecondClassChannel _squareChannel = SecondClassChannel.latest;
   String? _selectedTopicValue;
   List<SecondClassActivity> _myActivities = const [];
+  List<SecondClassActivity> _personalActivities = const [];
   bool _myActivitiesIsTeam = false;
   bool _syncToTimetable = false;
+  List<SecondClassActivity> _manualIncluded = const [];
+  Set<String> _manualExcludedIds = const <String>{};
   List<SecondClassActivity>? _searchResults;
   String _searchKeyword = '';
   int _squarePage = 0;
@@ -249,6 +266,8 @@ class SecondClassController extends ChangeNotifier {
   List<SecondClassActivity> get myActivities => _myActivities;
   bool get myActivitiesIsTeam => _myActivitiesIsTeam;
   bool get syncToTimetable => _syncToTimetable;
+  List<SecondClassActivity> get manualIncludedActivities => _manualIncluded;
+  Set<String> get manualExcludedIds => _manualExcludedIds;
   String get searchKeyword => _searchKeyword;
   bool get isSearching => _searching;
   bool get hasActiveSearch => _searchKeyword.trim().isNotEmpty;
@@ -263,22 +282,75 @@ class SecondClassController extends ChangeNotifier {
   bool get portalBound => _portalBound;
   String? get error => _error;
 
-  /// 将已报名且尚未结束的第二课堂活动转换成课表日程条目。
+  /// 已报名且未结束的单场定时个人活动（同日且时长 ≤ 6 小时，可安全自动落格）。
+  List<SecondClassActivity> get timedUpcomingActivities {
+    final clock = _now();
+    return List.unmodifiable([
+      for (final item in _personalActivities)
+        if (_isUpcomingValid(item, clock) && !item.isLongTerm) item,
+    ]);
+  }
+
+  /// 已报名且未结束的跨天或长时段（> 6 小时）个人活动；自动同步默认跳过以免撑爆课表网格。
+  List<SecondClassActivity> get longTermUpcomingActivities {
+    final clock = _now();
+    return List.unmodifiable([
+      for (final item in _personalActivities)
+        if (_isUpcomingValid(item, clock) && item.isLongTerm) item,
+    ]);
+  }
+
+  /// 手动加入课表且尚未结束的活动数量。
+  int get manualIncludedCount {
+    final clock = _now();
+    return _manualIncluded.where((a) => _isUpcomingValid(a, clock)).length;
+  }
+
+  /// 当前活动是否已纳入课表同步（自动同步命中或用户单条手动加入）。
+  bool isInTimetable(SecondClassActivity activity) {
+    final clock = _now();
+    if (activity.id.isEmpty || !_isUpcomingValid(activity, clock)) return false;
+    if (_manualExcludedIds.contains(activity.id)) return false;
+    if (_manualIncluded.any((a) => a.id == activity.id)) return true;
+    if (!_syncToTimetable || activity.isLongTerm) return false;
+    return _personalActivities.any((a) => a.id == activity.id);
+  }
+
+  static bool _isUpcomingValid(SecondClassActivity item, DateTime clock) {
+    final start = item.startDateTime;
+    final end = item.endDateTime;
+    return start != null &&
+        end != null &&
+        end.isAfter(start) &&
+        end.isAfter(clock);
+  }
+
+  /// 将可同步的第二课堂活动（开启自动同步时的单场定时活动 + 手动单条加入的活动）转换成课表日程条目。
   List<PuCalendarEntry> get upcomingCalendarEntries {
     final clock = _now();
+    final seen = <String>{};
     final entries = <PuCalendarEntry>[];
-    for (final item in _myActivities) {
-      final start = parseSecondClassDateTime(item.startTime);
-      final end = parseSecondClassDateTime(item.endTime);
-      if (start == null || end == null || !end.isAfter(start)) continue;
-      if (!end.isAfter(clock)) continue;
+    void addActivity(SecondClassActivity item) {
+      if (item.id.isEmpty || !seen.add(item.id)) return;
+      if (!_isUpcomingValid(item, clock)) return;
       entries.add((
         id: item.stableCalendarId,
         title: item.name,
         address: item.location,
-        start: start,
-        end: end,
+        start: item.startDateTime!,
+        end: item.endDateTime!,
       ));
+    }
+
+    if (_syncToTimetable) {
+      for (final item in _personalActivities) {
+        if (item.isLongTerm || _manualExcludedIds.contains(item.id)) continue;
+        addActivity(item);
+      }
+    }
+    for (final item in _manualIncluded) {
+      if (_manualExcludedIds.contains(item.id)) continue;
+      addActivity(item);
     }
     return List.unmodifiable(entries);
   }
@@ -293,7 +365,7 @@ class SecondClassController extends ChangeNotifier {
     if (revision != _bindingRevision) return;
     _portalBound = bound;
     notifyListeners();
-    if (bound && _syncToTimetable && _myActivities.isNotEmpty) {
+    if (bound && upcomingCalendarEntries.isNotEmpty) {
       unawaited(applyPuCalendarEntries?.call(upcomingCalendarEntries));
     }
   }
@@ -303,34 +375,55 @@ class SecondClassController extends ChangeNotifier {
   Future<void> _loadLocal() async {
     final overview = await _readOverview();
     final mine = await _readMyActivities();
-    final syncEnabled = await _readSyncToTimetable();
+    final prefs = await _readSyncPrefs();
+    final syncEnabled = _readSyncToTimetable != null
+        ? await _readSyncToTimetable()
+        : prefs.syncToTimetable;
     _overview = overview;
     _myActivities = List.unmodifiable(mine);
+    _personalActivities = List.unmodifiable(mine);
     _syncToTimetable = syncEnabled;
+    _manualIncluded = List.unmodifiable(prefs.manualIncluded);
+    _manualExcludedIds = Set.unmodifiable(prefs.manualExcludedIds);
     _lastSyncedAt = overview?.fetchedAt;
     notifyListeners();
   }
 
+  Future<void> _persistSyncPrefs() {
+    final snapshot = SecondClassSyncPrefs(
+      syncToTimetable: _syncToTimetable,
+      manualIncluded: _manualIncluded,
+      manualExcludedIds: _manualExcludedIds,
+    );
+    return _enqueueWrite(() async {
+      await _saveSyncPrefs(snapshot);
+      await _saveSyncToTimetable?.call(snapshot.syncToTimetable);
+    });
+  }
+
   /// 开关「同步二课活动至课表日程」（默认关闭）。
   ///
-  /// 开启后立即把已报名的未结束个人活动推送至课表；关闭后立即清理课表中的二课日程。
+  /// 开启后自动将已报名且时长 ≤ 6 小时的单场个人活动推送至课表（自动跳过长期活动）；
+  /// 关闭后停止自动同步，仅保留用户单条手动加入的活动（若无则清空课表二课日程）。
   Future<void> setSyncToTimetable(bool enabled) async {
     await _ensureLocalLoaded();
     _syncToTimetable = enabled;
     notifyListeners();
-    await _enqueueWrite(() => _saveSyncToTimetable(enabled));
+    await _persistSyncPrefs();
     if (!enabled) {
-      await applyPuCalendarEntries?.call(const []);
+      await applyPuCalendarEntries?.call(upcomingCalendarEntries);
       return;
     }
     if (!_portalBound) return;
-    if (_myActivities.isEmpty || _myActivitiesIsTeam) {
+    if (_personalActivities.isEmpty) {
       try {
         final mine = await _fetchMyActivities(pageIndex: 0, isTeam: false);
-        _myActivitiesIsTeam = false;
-        _myActivities = List.unmodifiable(mine);
-        _myPage = 0;
-        _myHasMore = mine.length >= 10;
+        _personalActivities = List.unmodifiable(mine);
+        if (!_myActivitiesIsTeam) {
+          _myActivities = _personalActivities;
+          _myPage = 0;
+          _myHasMore = mine.length >= 10;
+        }
         await _enqueueWrite(() => _saveMyActivities(mine));
         notifyListeners();
       } catch (error, stackTrace) {
@@ -342,6 +435,47 @@ class SecondClassController extends ChangeNotifier {
       }
     }
     await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+  }
+
+  /// 手动将单个活动加入或移出课表日程（独立于全局自动同步开关）。
+  ///
+  /// 返回切换后该活动是否位于课表中。
+  Future<bool> toggleTimetableActivity(SecondClassActivity activity) async {
+    await _ensureLocalLoaded();
+    final clock = _now();
+    if (activity.id.isEmpty || !_isUpcomingValid(activity, clock)) {
+      return false;
+    }
+    final currentlyIn = isInTimetable(activity);
+    final nextIncluded = [
+      for (final a in _manualIncluded)
+        if (a.id != activity.id) a,
+    ];
+    final nextExcluded = {..._manualExcludedIds};
+    if (currentlyIn) {
+      final coveredByAuto =
+          _syncToTimetable &&
+          !activity.isLongTerm &&
+          _personalActivities.any((a) => a.id == activity.id);
+      if (coveredByAuto) {
+        nextExcluded.add(activity.id);
+      }
+    } else {
+      nextExcluded.remove(activity.id);
+      final coveredByAuto =
+          _syncToTimetable &&
+          !activity.isLongTerm &&
+          _personalActivities.any((a) => a.id == activity.id);
+      if (!coveredByAuto) {
+        nextIncluded.add(activity);
+      }
+    }
+    _manualIncluded = List.unmodifiable(nextIncluded);
+    _manualExcludedIds = Set.unmodifiable(nextExcluded);
+    notifyListeners();
+    await _persistSyncPrefs();
+    await applyPuCalendarEntries?.call(upcomingCalendarEntries);
+    return !currentlyIn;
   }
 
   /// 门户绑定或解绑时的统一通知回调。
@@ -356,8 +490,11 @@ class SecondClassController extends ChangeNotifier {
       _squareChannel = SecondClassChannel.latest;
       _selectedTopicValue = null;
       _myActivities = const [];
+      _personalActivities = const [];
       _myActivitiesIsTeam = false;
       _syncToTimetable = false;
+      _manualIncluded = const [];
+      _manualExcludedIds = const <String>{};
       _myPage = 0;
       _myHasMore = false;
       _searchResults = null;
@@ -379,13 +516,16 @@ class SecondClassController extends ChangeNotifier {
     bool automatic = false,
   }) async {
     await ensureStarted();
-    if (!_syncToTimetable) {
+    if (!_syncToTimetable && _manualIncluded.isEmpty) {
       SilentRefresh.skipCurrent(reason: 'sync_disabled');
       return null;
     }
     if (!_portalBound) {
       SilentRefresh.skipCurrent(reason: 'unbound');
       return null;
+    }
+    if (!_syncToTimetable) {
+      return upcomingCalendarEntries;
     }
     final last = _lastSyncedAt;
     if (automatic &&
@@ -512,6 +652,9 @@ class SecondClassController extends ChangeNotifier {
           _squarePage = squarePage;
           _squareHasMore = squareHasMore;
           _myActivities = List.unmodifiable(mine);
+          if (!_myActivitiesIsTeam) {
+            _personalActivities = _myActivities;
+          }
           _myPage = 0;
           _myHasMore = myHasMore;
           _lastSyncedAt = _now();
@@ -521,7 +664,7 @@ class SecondClassController extends ChangeNotifier {
               await _saveMyActivities(mine);
             }
           });
-          if (_syncToTimetable && !_myActivitiesIsTeam) {
+          if (_syncToTimetable || _manualIncluded.isNotEmpty) {
             await applyPuCalendarEntries?.call(upcomingCalendarEntries);
           }
         },
@@ -738,8 +881,9 @@ class SecondClassController extends ChangeNotifier {
       _myPage = 0;
       _myHasMore = list.length >= 10;
       if (!isTeam) {
+        _personalActivities = _myActivities;
         await _enqueueWrite(() => _saveMyActivities(list));
-        if (_syncToTimetable) {
+        if (_syncToTimetable || _manualIncluded.isNotEmpty) {
           await applyPuCalendarEntries?.call(upcomingCalendarEntries);
         }
       }
@@ -785,6 +929,9 @@ class SecondClassController extends ChangeNotifier {
             if (item.id.isEmpty || seen.add(item.id)) item,
         ];
         _myActivities = List.unmodifiable(merged);
+        if (!_myActivitiesIsTeam) {
+          _personalActivities = _myActivities;
+        }
         _myPage = nextPage;
         _myHasMore = more.length >= 10;
       }
@@ -875,8 +1022,8 @@ class SecondClassController extends ChangeNotifier {
           : activity.enrolledCount! + 1,
     );
     _patchActivityLocally(updated, addToMine: true);
-    await _enqueueWrite(() => _saveMyActivities(_myActivities));
-    if (_syncToTimetable) {
+    await _enqueueWrite(() => _saveMyActivities(_personalActivities));
+    if (_syncToTimetable || _manualIncluded.isNotEmpty) {
       await applyPuCalendarEntries?.call(upcomingCalendarEntries);
     }
     return statusText;
@@ -892,9 +1039,23 @@ class SecondClassController extends ChangeNotifier {
           ? null
           : (activity.enrolledCount! > 0 ? activity.enrolledCount! - 1 : 0),
     );
+    final hadManual =
+        _manualIncluded.any((a) => a.id == activity.id) ||
+        _manualExcludedIds.contains(activity.id);
+    if (hadManual) {
+      _manualIncluded = List.unmodifiable(
+        _manualIncluded.where((a) => a.id != activity.id),
+      );
+      _manualExcludedIds = Set.unmodifiable(
+        _manualExcludedIds.where((id) => id != activity.id),
+      );
+    }
     _patchActivityLocally(updated, removeFromMine: true);
-    await _enqueueWrite(() => _saveMyActivities(_myActivities));
-    if (_syncToTimetable) {
+    await _enqueueWrite(() => _saveMyActivities(_personalActivities));
+    if (hadManual) {
+      await _persistSyncPrefs();
+    }
+    if (_syncToTimetable || hadManual) {
       await applyPuCalendarEntries?.call(upcomingCalendarEntries);
     }
     return msg;
@@ -924,16 +1085,32 @@ class SecondClassController extends ChangeNotifier {
       _searchResults = replaceIn(_searchResults!);
     }
     if (removeFromMine) {
-      _myActivities = List.unmodifiable(
-        _myActivities.where((item) => item.id != updated.id),
+      _personalActivities = List.unmodifiable(
+        _personalActivities.where((item) => item.id != updated.id),
       );
+      if (!_myActivitiesIsTeam) {
+        _myActivities = _personalActivities;
+      } else {
+        _myActivities = List.unmodifiable(
+          _myActivities.where((item) => item.id != updated.id),
+        );
+      }
     } else if (addToMine) {
-      final exists = _myActivities.any((item) => item.id == updated.id);
-      _myActivities = exists
-          ? replaceIn(_myActivities)
-          : List.unmodifiable([updated, ..._myActivities]);
+      final existsPersonal = _personalActivities.any(
+        (item) => item.id == updated.id,
+      );
+      _personalActivities = existsPersonal
+          ? replaceIn(_personalActivities)
+          : List.unmodifiable([updated, ..._personalActivities]);
+      if (!_myActivitiesIsTeam) {
+        _myActivities = _personalActivities;
+      }
     } else {
+      _personalActivities = replaceIn(_personalActivities);
       _myActivities = replaceIn(_myActivities);
+    }
+    if (_manualIncluded.any((item) => item.id == updated.id)) {
+      _manualIncluded = replaceIn(_manualIncluded);
     }
     notifyListeners();
   }

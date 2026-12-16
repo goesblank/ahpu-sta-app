@@ -14,6 +14,7 @@ import 'package:ahpu_campus_app/mini_apps/second_class/second_class_controller.d
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_detail_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_models.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_page.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_store.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_study_card.dart';
 import 'package:ahpu_campus_app/mini_apps/timetable/timetable_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/timetable/timetable_schedule_event.dart';
@@ -746,6 +747,79 @@ void main() {
         containsAll(['square:1:0', 'topic:v1:1', 'mine:true:0']),
       );
     });
+
+    test('长跨度活动自动同步默认跳过，单活动手动加入/移出课表精确生效', () async {
+      final pushed = <List<PuCalendarEntry>>[];
+      final prevApply = applyPuCalendarEntries;
+      applyPuCalendarEntries = (entries) async => pushed.add(entries);
+      addTearDown(() => applyPuCalendarEntries = prevApply);
+
+      SecondClassSyncPrefs? savedPrefs;
+      const shortAct = SecondClassActivity(
+        id: 'ac_short',
+        name: '人工智能专题讲座',
+        location: '学术报告厅',
+        startTime: '2030-12-20 14:00:00',
+        endTime: '2030-12-20 16:00:00',
+      );
+      const longAct = SecondClassActivity(
+        id: 'ac_long',
+        name: '共享书香，爱心传递',
+        location: '图书馆',
+        startTime: '2030-09-13 16:14:00',
+        endTime: '2030-12-31 16:14:00',
+      );
+      expect(shortAct.isLongTerm, isFalse);
+      expect(shortAct.longTermBadgeLabel, isNull);
+      expect(longAct.isLongTerm, isTrue);
+      expect(longAct.spanDays, 110);
+      expect(longAct.longTermBadgeLabel, '长期 · 共 110 天');
+
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        saveSyncPrefs: (prefs) async => savedPrefs = prefs,
+        fetchOverview: () async => SecondClassOverview(
+          profile: const SecondClassProfile(),
+          credits: SecondClassCreditSummary.fromItems(const []),
+          weekActivities: [shortAct, longAct],
+          notices: const [],
+          fetchedAt: DateTime(2030, 12, 15, 10, 0),
+        ),
+        fetchSquare: ({pageIndex = 0, type = '0'}) async => [shortAct, longAct],
+        fetchMyActivities: ({pageIndex = 0, isTeam = false}) async =>
+            isTeam ? const [] : [shortAct, longAct],
+        now: () => DateTime(2030, 12, 15, 12, 0),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.refresh(userInitiated: true);
+      expect(controller.timedUpcomingActivities.map((a) => a.id), ['ac_short']);
+      expect(controller.longTermUpcomingActivities.map((a) => a.id), ['ac_long']);
+
+      // 默认关闭全局自动同步时，可单独手动加入某一场活动。
+      expect(await controller.toggleTimetableActivity(shortAct), isTrue);
+      expect(controller.isInTimetable(shortAct), isTrue);
+      expect(controller.manualIncludedCount, 1);
+      expect(pushed.last.map((e) => e.title), ['人工智能专题讲座']);
+      expect(savedPrefs?.manualIncluded.map((a) => a.id), ['ac_short']);
+
+      // 开启全局自动同步后：仅同步短时活动，自动跳过 110 天长期活动。
+      await controller.setSyncToTimetable(true);
+      expect(controller.upcomingCalendarEntries.map((e) => e.title), [
+        '人工智能专题讲座',
+      ]);
+
+      // 手动移出自动同步命中的短时活动：记入屏蔽名单并从课表移除。
+      expect(await controller.toggleTimetableActivity(shortAct), isFalse);
+      expect(controller.isInTimetable(shortAct), isFalse);
+      expect(controller.upcomingCalendarEntries, isEmpty);
+      expect(savedPrefs?.manualExcludedIds, contains('ac_short'));
+
+      // 用户确需单独加入长期活动时，允许写入队列（由课表底层硬底线退居表头圆点）。
+      expect(await controller.toggleTimetableActivity(longAct), isTrue);
+      expect(controller.isInTimetable(longAct), isTrue);
+      expect(pushed.last.map((e) => e.title), ['共享书香，爱心传递']);
+    });
   });
 
   group('SecondClass 原生 UI 交互与窄屏冒烟', () {
@@ -910,6 +984,133 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('第二课堂学分'), findsOneWidget);
       expect(find.textContaining('绑定统一门户'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('活动广场分类弹层、隐藏已结束、组织弹层与我的活动往期状态修正（320px 无溢出）', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 760);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const openAct = SecondClassActivity(
+        id: 'ac_open',
+        name: '机器人前沿公开课',
+        category: '智',
+        organizer: '人工智能学院',
+        startTime: '2030-12-22 14:00:00',
+        endTime: '2030-12-22 16:00:00',
+      );
+      const endedAct = SecondClassActivity(
+        id: 'ac_ended',
+        name: '往期消防安全演练',
+        category: '德',
+        organizer: '保卫处',
+        startTime: '2025-10-10 14:00:00',
+        endTime: '2025-10-10 16:00:00',
+      );
+      const longAct = SecondClassActivity(
+        id: 'ac_long_ui',
+        name: '共享书香打卡计划',
+        category: '美',
+        startTime: '2030-09-13 16:00:00',
+        endTime: '2030-12-31 16:00:00',
+      );
+      final overview = SecondClassOverview(
+        profile: const SecondClassProfile(
+          major: '机械工程',
+          orgs: [
+            SecondClassOrg(
+              id: 'o1',
+              name: '青年志愿者协会',
+              category: '志愿公益',
+              isManager: true,
+            ),
+          ],
+        ),
+        credits: SecondClassCreditSummary.fromItems(const []),
+        weekActivities: [openAct, endedAct],
+        notices: const [
+          SecondClassNotice(
+            id: 'n1',
+            title: '2025 学分认定公告',
+            publisher: '校团委',
+            publishedAt: '2025-09-01',
+          ),
+        ],
+        weekActivityCount: 148,
+        weekEnrolCount: 5906,
+        fetchedAt: DateTime(2030, 12, 15, 10, 0),
+      );
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        readOverview: () async => overview,
+        fetchOverview: () async => overview,
+        fetchTopics: () async => const [
+          SecondClassTopic(value: 'k1', label: '团学活动'),
+          SecondClassTopic(value: 'k2', label: '志愿服务'),
+        ],
+        fetchSquare: ({pageIndex = 0, type = '0'}) async => [
+          openAct,
+          endedAct,
+          longAct,
+        ],
+        fetchByTopic: (kcnr, {page = 1}) async => [openAct],
+        fetchMyActivities: ({pageIndex = 0, isTeam = false}) async => [
+          endedAct,
+          longAct,
+        ],
+        now: () => DateTime(2030, 12, 15, 12, 0),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appDarkTheme(),
+          home: SecondClassPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 学分总览：点击「加入组织」弹出组织列表；系统通知可展开。
+      await tester.tap(find.byKey(const Key('second_class_third_stat_tile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('second_class_orgs_sheet')), findsOneWidget);
+      expect(find.text('青年志愿者协会'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('second_class_notices_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('校团委'), findsOneWidget);
+
+      // 2. 活动广场：默认「最新活动」、支持隐藏已结束与弹层选分类。
+      await tester.tap(find.text('活动广场'));
+      await tester.pumpAndSettle();
+      expect(controller.squareChannel, SecondClassChannel.latest);
+      expect(find.text('机器人前沿公开课'), findsOneWidget);
+      expect(find.text('往期消防安全演练'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('second_class_hide_ended_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('往期消防安全演练'), findsNothing);
+      expect(find.text('机器人前沿公开课'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('second_class_topic_picker')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('second_class_topic_sheet')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('second_class_topic_k2')));
+      await tester.pumpAndSettle();
+      expect(controller.selectedTopicValue, 'k2');
+
+      // 3. 我的活动：往期活动显示「已结束」而非绿色「已报名」，长期活动带时长标签。
+      await tester.tap(find.text('我的活动'));
+      await tester.pumpAndSettle();
+      expect(find.text('往期消防安全演练'), findsOneWidget);
+      expect(find.text('已报名'), findsNothing);
+      expect(find.text('长期 · 共 110 天'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
