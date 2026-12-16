@@ -962,7 +962,7 @@ class _SecondClassPageState extends State<SecondClassPage>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '定向补齐：仅看「${_squareCategoryFilter}育」活动',
+                        '定向补齐：仅看「$_squareCategoryFilter育」活动',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1617,7 +1617,7 @@ class _GraduationWarningCard extends StatelessWidget {
                     for (final cat in report.zeroCategories)
                       _GapActionChip(
                         key: Key('second_class_gap_action_$cat'),
-                        label: '${cat}育 0 学时 · 找活动 ›',
+                        label: '$cat育 0 学时 · 找活动 ›',
                         color: palette.accent,
                         onTap: () => onTapGapCategory(cat),
                       ),
@@ -1835,7 +1835,7 @@ class _GraduationTargetSheetState extends State<_GraduationTargetSheet> {
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: '${cat}育下限',
+                      labelText: '$cat育下限',
                       hintText: '不限',
                       filled: true,
                       fillColor: palette.surface,

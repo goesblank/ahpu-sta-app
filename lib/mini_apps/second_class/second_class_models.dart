@@ -1115,7 +1115,7 @@ String _buildGapDetail({
         .join('、');
     parts.add('分项缺口：$gapText');
   } else if (zeroCats.isNotEmpty && progress >= 0.4) {
-    parts.add('${zeroCats.map((c) => '${c}育').join('、')}暂为 0 学时，建议均衡修读');
+    parts.add('${zeroCats.map((c) => '$c育').join('、')}暂为 0 学时，建议均衡修读');
   }
   return parts.join('；');
 }
