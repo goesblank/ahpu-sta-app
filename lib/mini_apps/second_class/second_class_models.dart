@@ -475,6 +475,20 @@ class SecondClassActivity {
     this.collected = false,
     this.enrolStatusText = '',
     this.needsApproval = false,
+    this.creditTiers = const [],
+    this.activityForm = '',
+    this.courseTypeText = '',
+    this.campus = '',
+    this.contactPhone = '',
+    this.signInLimit,
+    this.expectedOutcome = '',
+    this.requiredPoints = '',
+    this.advisors = const [],
+    this.initiators = const [],
+    this.orgCode = '',
+    this.activityFormCode,
+    this.starRating = 0,
+    this.canEvaluate = false,
   });
 
   factory SecondClassActivity.fromJson(Map<String, dynamic> json) {
@@ -531,6 +545,34 @@ class SecondClassActivity {
             bmclinfo.any(
               (item) => item is Map && '${item['clly'] ?? ''}' == '0',
             ));
+    final rawTiers = json['creditTiers'] ?? json['credit'];
+    final creditTiers = <SecondClassCreditTier>[
+      if (rawTiers is List)
+        for (final entry in rawTiers)
+          if (entry is Map)
+            SecondClassCreditTier.fromJson(Map<String, dynamic>.from(entry)),
+    ];
+    List<String> parsePeople(Object? raw) {
+      if (raw is! List) return const [];
+      final out = <String>[];
+      for (final item in raw) {
+        final text = item is Map
+            ? _firstNonEmpty(Map<String, dynamic>.from(item), const [
+                'NAME',
+                'name',
+                'XM',
+                'xm',
+              ])
+            : '$item'.trim();
+        if (text.isNotEmpty && text != 'null' && !out.contains(text)) {
+          out.add(text);
+        }
+      }
+      return out;
+    }
+
+    final advisors = parsePeople(json['advisors'] ?? json['zdls']);
+    final initiators = parsePeople(json['initiators'] ?? json['fqr']);
     return SecondClassActivity(
       id: id,
       name: name.isEmpty ? '未命名活动' : name,
@@ -648,6 +690,42 @@ class SecondClassActivity {
       enrolStatusText: effectiveEnrolState,
       needsApproval: json['needsApproval'] == true ||
           '${json['BMSP'] ?? json['bmsp'] ?? ''}' == '0',
+      creditTiers: creditTiers,
+      activityForm: _firstNonEmpty(
+        json,
+        const ['activityForm', 'HDXSMC', 'hdxsmc'],
+      ),
+      courseTypeText: _firstNonEmpty(
+        json,
+        const ['courseTypeText', 'HDLX', 'hdlx'],
+      ),
+      campus: _firstNonEmpty(json, const ['campus', 'XQ', 'xq']),
+      contactPhone: _firstNonEmpty(
+        json,
+        const ['contactPhone', 'LXDH', 'lxdh'],
+      ),
+      signInLimit: _parseInt(
+        json['signInLimit'] ?? json['QDNUM'] ?? json['qdnum'],
+      ),
+      expectedOutcome: _firstNonEmpty(
+        json,
+        const ['expectedOutcome', 'YJCG', 'yjcg'],
+      ),
+      requiredPoints: _firstNonEmpty(
+        json,
+        const ['requiredPoints', 'JFXZ', 'jfxz'],
+      ),
+      advisors: advisors,
+      initiators: initiators,
+      orgCode: _firstNonEmpty(
+        json,
+        const ['orgCode', 'SQDW', 'sqdw', 'zzbh', 'ZZBH'],
+      ),
+      activityFormCode: _parseInt(
+        json['activityFormCode'] ?? json['HDXS'] ?? json['hdxs'],
+      ),
+      starRating: _parseDouble(json['starRating'] ?? json['star']) ?? 0,
+      canEvaluate: json['canEvaluate'] == true,
     );
   }
 
@@ -677,6 +755,58 @@ class SecondClassActivity {
   final bool collected;
   final String enrolStatusText;
   final bool needsApproval;
+
+  /// 多重学时认定档位（来自 `getActivity` 的 `data.credit`）。
+  final List<SecondClassCreditTier> creditTiers;
+  final String activityForm;
+  final String courseTypeText;
+  final String campus;
+  final String contactPhone;
+
+  /// 签到次数要求（`0` 表示无限制，`null` 表示接口未返回）。
+  final int? signInLimit;
+  final String expectedOutcome;
+  final String requiredPoints;
+  final List<String> advisors;
+  final List<String> initiators;
+  final String orgCode;
+  final int? activityFormCode;
+
+  /// 活动当前评价星级（满分 10 分，0 表示暂无评分）。
+  final double starRating;
+
+  /// 当前用户是否已报名通过并具备评价资格（对齐官方 `SPZTM == '1'` 规则）。
+  final bool canEvaluate;
+
+  /// 官方规则：`HDXS != 0` 时展示成绩公示入口（字段缺失时默认展示）。
+  bool get showGradePublicity => activityFormCode == null || activityFormCode != 0;
+
+  /// 顶部标签使用的学时认定摘要：多档时标明档数与最高学时，单档时拆明基础/发展学时。
+  String get creditSummaryBadge {
+    if (creditTiers.length > 1) {
+      var maxHours = 0.0;
+      for (final tier in creditTiers) {
+        if (tier.totalHours > maxHours) maxHours = tier.totalHours;
+      }
+      if (maxHours > 0) {
+        return '${creditTiers.length} 档认定 · 最高 ${formatSecondClassHours(maxHours)} 学时';
+      }
+      return '${creditTiers.length} 档认定';
+    }
+    if (creditTiers.length == 1) {
+      final t = creditTiers.first;
+      if (t.baseHours > 0 && t.developmentHours > 0) {
+        return '基础 ${formatSecondClassHours(t.baseHours)} + 发展 ${formatSecondClassHours(t.developmentHours)} 学时';
+      }
+      if (t.developmentHours > 0) {
+        return '发展 ${formatSecondClassHours(t.developmentHours)} 学时';
+      }
+      if (t.baseHours > 0) {
+        return '基础 ${formatSecondClassHours(t.baseHours)} 学时';
+      }
+    }
+    return creditsText.isNotEmpty ? '$creditsText 学时' : '';
+  }
 
   /// 自动同步到课表网格的最大单场活动时长；超过该时长或跨天视为长期活动。
   static const Duration maxAutoSyncDuration = Duration(hours: 6);
@@ -796,6 +926,20 @@ class SecondClassActivity {
     bool? requiresMaterial,
     int? maxCount,
     bool? needsApproval,
+    List<SecondClassCreditTier>? creditTiers,
+    String? activityForm,
+    String? courseTypeText,
+    String? campus,
+    String? contactPhone,
+    int? signInLimit,
+    String? expectedOutcome,
+    String? requiredPoints,
+    List<String>? advisors,
+    List<String>? initiators,
+    String? orgCode,
+    int? activityFormCode,
+    double? starRating,
+    bool? canEvaluate,
   }) => SecondClassActivity(
     id: id,
     name: name,
@@ -823,6 +967,20 @@ class SecondClassActivity {
     collected: collected ?? this.collected,
     enrolStatusText: enrolStatusText ?? this.enrolStatusText,
     needsApproval: needsApproval ?? this.needsApproval,
+    creditTiers: creditTiers ?? this.creditTiers,
+    activityForm: activityForm ?? this.activityForm,
+    courseTypeText: courseTypeText ?? this.courseTypeText,
+    campus: campus ?? this.campus,
+    contactPhone: contactPhone ?? this.contactPhone,
+    signInLimit: signInLimit ?? this.signInLimit,
+    expectedOutcome: expectedOutcome ?? this.expectedOutcome,
+    requiredPoints: requiredPoints ?? this.requiredPoints,
+    advisors: advisors ?? this.advisors,
+    initiators: initiators ?? this.initiators,
+    orgCode: orgCode ?? this.orgCode,
+    activityFormCode: activityFormCode ?? this.activityFormCode,
+    starRating: starRating ?? this.starRating,
+    canEvaluate: canEvaluate ?? this.canEvaluate,
   );
 
   Map<String, dynamic> toJson() => {
@@ -852,6 +1010,21 @@ class SecondClassActivity {
     'collected': collected,
     'enrolStatusText': enrolStatusText,
     'needsApproval': needsApproval,
+    if (creditTiers.isNotEmpty)
+      'creditTiers': [for (final t in creditTiers) t.toJson()],
+    if (activityForm.isNotEmpty) 'activityForm': activityForm,
+    if (courseTypeText.isNotEmpty) 'courseTypeText': courseTypeText,
+    if (campus.isNotEmpty) 'campus': campus,
+    if (contactPhone.isNotEmpty) 'contactPhone': contactPhone,
+    if (signInLimit != null) 'signInLimit': signInLimit,
+    if (expectedOutcome.isNotEmpty) 'expectedOutcome': expectedOutcome,
+    if (requiredPoints.isNotEmpty) 'requiredPoints': requiredPoints,
+    if (advisors.isNotEmpty) 'advisors': advisors,
+    if (initiators.isNotEmpty) 'initiators': initiators,
+    if (orgCode.isNotEmpty) 'orgCode': orgCode,
+    if (activityFormCode != null) 'activityFormCode': activityFormCode,
+    if (starRating > 0) 'starRating': starRating,
+    if (canEvaluate) 'canEvaluate': canEvaluate,
   };
 }
 
@@ -2172,6 +2345,317 @@ class SecondClassTranscriptRecord {
     final title = award.isNotEmpty ? '$activityName - $award' : activityName;
     return '$title（基础 ${formatSecondClassHours(baseHours)} / 发展 ${formatSecondClassHours(developmentHours)} 学时）';
   }
+}
+
+// ────────────────── 多重认定、课程记录、评价与系统通知详情 ──────────────────
+
+/// 活动单个学时认定档位（来自 `GET /wxController/getActivity` 的 `data.credit`）。
+class SecondClassCreditTier {
+  const SecondClassCreditTier({
+    this.id = '',
+    required this.label,
+    this.baseHours = 0,
+    this.developmentHours = 0,
+  });
+
+  factory SecondClassCreditTier.fromJson(Map<String, dynamic> json) =>
+      SecondClassCreditTier(
+        id: _firstNonEmpty(json, const ['id', 'ID']),
+        label: _firstNonEmpty(json, const [
+          'description',
+          'DESCRIPTION',
+          'label',
+          'jx',
+          'JX',
+        ]),
+        baseHours:
+            _parseDouble(json['score'] ?? json['SCORE'] ?? json['baseHours']) ??
+            0,
+        developmentHours:
+            _parseDouble(
+              json['fzxs'] ?? json['FZXS'] ?? json['developmentHours'],
+            ) ??
+            0,
+      );
+
+  final String id;
+  final String label;
+  final double baseHours;
+  final double developmentHours;
+
+  double get totalHours => baseHours + developmentHours;
+
+  Map<String, dynamic> toJson() => {
+    if (id.isNotEmpty) 'id': id,
+    'label': label,
+    'baseHours': baseHours,
+    'developmentHours': developmentHours,
+  };
+}
+
+/// 课程记录：单条报名记录（来自 `POST /acinfoService/getActivityEnrol`）。
+class SecondClassEnrolRecord {
+  const SecondClassEnrolRecord({required this.label, this.statusText = ''});
+
+  factory SecondClassEnrolRecord.fromJson(Map<String, dynamic> json) =>
+      SecondClassEnrolRecord(
+        label: _firstNonEmpty(json, const ['VALUE', 'value', 'XM', 'xm']),
+        statusText: _firstNonEmpty(json, const ['SPZT', 'spzt', 'status']),
+      );
+
+  final String label;
+  final String statusText;
+}
+
+/// 课程记录：单条签到记录（来自 `POST /acinfoService/getPersonQdJl` 的 `qddata`）。
+class SecondClassSignInRecord {
+  const SecondClassSignInRecord({required this.name, this.time = ''});
+
+  factory SecondClassSignInRecord.fromJson(Map<String, dynamic> json) =>
+      SecondClassSignInRecord(
+        name: _firstNonEmpty(json, const ['CYRXM', 'cyrxm', 'XM', 'xm']),
+        time: _firstNonEmpty(json, const ['CYSJ', 'cysj', 'time']),
+      );
+
+  final String name;
+  final String time;
+}
+
+/// 课程记录：签到记录分页结果（含本人累计签到次数 `qdcs`）。
+class SecondClassSignInPage {
+  const SecondClassSignInPage({
+    this.mySignInCount = 0,
+    this.records = const [],
+  });
+
+  final int mySignInCount;
+  final List<SecondClassSignInRecord> records;
+}
+
+/// 课程记录：单条成绩公示记录（来自 `POST /acinfoService/getAcCj`）。
+class SecondClassGradeRecord {
+  const SecondClassGradeRecord({
+    required this.name,
+    this.award = '',
+    this.baseHours = 0,
+    this.developmentHours = 0,
+  });
+
+  factory SecondClassGradeRecord.fromJson(Map<String, dynamic> json) =>
+      SecondClassGradeRecord(
+        name: _firstNonEmpty(json, const ['XM', 'xm', 'name']),
+        award: _firstNonEmpty(json, const ['JX', 'jx', 'award']),
+        baseHours: _parseDouble(json['XS'] ?? json['xs']) ?? 0,
+        developmentHours: _parseDouble(json['FZXS'] ?? json['fzxs']) ?? 0,
+      );
+
+  final String name;
+  final String award;
+  final double baseHours;
+  final double developmentHours;
+}
+
+/// 课程评价：单条评价记录（来自 `POST /wxController/getAEvaluate`）。
+class SecondClassEvaluationItem {
+  const SecondClassEvaluationItem({
+    required this.content,
+    this.createdAt = '',
+    this.star,
+  });
+
+  factory SecondClassEvaluationItem.fromJson(Map<String, dynamic> json) =>
+      SecondClassEvaluationItem(
+        content: _firstNonEmpty(json, const ['name', 'NAME', 'evaluate']),
+        createdAt: _firstNonEmpty(json, const [
+          'createdatetime',
+          'CREATEDATETIME',
+          'createdAt',
+        ]),
+        star: _parseDouble(json['star'] ?? json['STAR']),
+      );
+
+  final String content;
+  final String createdAt;
+  final double? star;
+}
+
+/// 课程评价候选标签（评价标签 `getPjBq` / 课程标签 `getKcBq`）。
+class SecondClassEvalTag {
+  const SecondClassEvalTag({required this.key, required this.label});
+
+  factory SecondClassEvalTag.fromJson(Map<String, dynamic> json) =>
+      SecondClassEvalTag(
+        key: _firstNonEmpty(json, const ['key', 'KEY', 'id', 'ID']),
+        label: _firstNonEmpty(json, const ['value', 'VALUE', 'name', 'NAME']),
+      );
+
+  final String key;
+  final String label;
+}
+
+/// 通知富文本结构化段落块，便于在浅深色原生界面干净排版展示。
+enum SecondClassContentBlockType { heading, paragraph, image }
+
+class SecondClassContentBlock {
+  const SecondClassContentBlock({
+    required this.type,
+    required this.text,
+  });
+
+  final SecondClassContentBlockType type;
+  final String text;
+}
+
+/// 系统通知完整详情（来自 `GET /wxController/getMessageById`）。
+class SecondClassNoticeDetail {
+  const SecondClassNoticeDetail({
+    required this.id,
+    required this.title,
+    this.publisher = '',
+    this.publishedAt = '',
+    this.htmlContent = '',
+  });
+
+  factory SecondClassNoticeDetail.fromJson(
+    Map<String, dynamic> json, {
+    String fallbackId = '',
+  }) => SecondClassNoticeDetail(
+    id: _firstNonEmpty(json, const ['ID', 'id']).isNotEmpty
+        ? _firstNonEmpty(json, const ['ID', 'id'])
+        : fallbackId,
+    title: _firstNonEmpty(json, const ['TITLE', 'title']),
+    publisher: _firstNonEmpty(json, const ['ZZMC', 'zzmc', 'depart']),
+    publishedAt: _firstNonEmpty(json, const ['NEWSDATE', 'newsdate']),
+    htmlContent: _firstNonEmpty(json, const [
+      'NEWSCONTENT',
+      'newscontent',
+      'content',
+      'CONTENT',
+    ]),
+  );
+
+  final String id;
+  final String title;
+  final String publisher;
+  final String publishedAt;
+  final String htmlContent;
+
+  List<SecondClassContentBlock> get blocks =>
+      parseSecondClassHtmlBlocks(htmlContent);
+}
+
+/// 将第二课堂系统通知的 HTML 正文解析为段落、标题与图片块，并解码常见 HTML 实体。
+List<SecondClassContentBlock> parseSecondClassHtmlBlocks(
+  String rawHtml, {
+  String Function(String src)? resolveImageUrl,
+}) {
+  final source = rawHtml.trim();
+  if (source.isEmpty) return const [];
+  // 移除 script/style 块避免源码泄入正文。
+  var cleaned = source
+      .replaceAll(
+        RegExp(r'<(script|style)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false),
+        '',
+      )
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n');
+
+  // 将 <img> 转为独立占位标记，便于保留图文顺序。
+  final imgPattern = RegExp(
+    r'''<img\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>''',
+    caseSensitive: false,
+  );
+  cleaned = cleaned.replaceAllMapped(imgPattern, (m) {
+    final rawSrc = (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim();
+    if (rawSrc.isEmpty || rawSrc.startsWith('data:')) return '\n';
+    final resolved = resolveImageUrl != null ? resolveImageUrl(rawSrc) : rawSrc;
+    return '\n[[IMG:$resolved]]\n';
+  });
+
+  // 标题标签转占位标记，段落与换行转双换行/单换行。
+  cleaned = cleaned.replaceAllMapped(
+    RegExp(r'<h[1-6]\b[^>]*>([\s\S]*?)</h[1-6]>', caseSensitive: false),
+    (m) => '\n[[H:${m.group(1) ?? ''}]]\n',
+  );
+  cleaned = cleaned
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</(p|div|li|tr|section|article)>', caseSensitive: false), '\n\n')
+      .replaceAll(RegExp(r'<li\b[^>]*>', caseSensitive: false), '• ')
+      .replaceAll(RegExp(r'</(td|th)>', caseSensitive: false), '  ')
+      .replaceAll(RegExp(r'<[^>]+>'), '');
+
+  cleaned = _decodeHtmlEntities(cleaned);
+
+  final blocks = <SecondClassContentBlock>[];
+  for (final rawPart in cleaned.split(RegExp(r'\n{2,}'))) {
+    for (final line in rawPart.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      if (trimmed.startsWith('[[IMG:') && trimmed.endsWith(']]')) {
+        final url = trimmed.substring(6, trimmed.length - 2).trim();
+        if (url.isNotEmpty) {
+          blocks.add(
+            SecondClassContentBlock(
+              type: SecondClassContentBlockType.image,
+              text: url,
+            ),
+          );
+        }
+        continue;
+      }
+      if (trimmed.startsWith('[[H:') && trimmed.endsWith(']]')) {
+        final heading = _decodeHtmlEntities(
+          trimmed.substring(4, trimmed.length - 2).replaceAll(RegExp(r'<[^>]+>'), ''),
+        ).trim();
+        if (heading.isNotEmpty) {
+          blocks.add(
+            SecondClassContentBlock(
+              type: SecondClassContentBlockType.heading,
+              text: heading,
+            ),
+          );
+        }
+        continue;
+      }
+      blocks.add(
+        SecondClassContentBlock(
+          type: SecondClassContentBlockType.paragraph,
+          text: trimmed,
+        ),
+      );
+    }
+  }
+  return blocks;
+}
+
+String _decodeHtmlEntities(String input) {
+  var text = input
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&ensp;', ' ')
+      .replaceAll('&emsp;', '　')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&apos;', "'")
+      .replaceAll('&ldquo;', '“')
+      .replaceAll('&rdquo;', '”')
+      .replaceAll('&lsquo;', '‘')
+      .replaceAll('&rsquo;', '’')
+      .replaceAll('&mdash;', '—')
+      .replaceAll('&ndash;', '–')
+      .replaceAll('&hellip;', '…')
+      .replaceAll('&middot;', '·');
+  text = text.replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
+    final code = int.tryParse(m.group(1) ?? '');
+    return code != null && code > 0 ? String.fromCharCode(code) : m.group(0)!;
+  });
+  text = text.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
+    final code = int.tryParse(m.group(1) ?? '', radix: 16);
+    return code != null && code > 0 ? String.fromCharCode(code) : m.group(0)!;
+  });
+  return text;
 }
 
 /// 归类「德/智/体/美/劳」五育标签，兼容「德育/思想政治」及安工程「三全六专」（正/学/壮/乐/勤/和）命名。

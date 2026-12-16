@@ -431,6 +431,7 @@ class SecondClassApi {
             } else if (spztm == '1') {
               merged['enrolled'] = true;
               merged['enrolStatusText'] = '报名通过';
+              merged['canEvaluate'] = true;
             } else if (spztm == '2') {
               merged['enrolled'] = false;
               merged['enrolStatusText'] = '报名被拒';
@@ -495,6 +496,39 @@ class SecondClassApi {
               ? parsed.enrolStatusText
               : fallback.enrolStatusText,
           needsApproval: parsed.needsApproval,
+          creditTiers: parsed.creditTiers.isNotEmpty
+              ? parsed.creditTiers
+              : fallback.creditTiers,
+          activityForm: parsed.activityForm.isNotEmpty
+              ? parsed.activityForm
+              : fallback.activityForm,
+          courseTypeText: parsed.courseTypeText.isNotEmpty
+              ? parsed.courseTypeText
+              : fallback.courseTypeText,
+          campus: parsed.campus.isNotEmpty ? parsed.campus : fallback.campus,
+          contactPhone: parsed.contactPhone.isNotEmpty
+              ? parsed.contactPhone
+              : fallback.contactPhone,
+          signInLimit: parsed.signInLimit ?? fallback.signInLimit,
+          expectedOutcome: parsed.expectedOutcome.isNotEmpty
+              ? parsed.expectedOutcome
+              : fallback.expectedOutcome,
+          requiredPoints: parsed.requiredPoints.isNotEmpty
+              ? parsed.requiredPoints
+              : fallback.requiredPoints,
+          advisors: parsed.advisors.isNotEmpty
+              ? parsed.advisors
+              : fallback.advisors,
+          initiators: parsed.initiators.isNotEmpty
+              ? parsed.initiators
+              : fallback.initiators,
+          orgCode: parsed.orgCode.isNotEmpty ? parsed.orgCode : fallback.orgCode,
+          activityFormCode:
+              parsed.activityFormCode ?? fallback.activityFormCode,
+          starRating: parsed.starRating > 0
+              ? parsed.starRating
+              : fallback.starRating,
+          canEvaluate: parsed.canEvaluate || fallback.canEvaluate,
         );
       }
       if (fallback != null) return fallback;
@@ -1064,6 +1098,324 @@ class SecondClassApi {
     },
     fields: const {'stage': 'second_class.transcript_download'},
   );
+
+  // ────────────────── 课程记录、课程评价与系统通知详情接口 ──────────────────
+
+  /// 分页查询活动报名记录（`POST /acinfoService/getActivityEnrol`）。
+  static Future<List<SecondClassEnrolRecord>> fetchEnrolRecords({
+    required String acid,
+    int pageIndex = 0,
+    int rows = 20,
+    String keyword = '',
+    PortalSession? session,
+  }) => _log.operation(
+    'activity.enrol_records',
+    () async {
+      final raw = await _send(
+        path: '/acinfoService/getActivityEnrol',
+        method: 'POST',
+        data: {
+          'hdbh': acid,
+          'pageIndex': '$pageIndex',
+          'rows': '$rows',
+          'xmxh': keyword.trim(),
+        },
+        userIdParam: 'userId',
+        endpoint: 'second_class.enrol_records',
+        session: session,
+      );
+      if (raw is! List) return const [];
+      return [
+        for (final entry in raw)
+          if (entry is Map)
+            SecondClassEnrolRecord.fromJson(Map<String, dynamic>.from(entry)),
+      ].where((r) => r.label.isNotEmpty).toList();
+    },
+    fields: {
+      'stage': 'second_class.enrol_records',
+      'details': {'page_index': pageIndex},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 分页查询活动签到记录与本人签到次数（`POST /acinfoService/getPersonQdJl`）。
+  static Future<SecondClassSignInPage> fetchSignInRecords({
+    required String acid,
+    String orgCode = '',
+    int page = 1,
+    PortalSession? session,
+  }) => _log.operation(
+    'activity.signin_records',
+    () async {
+      final raw = await _send(
+        path: '/acinfoService/getPersonQdJl',
+        method: 'POST',
+        data: {'hdbh': acid, 'page': '$page', 'zzbh': orgCode},
+        userIdParam: 'userId',
+        endpoint: 'second_class.signin_records',
+        session: session,
+      );
+      if (raw is! Map) return const SecondClassSignInPage();
+      final map = Map<String, dynamic>.from(raw);
+      final count = int.tryParse('${map['qdcs'] ?? ''}') ?? 0;
+      final list = map['qddata'];
+      final records = <SecondClassSignInRecord>[
+        if (list is List)
+          for (final entry in list)
+            if (entry is Map)
+              SecondClassSignInRecord.fromJson(
+                Map<String, dynamic>.from(entry),
+              ),
+      ].where((r) => r.name.isNotEmpty || r.time.isNotEmpty).toList();
+      return SecondClassSignInPage(mySignInCount: count, records: records);
+    },
+    fields: {
+      'stage': 'second_class.signin_records',
+      'details': {'page': page},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 分页查询活动成绩公示（`POST /acinfoService/getAcCj`）。
+  static Future<List<SecondClassGradeRecord>> fetchGradePublicity({
+    required String acid,
+    int pageIndex = 0,
+    int rows = 20,
+    String keyword = '',
+    PortalSession? session,
+  }) => _log.operation(
+    'activity.grade_publicity',
+    () async {
+      final raw = await _send(
+        path: '/acinfoService/getAcCj',
+        method: 'POST',
+        data: {
+          'hdbh': acid,
+          'pageIndex': '$pageIndex',
+          'rows': '$rows',
+          'xmxh': keyword.trim(),
+        },
+        userIdParam: 'userId',
+        endpoint: 'second_class.grade_publicity',
+        session: session,
+      );
+      if (raw is! List) return const [];
+      return [
+        for (final entry in raw)
+          if (entry is Map)
+            SecondClassGradeRecord.fromJson(Map<String, dynamic>.from(entry)),
+      ].where((r) => r.name.isNotEmpty || r.award.isNotEmpty).toList();
+    },
+    fields: {
+      'stage': 'second_class.grade_publicity',
+      'details': {'page_index': pageIndex},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 查询活动评价列表（`POST /wxController/getAEvaluate`：`mineOnly=true` 传 `type=3`，否则 `type=2`）。
+  static Future<List<SecondClassEvaluationItem>> fetchEvaluations({
+    required String acid,
+    required bool mineOnly,
+    PortalSession? session,
+  }) => _log.operation(
+    'activity.evaluations',
+    () async {
+      final raw = await _send(
+        path: '/wxController/getAEvaluate',
+        method: 'POST',
+        data: {'acid': acid, 'type': mineOnly ? '3' : '2'},
+        userIdParam: 'openid',
+        endpoint: 'second_class.evaluations',
+        session: session,
+      );
+      if (raw is! List) return const [];
+      return [
+        for (final entry in raw)
+          if (entry is Map)
+            SecondClassEvaluationItem.fromJson(
+              Map<String, dynamic>.from(entry),
+            ),
+      ].where((e) => e.content.isNotEmpty).toList();
+    },
+    fields: {
+      'stage': 'second_class.evaluations',
+      'details': {'mine_only': mineOnly},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 拉取提交课程评价所需的评价标签（`getPjBq`）与课程标签（`getKcBq`）。
+  static Future<
+    ({List<SecondClassEvalTag> evalTags, List<SecondClassEvalTag> courseTags})
+  >
+  fetchEvaluationTags({required String acid, PortalSession? session}) =>
+      _log.operation(
+        'activity.eval_tags',
+        () async {
+          List<SecondClassEvalTag> parseTags(Object? raw) {
+            if (raw is! List) return const [];
+            return [
+              for (final entry in raw)
+                if (entry is Map)
+                  SecondClassEvalTag.fromJson(Map<String, dynamic>.from(entry)),
+            ].where((t) => t.key.isNotEmpty && t.label.isNotEmpty).toList();
+          }
+
+          var evalTags = const <SecondClassEvalTag>[];
+          try {
+            final rawPj = await _send(
+              path: '/acinfoService/getPjBq',
+              method: 'POST',
+              data: const <String, dynamic>{},
+              userIdParam: 'userId',
+              endpoint: 'second_class.eval_tags',
+              session: session,
+            );
+            evalTags = parseTags(rawPj);
+          } catch (error, stackTrace) {
+            _log.warning(
+              'eval_tags.pj_fallback',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+
+          var courseTags = const <SecondClassEvalTag>[];
+          try {
+            final rawKc = await _send(
+              path: '/acinfoService/getKcBq',
+              method: 'POST',
+              data: {'hdbh': acid},
+              endpoint: 'second_class.course_tags',
+              session: session,
+            );
+            courseTags = parseTags(rawKc);
+          } catch (error, stackTrace) {
+            _log.warning(
+              'eval_tags.kc_fallback',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+
+          return (evalTags: evalTags, courseTags: courseTags);
+        },
+        fields: const {'stage': 'second_class.eval_tags'},
+        successLevel: AppLogLevel.debug,
+      );
+
+  /// 提交课程评价（`POST /wxController/submitEvaluate`）；写入操作不自动重放。
+  static Future<String> submitEvaluation({
+    required String acid,
+    required int star,
+    required String content,
+    required List<String> evalTagKeys,
+    List<String> courseTagKeys = const [],
+    PortalSession? session,
+  }) => _log.operation(
+    'activity.submit_evaluation',
+    () async {
+      final envelope = await _sendEnvelope(
+        path: '/wxController/submitEvaluate',
+        method: 'POST',
+        data: {
+          'evaluate': content.trim(),
+          'star': '$star',
+          'acid': acid,
+          'bq': courseTagKeys.join(','),
+          'pjbq': evalTagKeys.join(','),
+        },
+        userIdParam: 'openid',
+        endpoint: 'second_class.submit_evaluation',
+        idempotent: false,
+        session: session,
+      );
+      final msg = '${envelope['msg'] ?? ''}'.trim();
+      return msg.isNotEmpty && msg != 'null' ? msg : '评价提交成功';
+    },
+    fields: {
+      'stage': 'second_class.submit_evaluation',
+      'details': {'star': star},
+    },
+  );
+
+  /// 分页查询系统通知列表（`GET /wxController/messageList`）。
+  static Future<List<SecondClassNotice>> fetchNotices({
+    int page = 0,
+    int rows = 20,
+    PortalSession? session,
+  }) => _log.operation(
+    'notices.list',
+    () async {
+      final raw = await _send(
+        path: '/wxController/messageList',
+        method: 'GET',
+        query: {'page': '$page', 'rows': '$rows', 'isxt': '1'},
+        userIdParam: 'openId',
+        endpoint: 'second_class.notices_list',
+        session: session,
+      );
+      if (raw is! Map || raw['rows'] is! List) return const [];
+      return [
+        for (final row in (raw['rows'] as List))
+          if (row is Map)
+            SecondClassNotice.fromJson(Map<String, dynamic>.from(row)),
+      ];
+    },
+    fields: {
+      'stage': 'second_class.notices_list',
+      'details': {'page': page},
+    },
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 查询单条系统通知正文详情（`GET /wxController/getMessageById`）。
+  static Future<SecondClassNoticeDetail> fetchNoticeDetail(
+    String noticeId, {
+    SecondClassNotice? fallback,
+    PortalSession? session,
+  }) => _log.operation(
+    'notices.detail',
+    () async {
+      final raw = await _send(
+        path: '/wxController/getMessageById',
+        method: 'GET',
+        query: {'id': noticeId},
+        endpoint: 'second_class.notice_detail',
+        session: session,
+      );
+      if (raw is Map) {
+        final detail = SecondClassNoticeDetail.fromJson(
+          Map<String, dynamic>.from(raw),
+          fallbackId: noticeId,
+        );
+        return SecondClassNoticeDetail(
+          id: detail.id.isNotEmpty ? detail.id : (fallback?.id ?? noticeId),
+          title: detail.title.isNotEmpty
+              ? detail.title
+              : (fallback?.title ?? '系统通知'),
+          publisher: detail.publisher.isNotEmpty
+              ? detail.publisher
+              : (fallback?.publisher ?? ''),
+          publishedAt: detail.publishedAt.isNotEmpty
+              ? detail.publishedAt
+              : (fallback?.publishedAt ?? ''),
+          htmlContent: detail.htmlContent,
+        );
+      }
+      throw const DiagnosticException(
+        '未获取到该系统通知的正文内容',
+        code: 'second_class_notice_empty',
+        stage: 'second_class.notice_detail',
+      );
+    },
+    fields: const {'stage': 'second_class.notice_detail'},
+    successLevel: AppLogLevel.debug,
+  );
+
+  /// 将第二课堂相对资源路径补全为可访问的绝对地址（供通知内联图片渲染）。
+  static String resolveMediaUrl(String raw) => _resolveAbsoluteUrl(raw);
 
   static String _resolveAbsoluteUrl(String raw) {
     final text = raw.trim();

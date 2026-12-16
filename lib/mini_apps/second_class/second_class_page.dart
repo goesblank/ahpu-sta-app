@@ -13,6 +13,7 @@ import 'second_class_approval_page.dart';
 import 'second_class_controller.dart';
 import 'second_class_detail_page.dart';
 import 'second_class_models.dart';
+import 'second_class_notice_page.dart';
 import 'second_class_transcript_page.dart';
 import 'second_class_warning_page.dart';
 import 'second_class_web_page.dart';
@@ -719,42 +720,130 @@ class _SecondClassPageState extends State<SecondClassPage>
                     ),
                   ),
                   if (_noticesExpanded)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Divider(height: 1, color: palette.rowDivider),
-                          const SizedBox(height: 10),
-                          for (
-                            var i = 0;
-                            i < c.notices.length && i < 5;
-                            i++
-                          ) ...[
-                            if (i > 0)
-                              Divider(height: 14, color: palette.rowDivider),
-                            Text(
-                              c.notices[i].title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: palette.titleText,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Divider(
+                          height: 1,
+                          indent: 16,
+                          endIndent: 16,
+                          color: palette.rowDivider,
+                        ),
+                        for (
+                          var i = 0;
+                          i < c.notices.length && i < 5;
+                          i++
+                        ) ...[
+                          if (i > 0)
+                            Divider(
+                              height: 1,
+                              indent: 16,
+                              endIndent: 16,
+                              color: palette.rowDivider,
+                            ),
+                          InkWell(
+                            key: Key(
+                              'second_class_notice_item_${c.notices[i].id.isNotEmpty ? c.notices[i].id : i}',
+                            ),
+                            onTap: () => Navigator.of(context).push<void>(
+                              AppPageRoute(
+                                builder: (_) => SecondClassNoticeDetailPage(
+                                  notice: c.notices[i],
+                                  controller: _controller,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              [c.notices[i].publisher, c.notices[i].publishedAt]
-                                  .where((s) => s.isNotEmpty)
-                                  .join(' · '),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: palette.hint,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          c.notices[i].title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: palette.titleText,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          [
+                                            c.notices[i].publisher,
+                                            c.notices[i].publishedAt,
+                                          ].where((s) => s.isNotEmpty).join(
+                                            ' · ',
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: palette.hint,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 16,
+                                    color: palette.hint,
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ],
-                      ),
+                        Divider(
+                          height: 1,
+                          indent: 16,
+                          endIndent: 16,
+                          color: palette.rowDivider,
+                        ),
+                        InkWell(
+                          key: const Key('second_class_notices_all_btn'),
+                          onTap: () => Navigator.of(context).push<void>(
+                            AppPageRoute(
+                              builder: (_) => SecondClassNoticeListPage(
+                                initialNotices: c.notices,
+                                controller: _controller,
+                              ),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '查看全部系统通知',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: palette.accent,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 15,
+                                  color: palette.accent,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -1338,11 +1427,9 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppPalette.of(context).surface,
-        borderRadius: BorderRadius.circular(14),
-      ),
+    return Material(
+      color: AppPalette.of(context).surface,
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: child,
     );
@@ -2375,7 +2462,7 @@ class _ActivityListCard extends StatelessWidget {
               if (activity.organizer.isNotEmpty ||
                   activity.category.isNotEmpty ||
                   activity.levelText.isNotEmpty ||
-                  activity.creditsText.isNotEmpty ||
+                  activity.creditSummaryBadge.isNotEmpty ||
                   longLabel != null ||
                   (activity.enrolledCount ?? 0) > 0) ...[
                 const SizedBox(height: 6),
@@ -2406,9 +2493,9 @@ class _ActivityListCard extends StatelessWidget {
                           color: isEnded ? palette.hint : palette.accent,
                         ),
                       ),
-                    if (activity.creditsText.isNotEmpty)
+                    if (activity.creditSummaryBadge.isNotEmpty)
                       Text(
-                        '${activity.creditsText} 学时',
+                        activity.creditSummaryBadge,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

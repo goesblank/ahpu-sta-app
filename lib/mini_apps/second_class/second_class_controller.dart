@@ -73,6 +73,49 @@ class SecondClassController extends ChangeNotifier {
     saveOptionalTranscriptSelection,
     Future<String> Function()? requestOptionalTranscriptUrl,
     Future<File> Function(String url, {String fileName})? downloadTranscriptPdf,
+    Future<List<SecondClassEnrolRecord>> Function({
+      required String acid,
+      int pageIndex,
+      String keyword,
+    })?
+    fetchEnrolRecords,
+    Future<SecondClassSignInPage> Function({
+      required String acid,
+      String orgCode,
+      int page,
+    })?
+    fetchSignInRecords,
+    Future<List<SecondClassGradeRecord>> Function({
+      required String acid,
+      int pageIndex,
+      String keyword,
+    })?
+    fetchGradePublicity,
+    Future<List<SecondClassEvaluationItem>> Function({
+      required String acid,
+      required bool mineOnly,
+    })?
+    fetchEvaluations,
+    Future<
+      ({List<SecondClassEvalTag> evalTags, List<SecondClassEvalTag> courseTags})
+    >
+    Function({required String acid})?
+    fetchEvaluationTags,
+    Future<String> Function({
+      required String acid,
+      required int star,
+      required String content,
+      required List<String> evalTagKeys,
+      List<String> courseTagKeys,
+    })?
+    submitEvaluation,
+    Future<List<SecondClassNotice>> Function({int page, int rows})?
+    fetchNotices,
+    Future<SecondClassNoticeDetail> Function(
+      String noticeId, {
+      SecondClassNotice? fallback,
+    })?
+    fetchNoticeDetail,
     DateTime Function()? now,
   }) : _bindingCheck = bindingCheck ?? _readPortalBound,
        _readOverview = readOverview ?? SecondClassStore.readOverview,
@@ -112,6 +155,16 @@ class SecondClassController extends ChangeNotifier {
            requestOptionalTranscriptUrl ?? _defaultRequestOptionalTranscriptUrl,
        _downloadTranscriptPdf =
            downloadTranscriptPdf ?? _defaultDownloadTranscriptPdf,
+       _fetchEnrolRecords = fetchEnrolRecords ?? _defaultFetchEnrolRecords,
+       _fetchSignInRecords = fetchSignInRecords ?? _defaultFetchSignInRecords,
+       _fetchGradePublicity =
+           fetchGradePublicity ?? _defaultFetchGradePublicity,
+       _fetchEvaluations = fetchEvaluations ?? _defaultFetchEvaluations,
+       _fetchEvaluationTags =
+           fetchEvaluationTags ?? _defaultFetchEvaluationTags,
+       _submitEvaluation = submitEvaluation ?? _defaultSubmitEvaluation,
+       _fetchNotices = fetchNotices ?? _defaultFetchNotices,
+       _fetchNoticeDetail = fetchNoticeDetail ?? _defaultFetchNoticeDetail,
        _now = now ?? DateTime.now;
 
   /// 测试用构造，支持完整注入数据层与本地缓存。
@@ -173,6 +226,49 @@ class SecondClassController extends ChangeNotifier {
     saveOptionalTranscriptSelection,
     Future<String> Function()? requestOptionalTranscriptUrl,
     Future<File> Function(String url, {String fileName})? downloadTranscriptPdf,
+    Future<List<SecondClassEnrolRecord>> Function({
+      required String acid,
+      int pageIndex,
+      String keyword,
+    })?
+    fetchEnrolRecords,
+    Future<SecondClassSignInPage> Function({
+      required String acid,
+      String orgCode,
+      int page,
+    })?
+    fetchSignInRecords,
+    Future<List<SecondClassGradeRecord>> Function({
+      required String acid,
+      int pageIndex,
+      String keyword,
+    })?
+    fetchGradePublicity,
+    Future<List<SecondClassEvaluationItem>> Function({
+      required String acid,
+      required bool mineOnly,
+    })?
+    fetchEvaluations,
+    Future<
+      ({List<SecondClassEvalTag> evalTags, List<SecondClassEvalTag> courseTags})
+    >
+    Function({required String acid})?
+    fetchEvaluationTags,
+    Future<String> Function({
+      required String acid,
+      required int star,
+      required String content,
+      required List<String> evalTagKeys,
+      List<String> courseTagKeys,
+    })?
+    submitEvaluation,
+    Future<List<SecondClassNotice>> Function({int page, int rows})?
+    fetchNotices,
+    Future<SecondClassNoticeDetail> Function(
+      String noticeId, {
+      SecondClassNotice? fallback,
+    })?
+    fetchNoticeDetail,
     DateTime Function()? now,
   }) => SecondClassController._(
     bindingCheck: bindingCheck,
@@ -214,6 +310,28 @@ class SecondClassController extends ChangeNotifier {
     saveOptionalTranscriptSelection: saveOptionalTranscriptSelection,
     requestOptionalTranscriptUrl: requestOptionalTranscriptUrl,
     downloadTranscriptPdf: downloadTranscriptPdf,
+    fetchEnrolRecords:
+        fetchEnrolRecords ??
+        ({required acid, pageIndex = 0, keyword = ''}) async => const [],
+    fetchSignInRecords:
+        fetchSignInRecords ??
+        ({required acid, orgCode = '', page = 1}) async =>
+            const SecondClassSignInPage(),
+    fetchGradePublicity:
+        fetchGradePublicity ??
+        ({required acid, pageIndex = 0, keyword = ''}) async => const [],
+    fetchEvaluations:
+        fetchEvaluations ??
+        ({required acid, required mineOnly}) async => const [],
+    fetchEvaluationTags:
+        fetchEvaluationTags ??
+        ({required acid}) async => (
+          evalTags: const <SecondClassEvalTag>[],
+          courseTags: const <SecondClassEvalTag>[],
+        ),
+    submitEvaluation: submitEvaluation,
+    fetchNotices: fetchNotices ?? ({page = 0, rows = 20}) async => const [],
+    fetchNoticeDetail: fetchNoticeDetail,
     now: now,
   );
 
@@ -310,6 +428,71 @@ class SecondClassController extends ChangeNotifier {
     String fileName = 'ahpu-second-class-transcript.pdf',
   }) => SecondClassApi.downloadTranscriptPdf(url, fileName: fileName);
 
+  static Future<List<SecondClassEnrolRecord>> _defaultFetchEnrolRecords({
+    required String acid,
+    int pageIndex = 0,
+    String keyword = '',
+  }) => SecondClassApi.fetchEnrolRecords(
+    acid: acid,
+    pageIndex: pageIndex,
+    keyword: keyword,
+  );
+
+  static Future<SecondClassSignInPage> _defaultFetchSignInRecords({
+    required String acid,
+    String orgCode = '',
+    int page = 1,
+  }) => SecondClassApi.fetchSignInRecords(
+    acid: acid,
+    orgCode: orgCode,
+    page: page,
+  );
+
+  static Future<List<SecondClassGradeRecord>> _defaultFetchGradePublicity({
+    required String acid,
+    int pageIndex = 0,
+    String keyword = '',
+  }) => SecondClassApi.fetchGradePublicity(
+    acid: acid,
+    pageIndex: pageIndex,
+    keyword: keyword,
+  );
+
+  static Future<List<SecondClassEvaluationItem>> _defaultFetchEvaluations({
+    required String acid,
+    required bool mineOnly,
+  }) => SecondClassApi.fetchEvaluations(acid: acid, mineOnly: mineOnly);
+
+  static Future<
+    ({List<SecondClassEvalTag> evalTags, List<SecondClassEvalTag> courseTags})
+  >
+  _defaultFetchEvaluationTags({required String acid}) =>
+      SecondClassApi.fetchEvaluationTags(acid: acid);
+
+  static Future<String> _defaultSubmitEvaluation({
+    required String acid,
+    required int star,
+    required String content,
+    required List<String> evalTagKeys,
+    List<String> courseTagKeys = const [],
+  }) => SecondClassApi.submitEvaluation(
+    acid: acid,
+    star: star,
+    content: content,
+    evalTagKeys: evalTagKeys,
+    courseTagKeys: courseTagKeys,
+  );
+
+  static Future<List<SecondClassNotice>> _defaultFetchNotices({
+    int page = 0,
+    int rows = 20,
+  }) => SecondClassApi.fetchNotices(page: page, rows: rows);
+
+  static Future<SecondClassNoticeDetail> _defaultFetchNoticeDetail(
+    String noticeId, {
+    SecondClassNotice? fallback,
+  }) => SecondClassApi.fetchNoticeDetail(noticeId, fallback: fallback);
+
   final Future<bool> Function() _bindingCheck;
   final Future<SecondClassOverview?> Function() _readOverview;
   final Future<void> Function(SecondClassOverview overview) _saveOverview;
@@ -371,6 +554,49 @@ class SecondClassController extends ChangeNotifier {
   final Future<String> Function() _requestOptionalTranscriptUrl;
   final Future<File> Function(String url, {String fileName})
   _downloadTranscriptPdf;
+  final Future<List<SecondClassEnrolRecord>> Function({
+    required String acid,
+    int pageIndex,
+    String keyword,
+  })
+  _fetchEnrolRecords;
+  final Future<SecondClassSignInPage> Function({
+    required String acid,
+    String orgCode,
+    int page,
+  })
+  _fetchSignInRecords;
+  final Future<List<SecondClassGradeRecord>> Function({
+    required String acid,
+    int pageIndex,
+    String keyword,
+  })
+  _fetchGradePublicity;
+  final Future<List<SecondClassEvaluationItem>> Function({
+    required String acid,
+    required bool mineOnly,
+  })
+  _fetchEvaluations;
+  final Future<
+    ({List<SecondClassEvalTag> evalTags, List<SecondClassEvalTag> courseTags})
+  >
+  Function({required String acid})
+  _fetchEvaluationTags;
+  final Future<String> Function({
+    required String acid,
+    required int star,
+    required String content,
+    required List<String> evalTagKeys,
+    List<String> courseTagKeys,
+  })
+  _submitEvaluation;
+  final Future<List<SecondClassNotice>> Function({int page, int rows})
+  _fetchNotices;
+  final Future<SecondClassNoticeDetail> Function(
+    String noticeId, {
+    SecondClassNotice? fallback,
+  })
+  _fetchNoticeDetail;
   final DateTime Function() _now;
 
   SecondClassOverview? _overview;
@@ -1336,6 +1562,66 @@ class SecondClassController extends ChangeNotifier {
     String url, {
     String fileName = 'ahpu-second-class-transcript.pdf',
   }) => _downloadTranscriptPdf(url, fileName: fileName);
+
+  /// 分页查询活动报名记录。
+  Future<List<SecondClassEnrolRecord>> fetchEnrolRecords({
+    required String acid,
+    int pageIndex = 0,
+    String keyword = '',
+  }) => _fetchEnrolRecords(acid: acid, pageIndex: pageIndex, keyword: keyword);
+
+  /// 分页查询活动签到记录与本人签到次数。
+  Future<SecondClassSignInPage> fetchSignInRecords({
+    required String acid,
+    String orgCode = '',
+    int page = 1,
+  }) => _fetchSignInRecords(acid: acid, orgCode: orgCode, page: page);
+
+  /// 分页查询活动成绩公示。
+  Future<List<SecondClassGradeRecord>> fetchGradePublicity({
+    required String acid,
+    int pageIndex = 0,
+    String keyword = '',
+  }) =>
+      _fetchGradePublicity(acid: acid, pageIndex: pageIndex, keyword: keyword);
+
+  /// 查询活动评价（`mineOnly=true` 为我的评价，否则为所有评价）。
+  Future<List<SecondClassEvaluationItem>> fetchEvaluations({
+    required String acid,
+    required bool mineOnly,
+  }) => _fetchEvaluations(acid: acid, mineOnly: mineOnly);
+
+  /// 拉取提交课程评价所需的评价标签与课程标签。
+  Future<
+    ({List<SecondClassEvalTag> evalTags, List<SecondClassEvalTag> courseTags})
+  >
+  fetchEvaluationTags({required String acid}) =>
+      _fetchEvaluationTags(acid: acid);
+
+  /// 提交课程评价（1–10 星、文字与标签）。
+  Future<String> submitEvaluation({
+    required String acid,
+    required int star,
+    required String content,
+    required List<String> evalTagKeys,
+    List<String> courseTagKeys = const [],
+  }) => _submitEvaluation(
+    acid: acid,
+    star: star,
+    content: content,
+    evalTagKeys: evalTagKeys,
+    courseTagKeys: courseTagKeys,
+  );
+
+  /// 分页查询系统通知列表。
+  Future<List<SecondClassNotice>> fetchNotices({int page = 0, int rows = 20}) =>
+      _fetchNotices(page: page, rows: rows);
+
+  /// 查询单条系统通知正文详情。
+  Future<SecondClassNoticeDetail> fetchNoticeDetail(
+    String noticeId, {
+    SecondClassNotice? fallback,
+  }) => _fetchNoticeDetail(noticeId, fallback: fallback);
 
   void _patchActivityLocally(
     SecondClassActivity updated, {

@@ -11,6 +11,7 @@ import '../../core/weather/weather_controller.dart';
 import '../../core/weather/weather_models.dart';
 import 'second_class_controller.dart';
 import 'second_class_models.dart';
+import 'second_class_records_page.dart';
 import 'second_class_web_page.dart';
 
 /// 第二课堂活动原生详情页：支持加载完整介绍、一键报名/取消、收藏与网页版兜底。
@@ -197,6 +198,15 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
             : _activity.enrolledCount != null
             ? '已报名 ${_activity.enrolledCount} 人（不限人数）'
             : null;
+        final creditBadge = _activity.creditSummaryBadge;
+        final signInLimitText = _activity.signInLimit == null
+            ? null
+            : (_activity.signInLimit == 0
+                  ? '无限制'
+                  : '${_activity.signInLimit} 次');
+        final webHashRoute = _activity.id.isNotEmpty
+            ? '/page_hd/detail/detail?acid=${_activity.id}'
+            : '';
 
         return Scaffold(
           backgroundColor: palette.pageBg,
@@ -226,7 +236,11 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
               ),
               TextButton(
                 onPressed: () => Navigator.of(context).push<void>(
-                  AppPageRoute(builder: (_) => const SecondClassWebViewPage()),
+                  AppPageRoute(
+                    builder: (_) => SecondClassWebViewPage(
+                      postLoginHashRoute: webHashRoute,
+                    ),
+                  ),
                 ),
                 child: const Text('网页版'),
               ),
@@ -286,9 +300,9 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                             label: _activity.levelText,
                             color: palette.accent,
                           ),
-                        if (_activity.creditsText.isNotEmpty)
+                        if (creditBadge.isNotEmpty)
                           _TagChip(
-                            label: '${_activity.creditsText} 学时',
+                            label: creditBadge,
                             color: palette.success,
                           ),
                         if (longLabel != null)
@@ -402,11 +416,41 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                         label: '活动地点',
                         value: _activity.location,
                       ),
+                    if (_activity.activityForm.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.category_outlined,
+                        label: '课程形式',
+                        value: _activity.activityForm,
+                      ),
+                    if (_activity.courseTypeText.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.label_outline_rounded,
+                        label: '课程类型',
+                        value: _activity.courseTypeText,
+                      ),
+                    if (_activity.topicLabel.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.sell_outlined,
+                        label: '分类',
+                        value: _activity.topicLabel,
+                      ),
+                    if (_activity.campus.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.location_city_outlined,
+                        label: '校区',
+                        value: _activity.campus,
+                      ),
                     if (capacityText != null)
                       _InfoLine(
                         icon: Icons.people_outline_rounded,
                         label: '报名情况',
                         value: capacityText,
+                      ),
+                    if (signInLimitText != null)
+                      _InfoLine(
+                        icon: Icons.fact_check_outlined,
+                        label: '签到次数',
+                        value: signInLimitText,
                       ),
                     if (_activity.signInMode.isNotEmpty)
                       _InfoLine(
@@ -414,11 +458,29 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                         label: '签到方式',
                         value: _activity.signInMode,
                       ),
+                    if (_activity.requiredPoints.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.stars_outlined,
+                        label: '所需积分',
+                        value: _activity.requiredPoints,
+                      ),
                     if (_activity.audience.isNotEmpty)
                       _InfoLine(
                         icon: Icons.groups_outlined,
-                        label: '面向对象',
+                        label: '面向组织',
                         value: _activity.audience,
+                      ),
+                    if (_activity.advisors.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.school_outlined,
+                        label: '指导老师',
+                        value: _activity.advisors.join('、'),
+                      ),
+                    if (_activity.initiators.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.badge_outlined,
+                        label: '发起人',
+                        value: _activity.initiators.join('、'),
                       ),
                     if (_activity.contact.isNotEmpty)
                       _InfoLine(
@@ -426,9 +488,19 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                         label: '负责人',
                         value: _activity.contact,
                       ),
+                    if (_activity.contactPhone.isNotEmpty)
+                      _InfoLine(
+                        icon: Icons.phone_outlined,
+                        label: '联系电话',
+                        value: _activity.contactPhone,
+                      ),
                   ],
                 ),
               ),
+              if (_activity.creditTiers.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _CreditTiersCard(tiers: _activity.creditTiers),
+              ],
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -458,9 +530,149 @@ class _SecondClassDetailPageState extends State<SecondClassDetailPage> {
                         height: 1.55,
                       ),
                     ),
+                    if (_activity.expectedOutcome.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Divider(height: 1, color: palette.rowDivider),
+                      const SizedBox(height: 12),
+                      Text(
+                        '预计成果',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: palette.titleText,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(
+                        _activity.expectedOutcome,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.labelText,
+                          height: 1.55,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
+              if (_activity.id.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Material(
+                  key: const Key('second_class_records_card'),
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                        child: Text(
+                          '课程记录',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: palette.titleText,
+                          ),
+                        ),
+                      ),
+                      _NavActionRow(
+                        rowKey: const Key('second_class_detail_enrol_records'),
+                        icon: Icons.how_to_reg_outlined,
+                        title: '报名记录',
+                        onTap: () => Navigator.of(context).push<void>(
+                          AppPageRoute(
+                            builder: (_) => SecondClassEnrolRecordsPage(
+                              activity: _activity,
+                              controller: _controller,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Divider(height: 1, indent: 16, color: palette.rowDivider),
+                      _NavActionRow(
+                        rowKey: const Key('second_class_detail_signin_records'),
+                        icon: Icons.fact_check_outlined,
+                        title: '签到记录',
+                        onTap: () => Navigator.of(context).push<void>(
+                          AppPageRoute(
+                            builder: (_) => SecondClassSignInRecordsPage(
+                              activity: _activity,
+                              controller: _controller,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_activity.showGradePublicity) ...[
+                        Divider(
+                          height: 1,
+                          indent: 16,
+                          color: palette.rowDivider,
+                        ),
+                        _NavActionRow(
+                          rowKey: const Key(
+                            'second_class_detail_grade_publicity',
+                          ),
+                          icon: Icons.workspace_premium_outlined,
+                          title: '成绩公示',
+                          onTap: () => Navigator.of(context).push<void>(
+                            AppPageRoute(
+                              builder: (_) => SecondClassGradePublicityPage(
+                                activity: _activity,
+                                controller: _controller,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Material(
+                  key: const Key('second_class_evaluation_card'),
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                        child: Text(
+                          '课程评价',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: palette.titleText,
+                          ),
+                        ),
+                      ),
+                      _NavActionRow(
+                        rowKey: const Key('second_class_detail_evaluation'),
+                        icon: Icons.star_outline_rounded,
+                        title: '评价星级',
+                        trailingText: _activity.starRating > 0
+                            ? '${formatSecondClassHours(_activity.starRating)} / 10'
+                            : '查看 / 评价',
+                        onTap: () => Navigator.of(context).push<void>(
+                          AppPageRoute(
+                            builder: (_) => SecondClassEvaluationPage(
+                              activity: _activity,
+                              controller: _controller,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_activity.starRating > 0)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                          child: _StarRatingBar(rating: _activity.starRating),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
           bottomNavigationBar: SafeArea(
@@ -608,6 +820,243 @@ class _InfoLine extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 多重学时认定信息表（认定等次 / 基础学时 / 发展学时）。
+class _CreditTiersCard extends StatelessWidget {
+  const _CreditTiersCard({required this.tiers});
+
+  final List<SecondClassCreditTier> tiers;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      key: const Key('second_class_credit_tiers_card'),
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  '认定信息',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: palette.titleText,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '共 ${tiers.length} 档',
+                  style: TextStyle(fontSize: 11, color: palette.hint),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: palette.rowDivider),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  Container(
+                    color: palette.pageBg.withValues(alpha: 0.7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: Text(
+                            '认定等次',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.hint,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            '基础学时',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.hint,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            '发展学时',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.hint,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  for (final tier in tiers) ...[
+                    Divider(height: 1, color: palette.rowDivider),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 4,
+                            child: Text(
+                              tier.label.isEmpty ? '默认认定' : tier.label,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: palette.titleText,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              formatSecondClassHours(tier.baseHours),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: tier.baseHours > 0
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: tier.baseHours > 0
+                                    ? palette.titleText
+                                    : palette.hint,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              formatSecondClassHours(tier.developmentHours),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: tier.developmentHours > 0
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: tier.developmentHours > 0
+                                    ? palette.accent
+                                    : palette.hint,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavActionRow extends StatelessWidget {
+  const _NavActionRow({
+    required this.rowKey,
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.trailingText = '',
+  });
+
+  final Key rowKey;
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  final String trailingText;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return InkWell(
+      key: rowKey,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: palette.hint),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(fontSize: 14, color: palette.titleText),
+              ),
+            ),
+            if (trailingText.isNotEmpty) ...[
+              Text(
+                trailingText,
+                style: TextStyle(fontSize: 12, color: palette.hint),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Icon(Icons.chevron_right_rounded, size: 18, color: palette.hint),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StarRatingBar extends StatelessWidget {
+  const _StarRatingBar({required this.rating});
+
+  final double rating;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final clamped = rating.clamp(0.0, 10.0);
+    return Wrap(
+      spacing: 2,
+      runSpacing: 2,
+      children: [
+        for (var i = 1; i <= 10; i++)
+          Icon(
+            clamped >= i
+                ? Icons.star_rounded
+                : clamped >= i - 0.5
+                ? Icons.star_half_rounded
+                : Icons.star_border_rounded,
+            size: 18,
+            color: clamped >= i - 0.5
+                ? const Color(0xFFFF5252)
+                : palette.hint.withValues(alpha: 0.45),
+          ),
+      ],
     );
   }
 }

@@ -15,7 +15,9 @@ import 'package:ahpu_campus_app/mini_apps/second_class/second_class_approval_pag
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_controller.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_detail_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_models.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_notice_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_page.dart';
+import 'package:ahpu_campus_app/mini_apps/second_class/second_class_records_page.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_store.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_study_card.dart';
 import 'package:ahpu_campus_app/mini_apps/second_class/second_class_transcript_page.dart';
@@ -1948,6 +1950,365 @@ void main() {
         scrollable: warningScroll,
       );
       expect(find.textContaining('2025-2026 学年汇总成绩预警'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('多重学时认定档位、详情扩展字段与系统通知 HTML 正文解析', () {
+      final act = SecondClassActivity.fromJson({
+        'ACIDS': 'act_multi_1',
+        'NAME': '学科竞赛创新赛',
+        'HDXSMC': '二课课程',
+        'HDLX': '和 美',
+        'HDBQ': '科技竞赛',
+        'XQ': '全部',
+        'JBDW': '人工智能学院',
+        'LOCATION': '线上',
+        'LXDH': '13800138000',
+        'QDNUM': 0,
+        'YJCG': '完成作品提交与答辩',
+        'JFXZ': '0',
+        'SQDW': 'zz_ai',
+        'HDXS': 1,
+        'star': 9.5,
+        'canEvaluate': true,
+        'zdls': [
+          {'NAME': '张指导'},
+        ],
+        'fqr': [
+          {'NAME': '李发起'},
+        ],
+        'credit': [
+          {'id': 't1', 'description': '一等奖', 'score': 0, 'fzxs': 20},
+          {'id': 't2', 'description': '二等奖', 'score': 0, 'fzxs': 16},
+          {'id': 't3', 'description': '三等奖', 'score': 0, 'fzxs': 12},
+          {'id': 't4', 'description': '参与奖', 'score': 4, 'fzxs': 0},
+        ],
+      });
+      expect(act.creditTiers.length, 4);
+      expect(act.creditTiers.first.label, '一等奖');
+      expect(act.creditTiers.first.developmentHours, 20);
+      expect(act.creditTiers.last.baseHours, 4);
+      expect(act.creditSummaryBadge, '4 档认定 · 最高 20 学时');
+      expect(act.advisors, ['张指导']);
+      expect(act.initiators, ['李发起']);
+      expect(act.signInLimit, 0);
+      expect(act.starRating, 9.5);
+      expect(act.showGradePublicity, isTrue);
+
+      final blocks = parseSecondClassHtmlBlocks(
+        '<script>alert(1)</script><h3>通知标题</h3><p>第一段&nbsp;&ldquo;测试&rdquo;<br/>第二行</p>'
+        '<ul><li>要点一</li></ul><img src="/upload/a.png"/>',
+        resolveImageUrl: (src) => 'http://example.invalid$src',
+      );
+      expect(blocks.map((b) => b.type).toList(), [
+        SecondClassContentBlockType.heading,
+        SecondClassContentBlockType.paragraph,
+        SecondClassContentBlockType.paragraph,
+        SecondClassContentBlockType.paragraph,
+        SecondClassContentBlockType.image,
+      ]);
+      expect(blocks[0].text, '通知标题');
+      expect(blocks[1].text, '第一段 “测试”');
+      expect(blocks[2].text, '第二行');
+      expect(blocks[3].text, '• 要点一');
+      expect(blocks[4].text, 'http://example.invalid/upload/a.png');
+    });
+
+    testWidgets('活动多重认定表、课程记录、课程评价提交与系统通知详情交互（320px 窄屏无溢出）', (tester) async {
+      tester.view.physicalSize = const Size(320, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var submittedStar = 0;
+      var submittedText = '';
+      var submittedTags = <String>[];
+      var hasSubmitted = false;
+
+      const activity = SecondClassActivity(
+        id: 'act_detail_99',
+        name: '人工智能创新设计大赛',
+        category: '智',
+        organizer: '人工智能学院',
+        location: '线上',
+        startTime: '2026-12-10 14:00:00',
+        endTime: '2026-12-10 18:00:00',
+        description: '参赛队伍需提交设计与演示视频。',
+        expectedOutcome: '提交项目代码与路演 PPT',
+        activityForm: '二课课程',
+        courseTypeText: '学 创',
+        topicLabel: '科技竞赛',
+        campus: '全部',
+        contactPhone: '13800138000',
+        signInLimit: 1,
+        requiredPoints: '0',
+        audience: '人工智能学院全体本科生',
+        advisors: ['张老师'],
+        initiators: ['李同学'],
+        orgCode: 'zz_ai',
+        activityFormCode: 1,
+        starRating: 9.0,
+        enrolled: true,
+        enrolStatusText: '报名通过',
+        canEvaluate: true,
+        creditTiers: [
+          SecondClassCreditTier(label: '一等奖', baseHours: 0, developmentHours: 20),
+          SecondClassCreditTier(label: '二等奖', baseHours: 0, developmentHours: 16),
+          SecondClassCreditTier(label: '参与奖', baseHours: 4, developmentHours: 0),
+        ],
+      );
+
+      final overview = SecondClassOverview(
+        profile: const SecondClassProfile(name: '测试同学', studentId: '202512340001'),
+        credits: SecondClassCreditSummary.fromItems(const []),
+        weekActivities: const [],
+        notices: const [
+          SecondClassNotice(
+            id: 'notice_1',
+            title: '关于第二课堂共性问题与解决办法',
+            publisher: '校第二课堂运营中心',
+            publishedAt: '2025-11-22 04:33:35',
+          ),
+        ],
+        fetchedAt: DateTime(2026, 12, 16, 10, 0),
+      );
+
+      final controller = SecondClassController.forTesting(
+        bindingCheck: () async => true,
+        readOverview: () async => overview,
+        readMyActivities: () async => const [],
+        fetchOverview: () async => overview,
+        fetchTopics: () async => const [],
+        fetchSquare: ({pageIndex = 0, type = '0'}) async => const [],
+        fetchMyActivities: ({pageIndex = 0, isTeam = false}) async => const [],
+        fetchDetail: (acid, {fallback, studentId}) async => activity,
+        fetchEnrolRecords: ({required acid, pageIndex = 0, keyword = ''}) async =>
+            const [
+              SecondClassEnrolRecord(label: '张三（202512340001）', statusText: '审核通过'),
+            ],
+        fetchSignInRecords: ({required acid, orgCode = '', page = 1}) async =>
+            const SecondClassSignInPage(
+              mySignInCount: 2,
+              records: [
+                SecondClassSignInRecord(name: '张三', time: '2026-12-10 14:05'),
+              ],
+            ),
+        fetchGradePublicity: ({required acid, pageIndex = 0, keyword = ''}) async =>
+            const [
+              SecondClassGradeRecord(
+                name: '张三',
+                award: '一等奖',
+                baseHours: 0,
+                developmentHours: 20,
+              ),
+            ],
+        fetchEvaluations: ({required acid, required mineOnly}) async {
+          if (mineOnly) {
+            return hasSubmitted
+                ? [
+                    SecondClassEvaluationItem(
+                      content: submittedText,
+                      createdAt: '2026-12-16 14:30',
+                    ),
+                  ]
+                : const [];
+          }
+          return const [
+            SecondClassEvaluationItem(
+              content: '活动组织有序，收获很大',
+              createdAt: '2026-12-11 09:00',
+            ),
+          ];
+        },
+        fetchEvaluationTags: ({required acid}) async => (
+          evalTags: const [
+            SecondClassEvalTag(key: 't1', label: '内容充实'),
+            SecondClassEvalTag(key: 't2', label: '组织有序'),
+          ],
+          courseTags: const [SecondClassEvalTag(key: 'c1', label: '实践性强')],
+        ),
+        submitEvaluation: ({
+          required acid,
+          required star,
+          required content,
+          required evalTagKeys,
+          courseTagKeys = const [],
+        }) async {
+          submittedStar = star;
+          submittedText = content;
+          submittedTags = evalTagKeys;
+          hasSubmitted = true;
+          return '提交成功';
+        },
+        fetchNoticeDetail: (id, {fallback}) async => SecondClassNoticeDetail(
+          id: id,
+          title: fallback?.title ?? '关于第二课堂共性问题与解决办法',
+          publisher: '校第二课堂运营中心',
+          publishedAt: '2025-11-22 04:33:35',
+          htmlContent: '<p>同学你好：请及时完成活动评价以结算学时。</p><p>如有疑问请联系学院团委。</p>',
+        ),
+        now: () => DateTime(2026, 12, 16, 12, 0),
+      );
+      addTearDown(controller.dispose);
+
+      // A. 验证活动详情页：多重认定表、课程记录（报名/签到/成绩公示）与课程评价提交
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: SecondClassDetailPage(
+            activity: activity,
+            controller: controller,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final detailScroll = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_credit_tiers_card')),
+        180,
+        scrollable: detailScroll,
+      );
+      expect(find.text('认定信息'), findsOneWidget);
+      expect(find.text('一等奖'), findsOneWidget);
+      expect(find.text('参与奖'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_detail_enrol_records')),
+        180,
+        scrollable: detailScroll,
+      );
+      await tester.tap(
+        find.byKey(const Key('second_class_detail_enrol_records')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassEnrolRecordsPage), findsOneWidget);
+      expect(find.textContaining('张三'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_detail_signin_records')),
+        140,
+        scrollable: detailScroll,
+      );
+      await tester.tap(
+        find.byKey(const Key('second_class_detail_signin_records')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassSignInRecordsPage), findsOneWidget);
+      expect(find.text('你已签到 2 次'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_detail_grade_publicity')),
+        140,
+        scrollable: detailScroll,
+      );
+      await tester.tap(
+        find.byKey(const Key('second_class_detail_grade_publicity')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassGradePublicityPage), findsOneWidget);
+      expect(find.text('一等奖'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_detail_evaluation')),
+        180,
+        scrollable: detailScroll,
+      );
+      await tester.tap(find.byKey(const Key('second_class_detail_evaluation')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassEvaluationPage), findsOneWidget);
+      await tester.tap(find.byKey(const Key('second_class_eval_write_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('second_class_eval_star_9')));
+      await tester.enterText(
+        find.byKey(const Key('second_class_eval_input')),
+        '干货满满，指导老师很负责',
+      );
+      final submitScroll = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_eval_tag_t1')),
+        140,
+        scrollable: submitScroll,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('second_class_eval_tag_t1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('second_class_eval_tag_t1')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_eval_submit_btn')),
+        180,
+        scrollable: submitScroll,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('second_class_eval_submit_btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('second_class_eval_submit_btn')));
+      await tester.pumpAndSettle();
+      expect(submittedStar, 9);
+      expect(submittedText, '干货满满，指导老师很负责');
+      expect(submittedTags, ['t1']);
+      expect(find.text('感谢你的评价！'), findsOneWidget);
+
+      // B. 验证主页系统通知点击可打开正文详情页
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appDarkTheme(),
+          home: SecondClassPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final homeScroll = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_notices_toggle')),
+        180,
+        scrollable: homeScroll,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('second_class_notices_toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('second_class_notices_toggle')));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('second_class_notice_item_notice_1')),
+        140,
+        scrollable: homeScroll,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('second_class_notice_item_notice_1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('second_class_notice_item_notice_1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SecondClassNoticeDetailPage), findsOneWidget);
+      expect(find.textContaining('请及时完成活动评价以结算学时'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
